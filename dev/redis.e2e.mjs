@@ -1,0 +1,98 @@
+import { randomUUID } from "node:crypto";
+import { test, expect } from "./ui-fixture.mjs";
+
+for (const name of ["Local Redis", "Local Redis Cluster"]) {
+  test(
+    name + " · key, TTL, grid edit, console and deletion",
+    async ({ page, bridge }) => {
+      const profiles = await bridge.invoke("add_demos");
+      const { id } = profiles.find((p) => p.name === name);
+      // Tag 0 hashes to slot 13907, on a different primary from the seed node.
+      const key = "quarry-e2e:{0}:" + randomUUID();
+      const run = (request) => bridge.invoke("run", { id, request });
+      await page.goto("/");
+      const source = page.locator(".source").filter({
+        has: page.locator(".source-row .node", {
+          hasText: new RegExp("^" + name + "$"),
+        }),
+      });
+      await source.locator(".source-row .node").click();
+      const db = source.locator(".branch").first();
+      await db.locator(".treeline").first().hover();
+      await db.getByRole("button", { name: "키 추가" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("키 이름").fill(key);
+      await dialog.getByLabel("유형").selectOption("hash");
+      await dialog.getByLabel("필드").fill("상태");
+      await dialog.getByLabel("값").fill("준비");
+      await dialog
+        .getByRole("combobox", { name: /만료 시간/ })
+        .selectOption("seconds");
+      await dialog.getByLabel("저장 후 만료까지").fill("1200");
+
+      // Only our random key may be cleaned up, even if an assertion fails.
+      let removed = false;
+      try {
+        await dialog.getByRole("button", { name: "키 추가" }).click();
+        await expect(dialog).toHaveCount(0);
+        const active = page.locator(".workspace:not([hidden])");
+        const cell = (name) =>
+          active.getByRole("gridcell", { name, exact: true });
+        await expect(cell("준비")).toBeVisible();
+        await expect(active.locator(".redismeta")).toContainText(
+          /hash.*TTL 1\d{3}초/,
+        );
+
+        await db.getByPlaceholder(/SCAN/).fill(key);
+        await db.getByRole("button", { name: "키 검색" }).click();
+        const leaf = db.locator(".leaf", { hasText: key });
+        await expect(leaf).toBeVisible();
+        await leaf.click();
+        await cell("준비").click();
+        await active.getByRole("button", { name: "선택 항목 편집" }).click();
+        await expect(dialog.getByLabel("필드")).toHaveValue("상태");
+        await dialog.getByLabel("값").fill("배송 중");
+        await dialog.getByRole("button", { name: "변경 저장" }).click();
+        await expect(cell("배송 중")).toBeVisible();
+        await expect(active.locator(".redismeta")).toContainText(
+          /TTL 1\d{3}초/,
+        );
+
+        await active.getByRole("button", { name: "만료 시간 설정" }).click();
+        await dialog
+          .getByRole("combobox", { name: /만료 시간/ })
+          .selectOption("seconds");
+        await dialog.getByLabel("저장 후 만료까지").fill("360");
+        await dialog.getByRole("button", { name: "변경 저장" }).click();
+        await expect(active.locator(".redismeta")).toContainText(/TTL 3\d\d초/);
+
+        await active.getByRole("button", { name: "콘솔 열기" }).click();
+        const editor = active.getByLabel("쿼리 편집기");
+        const execute = async (command) => {
+          await editor.click();
+          await editor.press("ControlOrMeta+a");
+          await page.keyboard.insertText(command);
+          await active.getByRole("button", { name: /^실행/ }).click();
+        };
+        await execute('HSET "' + key + '" "상태" "취소 테스트"');
+        await expect(dialog.locator("pre")).toContainText("취소 테스트");
+        await dialog.getByRole("button", { name: "취소" }).click();
+        await execute('HGET "' + key + '" "상태"');
+        await expect(cell("배송 중")).toBeVisible();
+
+        await leaf.click();
+        await active.getByRole("button", { name: "키 삭제" }).click();
+        await expect(dialog).toContainText(key);
+        await dialog.getByRole("button", { name: "키 삭제" }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(leaf).toHaveCount(0);
+        const reply = await run({ action: "execute", query: "EXISTS " + key });
+        expect(reply.rows).toEqual([[0]]);
+        removed = true;
+      } finally {
+        if (!removed)
+          await run({ action: "delete", object: key, confirmed: true });
+      }
+    },
+  );
+}

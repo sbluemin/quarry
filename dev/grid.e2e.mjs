@@ -1,0 +1,213 @@
+import { test, expect } from "./ui-fixture.mjs";
+
+test("customers · 내용 기준 열 너비, 창 크기 독립성, 드래그 후 자동 맞춤", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "다크 테마로 전환" }).click();
+  await page.getByText("로컬 Docker 데모 열기").click();
+  await page
+    .locator(".source-tree")
+    .getByRole("button", { name: "customers", exact: true })
+    .click();
+  const grid = page.locator(".workspace:not([hidden])").getByRole("grid");
+  const email = grid.getByRole("gridcell", { name: "shopper10@example.com" });
+  await email.click();
+  await page.evaluate(() => document.fonts.ready);
+  const headers = grid.getByRole("columnheader");
+  const widths = () =>
+    headers.evaluateAll((els) => els.map((el) => el.offsetWidth));
+  await expect(headers).toHaveText(["id", "name", "email", "city", "tier"]);
+  const compact = await widths();
+  expect(compact[0]).toBeLessThanOrEqual(80);
+  expect(compact[2]).toBeLessThan(250);
+  expect(compact[2]).toBeGreaterThan(
+    Math.max(compact[0], compact[1], compact[3], compact[4]),
+  );
+  for (const width of [2200, 1440]) {
+    await page.setViewportSize({ width, height: 880 });
+    expect(await widths()).toEqual(compact);
+    const issues = await grid.evaluate((root) => {
+      const heads = [...root.querySelectorAll('[role="columnheader"]')];
+      const cells = [...root.querySelectorAll('[role="gridcell"]')];
+      return [...heads.map((h) => h.querySelector(".ell")), ...cells]
+        .filter((el) => {
+          if (el.scrollWidth > el.clientWidth + 1) return true;
+          if (!el.hasAttribute("data-grid-col")) return false;
+          const head =
+            heads[Number(el.dataset.gridCol)].getBoundingClientRect();
+          const cell = el.getBoundingClientRect();
+          return (
+            Math.abs(head.x - cell.x) > 1 ||
+            Math.abs(head.width - cell.width) > 1
+          );
+        })
+        .map((el) => el.textContent);
+    });
+    expect(issues).toEqual([]);
+  }
+  if (process.env.QUARRY_SNAPSHOTS) {
+    await page.mouse.move(1, 1);
+    await page.screenshot({
+      path: "/tmp/quarry-customers-fit.png",
+      animations: "disabled",
+    });
+  }
+
+  const handle = headers.nth(2).locator(".resize-col");
+  const { x, y, width, height } = await handle.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 80, y + height / 2, { steps: 5 });
+  await page.mouse.up();
+  const resized = [...compact];
+  resized[2] += 80;
+  await expect.poll(widths).toEqual(resized);
+  await handle.dblclick();
+  await expect.poll(widths).toEqual(compact);
+});
+
+test("표 너비 · 사각 범위와 행 선택 · 복사 · 행 상세 검색", async ({
+  page,
+}) => {
+  // Check the text supplied to the clipboard without changing the OS clipboard.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByText("로컬 Docker 데모 열기").click();
+  const work = page.locator(".workspace:not([hidden])");
+  const grid = work.getByRole("grid");
+  const selected = grid.locator("[role=gridcell][aria-selected=true]");
+  const cell = (name) => grid.getByRole("gridcell", { name, exact: true });
+  const copied = () => page.evaluate(() => window.copied);
+  const first = cell("Q-10001");
+  await expect(first).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(
+    await grid.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  const dates = grid.getByRole("gridcell", {
+    name: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+  });
+  await expect(dates.first()).toBeVisible();
+  expect(
+    await dates.evaluateAll((cells) =>
+      cells.every((cell) => cell.scrollWidth <= cell.clientWidth),
+    ),
+  ).toBe(true);
+  await first.click();
+  await expect(grid).toBeFocused();
+  await grid.press("Shift+ArrowDown");
+  await grid.press("Shift+ArrowRight");
+  await expect(selected).toHaveCount(4);
+  await expect(
+    work.getByRole("button", { name: "선택 항목 편집" }),
+  ).toBeDisabled();
+  await expect(
+    work.getByRole("button", { name: "선택 항목 삭제" }),
+  ).toBeDisabled();
+  await grid.press("ControlOrMeta+c");
+  const range = "Q-10001\t김민서\nQ-10002\t윤지후";
+  await expect.poll(copied).toBe(range);
+  await first.click({ button: "right" });
+  await expect(page.getByRole("menu").getByText("이 값으로 필터")).toHaveCount(
+    0,
+  );
+  await page.getByText("열 이름 포함 복사").click();
+  await expect.poll(copied).toBe("order_no\tcustomer\n" + range);
+
+  await grid.press("Escape");
+  await expect(selected).toHaveCount(1);
+  await first.click({ modifiers: ["Shift"] });
+  await expect(selected).toHaveCount(4);
+  await grid.getByRole("rowheader", { name: "1", exact: true }).click();
+  await expect(selected).toHaveCount(
+    await grid.getByRole("columnheader").count(),
+  );
+  await expect(
+    work.getByRole("button", { name: "선택 항목 편집" }),
+  ).toBeEnabled();
+
+  await first.dragTo(
+    grid
+      .getByRole("row")
+      .filter({ hasText: "Q-10002" })
+      .getByRole("gridcell", { name: "윤지후", exact: true }),
+  );
+  await grid.press("ControlOrMeta+c");
+  await expect.poll(copied).toBe(range);
+  await grid.press("ControlOrMeta+a");
+  await grid.press("ControlOrMeta+c");
+  await expect.poll(async () => (await copied()).split("\n").length).toBe(100);
+
+  await first.dblclick();
+  const panel = work.locator(".inspector");
+  await expect(panel.locator('[aria-current="true"] b')).toHaveText("order_no");
+  const search = panel.getByRole("textbox");
+  await search.fill("김민서");
+  await expect(panel.locator("article section")).toHaveCount(1);
+  await expect(panel.locator("b")).toHaveText("customer");
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await search.press("Escape");
+  await expect(panel).toHaveCount(0);
+
+  await work.getByRole("button", { name: "차트", exact: true }).click();
+  const chart = work.locator(".chart");
+  await expect(chart.locator("header")).toContainText("비율");
+  const shares = await chart.locator(".bar-line small").allTextContents();
+  expect(shares.reduce((sum, n) => sum + parseFloat(n), 0)).toBeCloseTo(100, 0);
+  await chart
+    .getByRole("combobox", { name: "집계" })
+    .selectOption({ label: "total_krw 합계" });
+  await expect(chart.locator("header")).toContainText("total_krw 합계");
+  await expect(chart.locator(".bar-line small")).toHaveCount(0);
+});
+
+test("콘솔 · 화면 밖 마지막 값까지 맞추고 가로 스크롤해도 머리글 정렬 유지", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await page.goto("/");
+  await page.getByText("로컬 Docker 데모 열기").click();
+  const work = page.locator(".workspace:not([hidden])");
+  await expect(work.getByRole("gridcell", { name: "Q-10001" })).toBeVisible();
+  await work.getByRole("button", { name: "콘솔 열기", exact: true }).click();
+  await work.getByLabel("최대 행 수").selectOption("250");
+  const editor = work.getByLabel("쿼리 편집기");
+  const fields = Array.from({ length: 32 }, (_, i) => "id AS n" + i);
+  const longest = "마지막 주문 고객의 배송 요청 사항";
+  fields.push(
+    "CASE WHEN id=250 THEN '" + longest + "' ELSE '짧음' END AS note",
+  );
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    "SELECT " + fields.join(", ") + " FROM orders ORDER BY id LIMIT 250",
+  );
+  await editor.press("ControlOrMeta+Enter");
+  await expect(work.locator(".result-count")).toHaveText("250행");
+  const grid = work.getByRole("grid");
+  const header = grid.getByRole("columnheader").last();
+  const width = await header.evaluate((el) => el.offsetWidth);
+  await grid.getByRole("gridcell").first().click();
+  await grid.press("ControlOrMeta+End");
+  const last = grid.locator(".current-cell");
+  await expect(last).toHaveText(longest);
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  expect(
+    await last.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  expect((await last.boundingBox()).width).toBe(width);
+  expect((await last.boundingBox()).x).toBeCloseTo(
+    (await header.boundingBox()).x,
+    0,
+  );
+});

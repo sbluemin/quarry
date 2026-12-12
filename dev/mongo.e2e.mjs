@@ -1,0 +1,147 @@
+import { randomBytes } from "node:crypto";
+import { test, expect } from "./ui-fixture.mjs";
+
+async function openOrders(page, bridge) {
+  const profiles = await bridge.invoke("add_demos");
+  const profile = profiles.find((p) => p.engine === "mongodb");
+  await page.goto("/");
+  const tree = page.locator(".tree");
+  await tree.getByRole("button", { name: profile.name, exact: true }).click();
+  await tree.getByRole("button", { name: "orders", exact: true }).click();
+  const workspace = page.locator(".workspace:not([hidden])");
+  await expect(
+    workspace.getByRole("button", { name: "orderNo", exact: true }),
+  ).toBeVisible();
+  return { workspace, profile };
+}
+
+async function filterBy(workspace, query) {
+  const filter = workspace.getByLabel("필터 조건");
+  await filter.fill(JSON.stringify(query));
+  await filter.press("Enter");
+}
+
+test("MongoDB · 페이지 이동, 문서 필터, 인덱스, 집계 콘솔", async ({
+  page,
+  bridge,
+}) => {
+  const { workspace } = await openOrders(page, bridge);
+  await workspace.getByLabel("페이지 행 수").selectOption("25");
+  const range = workspace.locator(".result-foot b");
+  await expect(range).toHaveText("1 – 25");
+  await workspace.getByRole("button", { name: "다음 페이지" }).click();
+  await expect(range).toHaveText("26 – 50");
+  await filterBy(workspace, { orderNo: "Q-10001", "customer.name": "김민서" });
+  await expect(range).toHaveText("1 – 1");
+  await expect(
+    workspace.getByRole("gridcell", { name: "paid", exact: true }),
+  ).toBeVisible();
+  await workspace.getByRole("button", { name: "JSON", exact: true }).click();
+  const json = workspace.locator(".jsonview pre");
+  await expect(json).toContainText("Q-10001");
+  const [order] = JSON.parse(await json.innerText());
+  expect(order._id.$oid).toMatch(/^[a-f\d]{24}$/);
+  expect(order.items[0].name).toBe("아카이브 노트 A5");
+  await workspace.getByRole("button", { name: "인덱스" }).click();
+  await expect(
+    workspace.getByRole("gridcell", { name: "status_1_createdAt_-1" }),
+  ).toBeVisible();
+
+  await workspace
+    .getByRole("button", { name: "콘솔 열기", exact: true })
+    .click();
+  const editor = workspace.getByLabel("쿼리 편집기");
+  await editor.click();
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    JSON.stringify({
+      aggregate: "orders",
+      pipeline: [
+        { $match: { orderNo: "Q-10001" } },
+        {
+          $project: {
+            _id: 0,
+            buyer: "$customer.name",
+            count: { $size: "$items" },
+          },
+        },
+      ],
+    }),
+  );
+  await workspace.getByRole("button", { name: /^실행/ }).click();
+  await expect(
+    workspace.getByRole("columnheader", { name: /buyer/ }),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("gridcell", { name: "김민서", exact: true }),
+  ).toBeVisible();
+  await expect(workspace.locator(".result-count")).toHaveText("1행");
+});
+
+test("MongoDB · Extended JSON 문서 추가, 수정, 삭제", async ({
+  page,
+  bridge,
+}) => {
+  const { workspace, profile } = await openOrders(page, bridge);
+  const id = randomBytes(12).toString("hex");
+  const key = { _id: { $oid: id }, orderNo: "UI-" + id };
+  const doc = {
+    ...key,
+    status: "pending",
+    items: [{ name: "테스트", code: { $numberLong: "9223372036854775807" } }],
+  };
+  const count = workspace.locator(".result-count");
+  await filterBy(workspace, key);
+  await expect(count).toHaveText("0행");
+  let cleanup;
+  try {
+    await workspace.getByRole("button", { name: "문서 추가" }).click();
+    const create = page.getByRole("dialog", { name: "문서 추가" });
+    await create.getByLabel("Extended JSON").fill(JSON.stringify(doc));
+    await create.getByRole("button", { name: "정렬" }).click();
+    await create.getByRole("button", { name: "문서 추가" }).click();
+    await expect(create).toBeHidden();
+    await workspace
+      .getByRole("gridcell", { name: "pending", exact: true })
+      .click();
+    await workspace.getByRole("button", { name: "선택 항목 편집" }).click();
+    const edit = page.getByRole("dialog", { name: "문서 수정" });
+    const field = edit.getByLabel("Extended JSON");
+    expect(JSON.parse(await field.inputValue())).toEqual(doc);
+    await field.fill(JSON.stringify({ ...doc, _id: "invalid" }));
+    await edit.getByRole("button", { name: "변경 저장" }).click();
+    await expect(edit.getByRole("alert")).toContainText(
+      "_id는 변경할 수 없습니다.",
+    );
+    await field.fill(JSON.stringify({ ...doc, status: "paid" }));
+    await edit.getByRole("button", { name: "변경 저장" }).click();
+    await expect(edit).toBeHidden();
+    await workspace
+      .getByRole("gridcell", { name: "paid", exact: true })
+      .click();
+    await workspace.getByRole("button", { name: "선택 항목 삭제" }).click();
+    const remove = page.getByRole("dialog", { name: "문서 삭제" });
+    await expect(remove.locator("pre")).toContainText(key.orderNo);
+    await expect(remove.locator("pre")).toContainText(
+      doc.items[0].code.$numberLong,
+    );
+    await remove.getByRole("button", { name: "문서 삭제" }).click();
+    await expect(remove).toBeHidden();
+    await expect(count).toHaveText("0행");
+  } finally {
+    // The selector can only touch our unique record if a UI assertion failed.
+    cleanup = await bridge.invoke("run", {
+      id: profile.id,
+      request: {
+        action: "execute",
+        database: profile.database,
+        confirmed: true,
+        query: JSON.stringify({
+          delete: "orders",
+          deletes: [{ q: key, limit: 1 }],
+        }),
+      },
+    });
+  }
+  expect(cleanup.affected).toBe(0);
+});

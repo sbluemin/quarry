@@ -1,0 +1,115 @@
+/* Workbench roles follow the VS Code 2026 Light and Dark theme files.
+   Keep database-specific surfaces opaque, including overlays on sticky cells. */
+:root,
+.theme-sample[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fafafd;
+  --panel: #ffffff;
+  --widget: #fafafd;
+  --input: #ffffff;
+  --raised: #f0f0f3;
+  --header: #f5f5f8;
+  --command: #ffffff;
+  --command-border: #d8d8d8aa;
+  --text: #202020;
+  --code-ink: #202020;
+  --ink: #202020;
+  --muted: #606060;
+  --hint: #707070;
+  --line: #e4e5e6;
+  --faint: #eeeef1;
+  --edge: #f0f1f2;
+  --border: #d8d8d8;
+  --hover: #ececef;
+  --list-hover: #00000014;
+  --list-selected: #00000025;
+  --rail-active: #d6d6d6;
+  --selected-control: #ffffff;
+  --soft: #dfebf9;
+  --cell-selection: #d5e8fc;
+  --accent: #0069cc;
+  --focus: #0069cc;
+  --primary: #0069cc;
+  --primary-hover: #0063c1;
+  --selection: #0069cc40;
+  --red: #ad0707;
+  --danger: #ad0707;
+  --blue: #0550ae;
+  --positive: #267039;
+  --warning: #885400;
+  --chart-blue: #1a5cff;
+  --chart-orange: #d18616;
+  --chart-green: #388a34;
+  --chart-red: #ad0707;
+  --scrollbar: #64646480;
+  --backdrop: #18191a33;
+  --shadow: #000;
+}
+:root[data-theme="dark"],
+.theme-sample[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #191a1b;
+  --panel: #121314;
+  --widget: #202122;
+  --input: #191a1b;
+  --raised: #242526;
+  --header: #202122;
+  --command: #191a1b;
+  --command-border: #2e3031;
+  --text: #bfbfbf;
+  --code-ink: #bbbebf;
+  --ink: #ededed;
+  --muted: #989b9c;
+  --hint: #8c8c8c;
+  --line: #2a2b2c;
+  --faint: #232425;
+  --edge: #2a2b2c;
+  --border: #333536;
+  --hover: #292a2b;
+  --list-hover: #ffffff14;
+  --list-selected: #ffffff22;
+  --rail-active: #313233;
+  --selected-control: #313233;
+  --soft: #213948;
+  --cell-selection: #1e475a;
+  --accent: #48a0c7;
+  --focus: #3994bcb3;
+  --primary: #297aa0;
+  --primary-hover: #2b7da3;
+  --selection: #276782dd;
+  --red: #f48771;
+  --danger: #b62324;
+  --blue: #79c0ff;
+  --positive: #72c892;
+  --warning: #e5ba7d;
+  --chart-blue: #57a3f8;
+  --chart-orange: #e0b97f;
+  --chart-green: #86cf86;
+  --chart-red: #ef8773;
+  --scrollbar: #a8a9aa85;
+  --backdrop: #0007;
+  --brand-mysql: #79c0ff;
+  --brand-mariadb: #b4c4d6;
+  --brand-sqlserver: #f48771;
+  --brand-redis: #ff7b72;
+  --brand-mongodb: #72c892;
+}
+:root {
+  --radius-sm: 4px;
+  --radius: 5px;
+  --radius-lg: 8px;
+  --radius-dialog: 10px;
+  --mono: Jet, "SFMono-Regular", Menlo, "Apple SD Gothic Neo", monospace;
+  --sans:
+    Inter, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI",
+    sans-serif;
+  font: 13px/1.5 var(--sans);
+  color: var(--text);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  accent-color: var(--primary);
+  scrollbar-color: var(--scrollbar) transparent;
+  scrollbar-width: thin;
+}

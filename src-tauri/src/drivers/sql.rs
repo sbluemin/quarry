@@ -1,0 +1,480 @@
+//! SQL backends use a fresh session per operation. Only the console and the
+//! WHERE editor accept SQL text. Grid edits always use bound values.
+use crate::model::{Column, DbObject, Engine, Output, Profile, Request};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::Value;
+
+mod mysql;
+mod sqlserver;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dialect {
+    Mysql,
+    SqlServer,
+}
+
+pub async fn run(p: &Profile, password: &str, r: &Request) -> Result<Output> {
+    let database = if r.database.is_empty() {
+        &p.database
+    } else {
+        &r.database
+    };
+    if matches!(r.action.as_str(), "insert" | "update" | "delete") {
+        ensure!(
+            !p.read_only && r.confirmed,
+            "변경 권한과 확인이 필요합니다."
+        );
+    }
+    match p.engine {
+        Engine::Mysql | Engine::Mariadb => {
+            let mut client =
+                mysql::connect(p, password, database, p.read_only || !r.confirmed).await?;
+            dispatch(&mut client, r, database).await
+        }
+        Engine::Sqlserver => {
+            let mut client = sqlserver::connect(p, password, database).await?;
+            dispatch(&mut client, r, database).await
+        }
+        _ => bail!("SQL 연결이 아닙니다."),
+    }
+}
+
+trait Session {
+    const DIALECT: Dialect;
+    async fn version(&mut self) -> Result<String>;
+    async fn databases(&mut self) -> Result<Vec<DbObject>>;
+    async fn objects(&mut self) -> Result<Vec<DbObject>>;
+    async fn describe(&mut self, schema: &str, table: &str) -> Result<Vec<Column>>;
+    async fn query(&mut self, sql: &str, limit: usize, read_console: bool) -> Result<Output>;
+    async fn change(&mut self, statement: Statement) -> Result<u64>;
+}
+
+async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Result<Output> {
+    let mut out = Output::default();
+    let limit = r.limit.clamp(1, 1000);
+    match r.action.as_str() {
+        "test" => out.message = client.version().await?,
+        "databases" => out.objects = client.databases().await?,
+        "objects" => {
+            ensure!(!database.is_empty(), "데이터베이스를 선택하세요.");
+            out.objects = client.objects().await?;
+        }
+        "execute" => {
+            ensure!(!r.query.trim().is_empty(), "실행할 SQL을 입력하세요.");
+            // An unconfirmed console query passed the single-read guard. It
+            // can be stopped as soon as we know there is a next row. Confirmed
+            // batches must be fully consumed to surface later write errors.
+            out = client.query(&r.query, limit, !r.confirmed).await?;
+        }
+        "describe" | "browse" | "insert" | "update" | "delete" => {
+            ensure!(
+                !database.is_empty() && !r.object.is_empty(),
+                "데이터베이스와 테이블을 선택하세요."
+            );
+            let dialect = C::DIALECT;
+            let schema = match dialect {
+                Dialect::Mysql => database,
+                Dialect::SqlServer if r.schema.is_empty() => "dbo",
+                Dialect::SqlServer => &r.schema,
+            };
+            let table = format!("{}.{}", dialect.ident(schema), dialect.ident(&r.object));
+            let columns = client.describe(schema, &r.object).await?;
+            ensure!(
+                !columns.is_empty(),
+                "테이블을 찾을 수 없거나 열람 권한이 없습니다."
+            );
+            match r.action.as_str() {
+                "describe" => out.columns = columns,
+                "browse" => {
+                    let sql = dialect.browse(r, &table, &columns, limit + 1)?;
+                    out = client.query(&sql, limit, false).await?;
+                    ensure!(
+                        columns
+                            .iter()
+                            .map(|c| &c.name)
+                            .eq(out.columns.iter().map(|c| &c.name)),
+                        "조회 도중 테이블 구조가 바뀌었습니다. 새로고침하세요."
+                    );
+                    out.source_query = Some(dialect.browse(r, &table, &columns, limit)? + ";");
+                    out.columns = columns;
+                }
+                _ => {
+                    let stmt = dialect.change(r, &table, &columns)?;
+                    out.affected = Some(client.change(stmt).await?);
+                }
+            }
+        }
+        _ => bail!("지원하지 않는 SQL 작업입니다."),
+    }
+    Ok(out)
+}
+
+fn column<'a>(cols: &'a [Column], name: &str) -> Result<&'a Column> {
+    cols.iter()
+        .find(|c| c.name == name)
+        .with_context(|| format!("열을 찾을 수 없습니다: {name}"))
+}
+
+impl Dialect {
+    fn ident(self, raw: &str) -> String {
+        match self {
+            Self::Mysql => format!("`{}`", raw.replace('`', "``")),
+            Self::SqlServer => format!("[{}]", raw.replace(']', "]]")),
+        }
+    }
+
+    fn fields(self, cols: &[Column]) -> String {
+        // Explicit names include invisible columns and keep metadata aligned.
+        cols.iter()
+            .map(|c| self.ident(&c.name))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    fn browse(self, r: &Request, table: &str, cols: &[Column], count: usize) -> Result<String> {
+        let fields = self.fields(cols);
+        let mut sql = format!("SELECT {fields}\nFROM {table}");
+        let filter = r.filter.trim();
+        if !filter.is_empty() {
+            ensure!(
+                !filter.contains([';', '#', '\0'])
+                    && !filter.contains("--")
+                    && !filter.contains("/*"),
+                "필터에 구분자나 주석을 사용할 수 없습니다."
+            );
+            sql.push_str(&format!("\nWHERE ({filter})"));
+        }
+        let mut order = Vec::new();
+        if !r.sort.is_empty() {
+            let name = self.ident(&column(cols, &r.sort)?.name);
+            let direction = if r.desc { "DESC" } else { "ASC" };
+            order.push(format!("{name} {direction}"));
+        }
+        // Stable tie-breaker for paging through duplicate sort values.
+        for c in cols.iter().filter(|c| c.primary && c.name != r.sort) {
+            order.push(self.ident(&c.name));
+        }
+        if !order.is_empty() {
+            sql.push_str(&format!("\nORDER BY {}", order.join(", ")));
+        } else if self == Self::SqlServer {
+            sql.push_str("\nORDER BY (SELECT NULL)");
+        }
+        let offset = r.offset;
+        sql.push_str(&match self {
+            Self::Mysql => format!("\nLIMIT {count} OFFSET {offset}"),
+            Self::SqlServer => format!("\nOFFSET {offset} ROWS FETCH NEXT {count} ROWS ONLY"),
+        });
+        Ok(sql)
+    }
+
+    fn change(self, r: &Request, table: &str, cols: &[Column]) -> Result<Statement> {
+        let mut params = Vec::new();
+        let mut check = None;
+        let mut bind = |c: &Column, value: &Value| -> Result<String> {
+            if value.is_null() {
+                ensure!(c.nullable, "{} 열은 NULL을 허용하지 않습니다.", c.name);
+                return Ok("NULL".into());
+            }
+            params.push(Param::parse(c, value, self)?);
+            Ok(match self {
+                Self::Mysql => "?".into(),
+                Self::SqlServer => format!("@P{}", params.len()),
+            })
+        };
+        let mut names = Vec::new();
+        let mut values = Vec::new();
+        if r.action != "delete" {
+            let data = r.data.as_object().context("변경할 값을 지정하세요.")?;
+            ensure!(
+                r.action == "insert" || !data.is_empty(),
+                "변경할 값을 지정하세요."
+            );
+            for (name, value) in data {
+                let c = column(cols, name)?;
+                ensure!(
+                    !c.generated && !(r.action == "update" && c.primary),
+                    "{name} 열은 자동 생성되거나 기본 키여서 변경할 수 없습니다."
+                );
+                names.push(self.ident(name));
+                values.push(bind(c, value)?);
+            }
+        }
+        let sql = if r.action == "insert" {
+            if names.is_empty() {
+                let defaults = if self == Self::Mysql {
+                    "() VALUES ()"
+                } else {
+                    "DEFAULT VALUES"
+                };
+                format!("INSERT INTO {table} {defaults}")
+            } else {
+                format!(
+                    "INSERT INTO {table} ({}) VALUES ({})",
+                    names.join(", "),
+                    values.join(", ")
+                )
+            }
+        } else {
+            let keys = r.key.as_object().context("기본 키를 지정하세요.")?;
+            let mut predicates = Vec::new();
+            for c in cols.iter().filter(|c| c.primary) {
+                let value = keys
+                    .get(&c.name)
+                    .filter(|v| !v.is_null())
+                    .context("기본 키 값이 누락되었습니다.")?;
+                let marker = bind(c, value)?;
+                predicates.push(format!("{} = {marker}", self.ident(&c.name)));
+            }
+            ensure!(
+                !predicates.is_empty() && predicates.len() == keys.len(),
+                "모든 기본 키를 정확히 지정해야 합니다."
+            );
+            if !r.original.is_null() {
+                check = Some(self.row_check(r, table, cols, keys.len())?);
+            }
+            let predicate = predicates.join(" AND ");
+            if r.action == "delete" {
+                format!("DELETE FROM {table} WHERE {predicate}")
+            } else {
+                let fields = names
+                    .iter()
+                    .zip(values)
+                    .map(|(k, v)| format!("{k} = {v}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("UPDATE {table} SET {fields} WHERE {predicate}")
+            }
+        };
+        Ok(Statement { sql, params, check })
+    }
+
+    fn row_check(
+        self,
+        r: &Request,
+        table: &str,
+        cols: &[Column],
+        key_count: usize,
+    ) -> Result<RowCheck> {
+        let original = r
+            .original
+            .as_object()
+            .context("원본 행 데이터가 올바르지 않습니다.")?;
+        ensure!(
+            original.len() == cols.len() && cols.iter().all(|c| original.contains_key(&c.name)),
+            "테이블 구조가 바뀌었습니다. 새로고침 후 다시 시도하세요."
+        );
+        let expected = cols.iter().map(|c| original[&c.name].clone()).collect();
+        let predicate = cols
+            .iter()
+            .filter(|c| c.primary)
+            .enumerate()
+            .map(|(i, c)| {
+                let name = self.ident(&c.name);
+                match self {
+                    Self::Mysql => format!("{name} = @quarry_key{}", i + 1),
+                    Self::SqlServer => format!("{name} = @P{}", i + 1),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        let fields = self.fields(cols);
+        let sql = match self {
+            Self::Mysql => {
+                format!("SELECT {fields} FROM {table} WHERE {predicate} LIMIT 2 FOR UPDATE")
+            }
+            Self::SqlServer => format!(
+                "SELECT TOP (2) {fields} FROM {table} WITH (UPDLOCK,HOLDLOCK) WHERE {predicate}"
+            ),
+        };
+        Ok(RowCheck {
+            sql,
+            key_count,
+            expected,
+            object: r.object.clone(),
+        })
+    }
+}
+
+struct Statement {
+    sql: String,
+    params: Vec<Param>,
+    check: Option<RowCheck>,
+}
+
+struct RowCheck {
+    sql: String,
+    // Only key parameters are needed for the locking read. They always
+    // occupy the tail of the DML parameter list, even for a composite key.
+    key_count: usize,
+    expected: Vec<Value>,
+    object: String,
+}
+
+impl RowCheck {
+    fn verify(&self, rows: &[Vec<Value>]) -> Result<()> {
+        let [current] = rows else {
+            bail!("원본 행을 찾을 수 없습니다. 새로고침 후 다시 시도하세요.");
+        };
+        ensure!(
+            current.len() == self.expected.len()
+                && current
+                    .iter()
+                    .zip(&self.expected)
+                    .all(|(a, b)| match (a, b) {
+                        // JSON.stringify emits e.g. 1.0 as 1. Exact decimals and
+                        // integers outside the JS-safe range travel as strings.
+                        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+                        _ => a == b,
+                    }),
+            "조회 후 다른 작업에서 행을 변경했습니다. 새로고침 후 다시 시도하세요."
+        );
+        Ok(())
+    }
+}
+
+enum Param {
+    Text(String),
+    Binary(Vec<u8>),
+    Int(i64),
+    UInt(u64),
+}
+
+impl Param {
+    fn parse(c: &Column, value: &Value, dialect: Dialect) -> Result<Self> {
+        let text = match value {
+            Value::String(s) => s.clone(),
+            Value::Bool(b) => u8::from(*b).to_string(),
+            _ => value.to_string(),
+        };
+        let kind = c
+            .kind
+            .split(['(', ' '])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match kind.as_str() {
+            "binary" | "varbinary" | "blob" | "tinyblob" | "mediumblob" | "longblob" | "image" => {
+                let hex = text
+                    .strip_prefix("0x")
+                    .context("이진 데이터는 0x로 시작하는 16진수여야 합니다.")?;
+                ensure!(
+                    hex.len() % 2 == 0 && hex.is_ascii(),
+                    "잘못된 이진 데이터입니다."
+                );
+                Ok(Self::Binary(
+                    (0..hex.len())
+                        .step_by(2)
+                        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+                        .collect::<Result<_, _>>()?,
+                ))
+            }
+            // MySQL compares string bindings and integer columns as floats.
+            // Use integer parameters to avoid losing precision in BIGINT keys.
+            "tinyint" | "smallint" | "int" | "integer" | "mediumint" | "bigint" => {
+                if dialect == Dialect::Mysql && c.kind.contains("unsigned") {
+                    Ok(Self::UInt(text.parse().context("양의 정수를 입력하세요.")?))
+                } else {
+                    Ok(Self::Int(text.parse().context("정수를 입력하세요.")?))
+                }
+            }
+            "bit" if dialect == Dialect::Mysql => Ok(Self::UInt(text.parse()?)),
+            _ => Ok(Self::Text(text)),
+        }
+    }
+}
+
+fn binary(bytes: &[u8]) -> Value {
+    use std::fmt::Write;
+    let mut text = String::with_capacity(2 + bytes.len() * 2);
+    text.push_str("0x");
+    for b in bytes {
+        write!(text, "{b:02X}").expect("writing into String");
+    }
+    Value::String(text)
+}
+
+fn integer(n: i64) -> Value {
+    if n.unsigned_abs() > 9_007_199_254_740_991 {
+        Value::String(n.to_string())
+    } else {
+        n.into()
+    }
+}
+
+fn push_row(out: &mut Output, row: Vec<Value>, size: &mut usize) -> Result<()> {
+    *size += row
+        .iter()
+        .map(|v| v.as_str().map_or(16, str::len))
+        .sum::<usize>();
+    ensure!(
+        *size <= 16 * 1024 * 1024,
+        "결과가 16 MB를 초과합니다. 조회할 열 또는 행을 줄이세요."
+    );
+    out.rows.push(row);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn columns() -> [Column; 2] {
+        [
+            Column {
+                name: "id".into(),
+                kind: "bigint".into(),
+                primary: true,
+                generated: true,
+                ..Default::default()
+            },
+            Column {
+                name: "order".into(),
+                kind: "varchar(10)".into(),
+                nullable: true,
+                ..Default::default()
+            },
+        ]
+    }
+
+    #[test]
+    fn quote_identifiers_and_bind_values() {
+        let mut req = Request {
+            action: "update".into(),
+            data: json!({"order": "x' OR 1=1; --"}),
+            key: json!({"id": "9223372036854775807"}),
+            ..Default::default()
+        };
+        let statement = Dialect::SqlServer.change(&req, "[t]", &columns()).unwrap();
+        assert_eq!(
+            statement.sql,
+            "UPDATE [t] SET [order] = @P1 WHERE [id] = @P2"
+        );
+        assert!(matches!(statement.params[1], Param::Int(i64::MAX)));
+        let stmt = Dialect::Mysql.change(&req, "t", &columns()).unwrap();
+        assert_eq!(stmt.sql, "UPDATE t SET `order` = ? WHERE `id` = ?");
+        assert_eq!(Dialect::SqlServer.ident("a]b"), "[a]]b]");
+        assert_eq!(Dialect::Mysql.ident("a`b"), "`a``b`");
+        req.data = json!({"id": 3});
+        assert!(Dialect::Mysql.change(&req, "t", &columns()).is_err());
+        req.key = json!({});
+        req.action = "delete".into();
+        assert!(Dialect::SqlServer.change(&req, "t", &columns()).is_err());
+    }
+
+    #[test]
+    fn paging_uses_pk_tie_break_and_rejects_unknown_sort() {
+        let mut r = Request {
+            sort: "order".into(),
+            desc: true,
+            offset: 200,
+            ..Default::default()
+        };
+        let sql = Dialect::SqlServer.browse(&r, "t", &columns(), 100).unwrap();
+        assert!(
+            sql.ends_with("ORDER BY [order] DESC, [id]\nOFFSET 200 ROWS FETCH NEXT 100 ROWS ONLY")
+        );
+        r.sort = "id DESC".into();
+        assert!(Dialect::Mysql.browse(&r, "t", &columns(), 1).is_err());
+    }
+}

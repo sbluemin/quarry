@@ -1,0 +1,276 @@
+import { invoke } from "@tauri-apps/api/core";
+export const engines = {
+  mysql: ["MySQL", 3306, "#167da8"],
+  mariadb: ["MariaDB", 3306, "#405b78"],
+  sqlserver: ["SQL Server", 1433, "#ba4549"],
+  redis: ["Redis", 6379, "#de4437"],
+  redisCluster: ["Redis Cluster", 6379, "#de4437"],
+  mongodb: ["MongoDB", 27017, "#1c9b58"],
+} as const;
+export type Engine = keyof typeof engines;
+export const redis = (e: Engine) => e === "redis" || e === "redisCluster";
+export const sql = (e: Engine) => !redis(e) && e !== "mongodb";
+export interface Profile {
+  id: string;
+  name: string;
+  engine: Engine;
+  host: string;
+  port: number;
+  username: string;
+  database: string;
+  tls: boolean;
+  trustCert: boolean;
+  authSource: string;
+  readOnly: boolean;
+  color: string;
+}
+export function initialProfile(engine: Engine = "mysql"): Profile {
+  return {
+    id: "",
+    engine,
+    name: "",
+    host: "127.0.0.1",
+    port: engines[engine][1],
+    username: "",
+    database: redis(engine) ? "0" : "",
+    tls: engine === "sqlserver",
+    trustCert: false,
+    authSource: "admin",
+    readOnly: true,
+    color: "#109484",
+  };
+}
+export type DbObject = { name: string; schema: string; kind: string };
+export type Column = {
+  name: string;
+  kind: string;
+  primary?: boolean;
+  nullable?: boolean;
+  generated?: boolean;
+};
+export type Doc = Record<string, unknown>;
+export type Action =
+  | "test"
+  | "databases"
+  | "objects"
+  | "browse"
+  | "describe"
+  | "execute"
+  | "insert"
+  | "update"
+  | "delete";
+export type Request = {
+  action: Action;
+  database?: string;
+  schema?: string;
+  object?: string;
+  query?: string;
+  filter?: string;
+  sort?: string;
+  desc?: boolean;
+  limit?: number;
+  offset?: number;
+  cursor?: string;
+  key?: Doc;
+  original?: Doc;
+  data?: Doc;
+  confirmed?: boolean;
+};
+export interface Output {
+  objects: DbObject[];
+  columns: Column[];
+  rows: unknown[][];
+  documents: Doc[];
+  sourceQuery?: string;
+  affected: number | null;
+  more: boolean;
+  cursor: string;
+  message: string;
+  elapsedMs: number;
+}
+export type Target = { id: string; database: string; object?: DbObject };
+export type Tab = Target & {
+  uid: string;
+  title: string;
+  text?: string;
+  bookmarkId?: string;
+  limit?: number;
+};
+export type Snippet = Target & {
+  bookmarkId?: string;
+  limit?: number;
+  label: string;
+  query: string;
+  date: number;
+  ms?: number;
+};
+export type Edit = {
+  mode: "insert" | "update" | "delete" | "ttl";
+  target: Target;
+  columns: Column[];
+  row?: unknown[];
+  doc?: Doc;
+  ttl?: number;
+};
+export type GridData = { columns: Column[]; rows: unknown[][] };
+export const uid = () =>
+  Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) =>
+    x.toString(16).padStart(8, "0"),
+  ).join("");
+export const api = {
+  startup: () => invoke<[Profile[], boolean]>("startup"),
+  demos: () => invoke<Profile[]>("add_demos"),
+  save: (profile: Profile, password: string | null) =>
+    invoke<Profile>("save_profile", { profile, password }),
+  test: (profile: Profile, password: string | null) =>
+    invoke<Output>("test_profile", { profile, password }),
+  remove: (id: string) => invoke<void>("remove_profile", { id }),
+  run: (id: string, request: Request, job = uid()) =>
+    invoke<Output>("run", { id, request, job }),
+  cancel: (job: string) => invoke("cancel", { job }),
+  export: (name: string, format: string, data: string) =>
+    invoke<boolean>("export_file", { name, format, data }),
+};
+export function pretty(v: unknown) {
+  return JSON.stringify(v, null, 2);
+}
+export function display(v: unknown): string {
+  if (v === null) return "NULL";
+  if (v === undefined) return "";
+  if (typeof v !== "object") return String(v);
+  const obj = v as Doc;
+  if (Object.keys(obj).length === 1) {
+    for (const k of [
+      "$oid",
+      "$date",
+      "$numberLong",
+      "$numberDecimal",
+      "$numberDouble",
+    ]) {
+      if (typeof obj[k] === "string") return String(obj[k]);
+    }
+  }
+  return JSON.stringify(v);
+}
+export function asGrid(
+  out: Pick<Output, "columns" | "rows" | "documents">,
+  documentMode: boolean,
+): GridData {
+  if (!documentMode) return out;
+  const fields = Array.from(
+    new Set(out.documents.flatMap((d) => Object.keys(d))),
+  );
+  const columns = fields.map((name) => {
+    const example = out.documents.find(
+      (d) => Object.hasOwn(d, name) && d[name] != null,
+    )?.[name];
+    const kind =
+      name === "_id" ? "id" : Array.isArray(example) ? "array" : typeof example;
+    return { name, kind, primary: name === "_id" };
+  });
+  return {
+    columns,
+    rows: out.documents.map((d) =>
+      fields.map((k) => (Object.hasOwn(d, k) ? d[k] : undefined)),
+    ),
+  };
+}
+export function records({ columns, rows }: GridData) {
+  const keys = new Set<string>();
+  const names = columns.map(({ name }) => {
+    let key = name,
+      i = 2;
+    while (keys.has(key)) key = name + "_" + i++;
+    keys.add(key);
+    return key;
+  });
+  return rows.map((row) =>
+    Object.fromEntries(names.map((name, i) => [name, row[i]])),
+  );
+}
+export function csv({ columns, rows }: GridData) {
+  const field = (v: unknown) => {
+    if (v == null) return "";
+    let text = typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (typeof v === "string" && /^([\s]*[=+@-]|[\t\r])/.test(text))
+      text = "'" + text;
+    return '"' + text.replaceAll('"', '""') + '"';
+  };
+  return (
+    "\ufeff" +
+    [columns.map((c) => c.name), ...rows]
+      .map((row) => row.map(field).join(","))
+      .join("\r\n")
+  );
+}
+export function defaultQuery(p: Profile, obj?: DbObject) {
+  const name = obj?.name;
+  if (p.engine === "mongodb")
+    return pretty(
+      name ? { find: name, filter: {}, limit: 100 } : { listCollections: 1 },
+    );
+  if (redis(p.engine)) return name ? "TYPE " + JSON.stringify(name) : "PING";
+  if (!name)
+    return p.engine === "sqlserver"
+      ? "SELECT @@VERSION AS version;"
+      : "SELECT VERSION() AS version;";
+  if (p.engine === "sqlserver")
+    return (
+      "SELECT TOP (100) *\nFROM [" +
+      (obj?.schema || "dbo").replaceAll("]", "]]") +
+      "].[" +
+      name.replaceAll("]", "]]") +
+      "];"
+    );
+  const tick = String.fromCharCode(96);
+  return (
+    "SELECT *\nFROM " +
+    tick +
+    name.replaceAll(tick, tick + tick) +
+    tick +
+    "\nLIMIT 100;"
+  );
+}
+export function load<T>(key: string, initial: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? initial;
+  } catch {
+    return initial;
+  }
+}
+export function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+// Construct a single literal equality predicate for the cell menu.
+// Reject dialect-dependent escapes rather than interpolating ambiguous text.
+export function equality(
+  engine: Engine,
+  name: string,
+  v: unknown,
+): string | null {
+  if (redis(engine) || v === undefined) return null;
+  if (engine === "mongodb") {
+    if (name.startsWith("$") || name.includes(".")) return null;
+    return JSON.stringify({ [name]: { $eq: v } });
+  }
+  const ms = engine === "sqlserver";
+  const tick = String.fromCharCode(96);
+  const ident = ms
+    ? "[" + name.replaceAll("]", "]]") + "]"
+    : tick + name.replaceAll(tick, tick + tick) + tick;
+  if (v === null) return ident + " IS NULL";
+  if (typeof v === "number" && Number.isFinite(v)) return ident + " = " + v;
+  if (typeof v === "boolean") return ident + " = " + Number(v);
+  if (
+    typeof v !== "string" ||
+    /[\\\0\n\r;#]|--|\/\*/.test(v) ||
+    v.length > 3000
+  )
+    return null;
+  return ident + " = " + (ms ? "N" : "") + "'" + v.replaceAll("'", "''") + "'";
+}

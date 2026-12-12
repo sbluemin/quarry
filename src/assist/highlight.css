@@ -1,0 +1,51 @@
+/* VS Code's 2026 scopes mapped to the query parser's semantic tokens. */
+.quarry-editor,
+.theme-sample {
+  --query-keyword: #cf222e;
+  --query-string: #0a3069;
+  --query-constant: #0550ae;
+  --query-function: #8250df;
+  --query-entity: #953800;
+  --query-name: #1f2328;
+  --query-property: #116329;
+  --query-comment: #6e7781;
+}
+.quarry-editor[data-theme="dark"],
+.theme-sample[data-theme="dark"] {
+  --query-keyword: #ff7b72;
+  --query-string: #a5d6ff;
+  --query-constant: #79c0ff;
+  --query-function: #d2a8ff;
+  --query-entity: #ffa657;
+  --query-name: #c9d1d9;
+  --query-property: #7ee787;
+  --query-comment: #8b949e;
+}
+
+.quarry-editor :is(.query-keyword, .query-operator, .query-type) {
+  color: var(--query-keyword);
+}
+.quarry-editor :is(.query-table, .query-key) {
+  color: var(--query-entity);
+}
+.quarry-editor :is(.query-number, .query-alias, .query-option) {
+  color: var(--query-constant);
+}
+.quarry-editor .query-name {
+  color: var(--query-name);
+}
+.quarry-editor[data-engine="mongodb"] .query-name {
+  color: var(--query-property);
+}
+.quarry-editor .query-string {
+  color: var(--query-string);
+}
+.quarry-editor .query-function {
+  color: var(--query-function);
+}
+.quarry-editor .query-punctuation {
+  color: var(--code-ink);
+}
+.quarry-editor .query-comment {
+  color: var(--query-comment);
+}

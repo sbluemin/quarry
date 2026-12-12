@@ -1,0 +1,171 @@
+//! Conservative confirmation gate for interactive use. Actual authorization
+//! belongs to the database role (e.g. SELECT can invoke a stored function).
+use crate::{
+    drivers::{mongo, redis},
+    model::{Engine, Profile, Request},
+};
+use anyhow::{Result, bail, ensure};
+use sqlparser::{
+    ast::Statement,
+    dialect::{Dialect, MsSqlDialect, MySqlDialect},
+    parser::Parser,
+};
+
+fn sql_read(engine: &Engine, sql: &str) -> bool {
+    let dialect: &dyn Dialect = if *engine == Engine::Sqlserver {
+        &MsSqlDialect {}
+    } else {
+        &MySqlDialect {}
+    };
+    if sql.contains("/*!") || sql.to_ascii_uppercase().contains("/*M!") {
+        return false;
+    }
+    let Ok(stmts) = Parser::parse_sql(dialect, sql) else {
+        return false;
+    };
+    match stmts.as_slice() {
+        [Statement::Query(_)] => {}
+        [
+            Statement::ShowColumns { .. }
+            | Statement::ShowTables { .. }
+            | Statement::ShowDatabases { .. }
+            | Statement::ShowCreate { .. }
+            | Statement::ShowVariables { .. }
+            | Statement::ShowStatus { .. }
+            | Statement::ExplainTable { .. },
+        ] if *engine != Engine::Sqlserver => {}
+        [
+            Statement::Explain {
+                analyze: false,
+                statement,
+                ..
+            },
+        ] if matches!(statement.as_ref(), Statement::Query(_)) => {}
+        _ => return false,
+    }
+    if stmts[0]
+        .to_string()
+        .to_uppercase()
+        .contains("NEXT VALUE FOR")
+    {
+        return false;
+    }
+    // Check normalized SQL, including nested queries, for side effects.
+    !stmts[0]
+        .to_string()
+        .to_uppercase()
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|w| {
+            matches!(
+                w,
+                "INTO"
+                    | "OUTFILE"
+                    | "DUMPFILE"
+                    | "UPDATE"
+                    | "DELETE"
+                    | "INSERT"
+                    | "EXEC"
+                    | "EXECUTE"
+                    | "MERGE"
+                    | "OPENROWSET"
+                    | "OPENQUERY"
+                    | "NEXTVAL"
+                    | "GET_LOCK"
+                    | "RELEASE_LOCK"
+                    | "LOAD_FILE"
+                    | "BENCHMARK"
+            )
+        })
+}
+pub fn check(p: &Profile, r: &mut Request) -> Result<()> {
+    if r.database.is_empty() {
+        r.database = p.database.clone()
+    }
+    r.limit = if r.limit == 0 { 100 } else { r.limit.min(1000) };
+    ensure!(r.offset <= 1_000_000_000, "페이지 범위를 초과했습니다.");
+    ensure!(
+        r.query.len() <= 2_000_000 && r.filter.len() <= 64_000,
+        "쿼리가 너무 깁니다."
+    );
+    let read = match r.action.as_str() {
+        "execute" => match p.engine {
+            Engine::Mongodb => mongo::is_read_query(&r.query),
+            Engine::Redis | Engine::RedisCluster => redis::is_read_query(&r.query),
+            _ => sql_read(&p.engine, &r.query),
+        },
+        "browse" => {
+            if !r.filter.trim().is_empty()
+                && matches!(
+                    p.engine,
+                    Engine::Mysql | Engine::Mariadb | Engine::Sqlserver
+                )
+            {
+                ensure!(
+                    sql_read(&p.engine, &format!("SELECT * FROM t WHERE ({})", r.filter)),
+                    "안전한 WHERE 조건만 사용할 수 있습니다. 복잡한 식은 콘솔을 이용하세요."
+                );
+            }
+            true
+        }
+        "test" | "databases" | "objects" | "describe" => true,
+        "insert" | "update" | "delete" => false,
+        _ => bail!("알 수 없는 요청입니다."),
+    };
+    if read {
+        r.confirmed = false
+    } else {
+        ensure!(
+            !p.read_only,
+            "읽기 전용 연결입니다. 조회로 판별되지 않는 명령과 데이터 변경은 차단됩니다."
+        );
+        ensure!(r.confirmed, "QUARRY_CONFIRM_REQUIRED");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn console_gate() {
+        for raw in [
+            "SHOW TABLES",
+            "SHOW DATABASES",
+            "SHOW CREATE TABLE products",
+            "DESC orders",
+            "EXPLAIN SELECT * FROM orders",
+        ] {
+            assert!(sql_read(&Engine::Mysql, raw), "{raw}");
+        }
+        assert!(!sql_read(&Engine::Sqlserver, "SELECT NEXT VALUE FOR seq"));
+        for engine in [Engine::Sqlserver, Engine::Mysql, Engine::Mariadb] {
+            assert!(sql_read(&engine, "SELECT 1 AS x;"));
+            assert!(sql_read(
+                &engine,
+                "select count(*) from orders where status='paid'"
+            ));
+            for raw in [
+                "SELECT 1; DELETE FROM t",
+                "DROP TABLE t",
+                "SELECT 1 INTO x",
+                "/* hi */ UPDATE t SET a = 1",
+                "SELECT 1 /*!50000 INTO OUTFILE 'x' */",
+                "SELECT 1 UNION SELECT 2 INTO x",
+            ] {
+                assert!(!sql_read(&engine, raw), "{raw}");
+            }
+        }
+    }
+    #[test]
+    fn read_only_cannot_be_overridden() {
+        let mut r = Request {
+            action: "delete".into(),
+            confirmed: true,
+            ..Default::default()
+        };
+        assert!(check(&Profile::default(), &mut r).is_err());
+        r.action = "browse".into();
+        r.filter = "1=1); DELETE FROM orders; --".into();
+        assert!(check(&Profile::default(), &mut r).is_err());
+    }
+}

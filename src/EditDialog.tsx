@@ -1,0 +1,865 @@
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  ArrowLeft,
+  Braces,
+  Check,
+  Columns2,
+  KeyRound,
+  LockKeyhole,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  Undo2,
+} from "lucide-react";
+import {
+  api,
+  display,
+  pretty,
+  redis,
+  sql,
+  type Column,
+  type DbObject,
+  type Doc,
+  type Edit,
+  type Profile,
+  type Request,
+} from "./core";
+import { Brand, Confirm, ErrorBox, IconBtn, Modal, Spinner } from "./ui";
+import "./edit.css";
+
+type Set<T> = Dispatch<SetStateAction<T>>;
+type Cell = { mode: "default" | "null" | "value"; text: string };
+
+function initialCell(edit: Edit, index: number): Cell {
+  const value = edit.row?.[index];
+  if (edit.mode === "insert") return { mode: "default", text: "" };
+  if (value == null) return { mode: "null", text: "" };
+  return { mode: "value", text: display(value) };
+}
+
+function immutable(edit: Edit, column: Column) {
+  return column.generated || (edit.mode === "update" && column.primary);
+}
+
+function changed(edit: Edit, index: number, cell: Cell) {
+  if (immutable(edit, edit.columns[index])) return false;
+  const original = initialCell(edit, index);
+  return (
+    original.mode !== cell.mode ||
+    (cell.mode === "value" && cell.text !== original.text)
+  );
+}
+
+function sqlData(edit: Edit, cells: Cell[]): Doc {
+  return Object.fromEntries(
+    cells.flatMap((cell, index) =>
+      changed(edit, index, cell)
+        ? [[edit.columns[index].name, cell.mode === "null" ? null : cell.text]]
+        : [],
+    ),
+  );
+}
+
+function SqlFields({
+  edit,
+  cells,
+  setCells,
+}: {
+  edit: Edit;
+  cells: Cell[];
+  setCells: Set<Cell[]>;
+}) {
+  const [search, setSearch] = useState("");
+  const filter = search.trim().toLowerCase();
+  const patch = (index: number, change: Partial<Cell>) => {
+    setCells((prev) =>
+      prev.map((cell, i) => (i === index ? { ...cell, ...change } : cell)),
+    );
+  };
+  return (
+    <div className="edit-sql">
+      <div className="edit-tools">
+        <p className="edit-hint">
+          {edit.mode === "insert"
+            ? "입력하지 않은 열은 기본값을 사용합니다. 빈 문자열은 ‘값’을 선택하세요."
+            : "변경한 열만 저장합니다. 기본 키와 자동 생성 열은 잠겨 있습니다."}
+        </p>
+        {edit.columns.length >= 8 && (
+          <div className="column-search">
+            <Search size={13} />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="열 이름 검색"
+              placeholder="열 이름 검색"
+            />
+          </div>
+        )}
+      </div>
+      {filter &&
+        !edit.columns.some((c) => c.name.toLowerCase().includes(filter)) && (
+          <p className="edit-hint">일치하는 열이 없습니다.</p>
+        )}
+      {edit.columns.map((column, i) => {
+        const cell = cells[i];
+        const locked = immutable(edit, column);
+        const label = column.name;
+        if (!label.toLowerCase().includes(filter)) return null;
+        const edited = changed(edit, i, cell);
+        // Preserve the focused element while characters are inserted or removed.
+        const original = initialCell(edit, i).text;
+        const multiline =
+          /text|json|xml/i.test(column.kind) ||
+          original.includes("\n") ||
+          original.length > 80;
+        const props = {
+          "aria-label": label,
+          value: cell.mode === "value" ? cell.text : "",
+          placeholder:
+            cell.mode === "null"
+              ? "NULL"
+              : cell.mode === "default"
+                ? "DEFAULT"
+                : "빈 문자열",
+          onChange: (event: { target: { value: string } }) =>
+            patch(i, { mode: "value", text: event.target.value }),
+          spellCheck: false,
+        };
+        return (
+          <div
+            key={label}
+            className={"edit-column" + (edited ? " edited" : "")}
+          >
+            <div className="edit-name">
+              <b title={label}>
+                {column.primary && <KeyRound size={13} />}
+                <span>{label}</span>
+              </b>
+              <small title={column.kind}>{column.kind}</small>
+            </div>
+            {locked ? (
+              <div className="edit-locked">
+                <LockKeyhole size={13} />
+                <code>
+                  {edit.mode === "insert"
+                    ? "자동 생성"
+                    : cell.mode === "null"
+                      ? "NULL"
+                      : cell.text}
+                </code>
+              </div>
+            ) : (
+              <>
+                {multiline ? (
+                  <textarea {...props} rows={3} />
+                ) : (
+                  <input {...props} />
+                )}
+                <select
+                  aria-label={label + " 값 설정"}
+                  value={cell.mode}
+                  onChange={(e) =>
+                    patch(i, { mode: e.target.value as Cell["mode"] })
+                  }
+                >
+                  <option value="value">값</option>
+                  {edit.mode === "insert" && (
+                    <option value="default">기본값</option>
+                  )}
+                  {column.nullable && <option value="null">NULL</option>}
+                </select>
+                {edited && (
+                  <IconBtn
+                    type="button"
+                    title={label + " 되돌리기"}
+                    onClick={() => patch(i, initialCell(edit, i))}
+                  >
+                    <Undo2 />
+                  </IconBtn>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function parseDocument(source: string): Doc {
+  let doc;
+  try {
+    doc = JSON.parse(source, (_key, value) => {
+      if (
+        typeof value === "number" &&
+        (!Number.isFinite(value) ||
+          (Number.isInteger(value) && !Number.isSafeInteger(value)))
+      ) {
+        throw new Error(
+          "큰 정수는 $numberLong, 고정 소수점은 $numberDecimal 형식으로 입력하세요.",
+        );
+      }
+      return value;
+    });
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    const position = /position (\d+)/.exec(error.message);
+    const line = position
+      ? source.slice(0, Number(position[1])).split("\n").length
+      : undefined;
+    throw new Error(
+      (line ? line + "번째 줄의 " : "") +
+        "JSON 문법을 확인하세요.\n" +
+        error.message,
+    );
+  }
+  if (doc === null || Array.isArray(doc) || typeof doc !== "object")
+    throw new Error("JSON 객체 하나를 입력하세요.");
+  return doc;
+}
+
+function DocumentField({
+  edit,
+  source,
+  setSource,
+  setError,
+}: {
+  edit: Edit;
+  source: string;
+  setSource: Set<string>;
+  setError: Set<string>;
+}) {
+  const format = () => {
+    try {
+      setSource(pretty(parseDocument(source)));
+      setError("");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  return (
+    <div className="edit-document">
+      <div className="edit-json-tools">
+        <label htmlFor="edit-doc">Extended JSON</label>
+        <button className="plain" type="button" onClick={format}>
+          <Braces size={15} />
+          정렬
+        </button>
+      </div>
+      <textarea
+        id="edit-doc"
+        spellCheck={false}
+        value={source}
+        onChange={(e) => setSource(e.target.value)}
+      />
+      <p className="edit-hint">
+        {edit.mode === "insert"
+          ? "_id를 생략하면 MongoDB가 자동으로 생성합니다."
+          : "_id는 유지하세요. 저장하면 문서 전체를 교체합니다."}
+      </p>
+    </div>
+  );
+}
+
+const kinds = ["string", "hash", "list", "set", "zset", "stream"];
+function initialRedis(edit: Edit) {
+  const { mode, row, target, ttl } = edit;
+  const kind = mode === "insert" ? "string" : target.object?.kind || "string";
+  const existing =
+    mode === "update" && row && !["set", "stream"].includes(kind);
+  const expiry =
+    mode === "insert" || (mode === "ttl" && ttl === -1)
+      ? "persist"
+      : mode === "ttl"
+        ? "seconds"
+        : "keep";
+  return {
+    key: mode === "insert" ? "" : (target.object?.name ?? ""),
+    kind,
+    value: existing
+      ? display(row[["list", "hash"].includes(kind) ? 1 : 0])
+      : "",
+    field: existing && kind === "hash" ? display(row[0]) : "",
+    score: existing && kind === "zset" ? display(row[1]) : "0",
+    expiry,
+    seconds: mode === "ttl" && ttl && ttl > 0 ? String(ttl) : "3600",
+  };
+}
+type RedisState = ReturnType<typeof initialRedis>;
+
+function redisData(edit: Edit, state: RedisState): Doc {
+  const { kind, value, field, score, seconds, expiry } = state;
+  const data: Doc = { type: kind };
+  if (expiry === "persist" && edit.mode !== "insert") data.ttl = -1;
+  if (expiry === "seconds") {
+    const ttl = Number(seconds);
+    if (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > 9_000_000_000_000)
+      throw new Error(
+        "만료 시간은 1~9,000,000,000,000초 사이의 정수로 입력하세요.",
+      );
+    data.ttl = ttl;
+  }
+  if (edit.mode === "ttl") return data;
+  // TTL-only changes must not rewrite an old value that may have changed since browsing.
+  if (edit.mode === "update" && edit.row && data.ttl != null) {
+    const original = initialRedis(edit);
+    if (
+      value === original.value &&
+      field === original.field &&
+      score === original.score
+    )
+      return data;
+  }
+  if (
+    edit.mode === "update" &&
+    edit.row?.some((v) => typeof v === "object" && v !== null) &&
+    !["stream", "set"].includes(kind)
+  ) {
+    throw new Error("바이너리 값은 콘솔에서 수정하세요.");
+  }
+  data.value = value;
+  if (kind === "hash" || kind === "stream") data.field = field;
+  if (kind === "zset") {
+    if (!score.trim() || !Number.isFinite(Number(score)))
+      throw new Error("점수를 숫자로 입력하세요.");
+    data.score = Number(score);
+  }
+  if (kind === "list" && edit.row) data.index = edit.row[0];
+  return data;
+}
+
+function RedisFields({
+  edit,
+  state,
+  setState,
+}: {
+  edit: Edit;
+  state: RedisState;
+  setState: Set<RedisState>;
+}) {
+  const { mode, row, ttl } = edit;
+  const { kind } = state;
+  const input = (key: keyof RedisState) => ({
+    value: state[key],
+    spellCheck: false,
+    onChange: (event: { target: { value: string } }) =>
+      setState((old) => ({ ...old, [key]: event.target.value })),
+  });
+  return (
+    <div className="edit-redis">
+      {mode === "insert" && (
+        <div className="edit-redis-line">
+          <label>
+            키 이름
+            <input {...input("key")} placeholder="예) session:1001" required />
+          </label>
+          <label>
+            유형
+            <select {...input("kind")}>
+              {kinds.map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      {mode !== "ttl" && (
+        <>
+          {(kind === "hash" || kind === "stream") && (
+            <label>
+              필드
+              <input
+                {...input("field")}
+                readOnly={kind === "hash" && !!row}
+                required
+              />
+            </label>
+          )}
+          <label>
+            {["set", "zset"].includes(kind)
+              ? "멤버"
+              : kind === "list" && row
+                ? "값 · 인덱스 " + display(row[0])
+                : "값"}
+            <textarea
+              {...input("value")}
+              rows={kind === "string" ? 6 : 3}
+              readOnly={kind === "zset" && !!row}
+            />
+          </label>
+          {kind === "zset" && (
+            <label>
+              점수
+              <input {...input("score")} type="number" step="any" required />
+            </label>
+          )}
+          {kind === "stream" && (
+            <p className="edit-hint">
+              현재 시각으로 새 스트림 항목을 추가합니다.
+            </p>
+          )}
+          {kind === "list" && !row && mode === "update" && (
+            <p className="edit-hint">목록 끝에 값을 추가합니다.</p>
+          )}
+          {!row &&
+            mode === "update" &&
+            (kind === "hash" || kind === "zset") && (
+              <p className="edit-hint">
+                {kind === "hash"
+                  ? "같은 이름의 필드가 이미 있으면 기존 값을 덮어씁니다."
+                  : "같은 멤버가 이미 있으면 기존 점수를 변경합니다."}
+              </p>
+            )}
+        </>
+      )}
+      <div className="edit-redis-line">
+        <label>
+          만료 시간
+          {mode === "ttl" && typeof ttl === "number"
+            ? " · 현재 " + (ttl === -1 ? "무기한" : ttl + "초")
+            : ""}
+          <select {...input("expiry")}>
+            {mode === "update" && (
+              <option value="keep">기존 만료 시간 유지</option>
+            )}
+            <option value="persist">무기한</option>
+            <option value="seconds">초 단위 지정</option>
+          </select>
+        </label>
+        {state.expiry === "seconds" && (
+          <label>
+            저장 후 만료까지 (초)
+            <input
+              {...input("seconds")}
+              type="number"
+              min={1}
+              step={1}
+              required
+            />
+          </label>
+        )}
+      </div>
+      <div className="ttl-shortcuts">
+        <span>만료 시간 바로 설정</span>
+        {(
+          [
+            ["5분", 300],
+            ["1시간", 3600],
+            ["1일", 86400],
+            ["7일", 604800],
+          ] as const
+        ).map(([label, seconds]) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={
+              state.expiry === "seconds" && state.seconds === String(seconds)
+            }
+            onClick={() =>
+              setState((s) => ({
+                ...s,
+                expiry: "seconds",
+                seconds: String(seconds),
+              }))
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function identity(p: Profile, edit: Edit): Doc | undefined {
+  if (edit.mode === "insert" || redis(p.engine)) return;
+  if (p.engine === "mongodb") {
+    if (!edit.doc || !Object.hasOwn(edit.doc, "_id"))
+      throw new Error("_id가 없어 문서를 식별할 수 없습니다.");
+    return { _id: edit.doc._id, original: edit.doc };
+  }
+  const keys = edit.columns.flatMap((column, i) =>
+    column.primary ? [[column.name, edit.row?.[i]]] : [],
+  );
+  if (!keys.length || keys.some(([, value]) => value == null))
+    throw new Error("행을 식별하려면 모든 기본 키 값이 필요합니다.");
+  return Object.fromEntries(keys);
+}
+
+function DeleteReview({ p, edit }: { p: Profile; edit: Edit }) {
+  const isRedis = redis(p.engine);
+  const summary = isRedis
+    ? edit.target.object?.name
+    : p.engine === "mongodb"
+      ? pretty(edit.doc)
+      : pretty(
+          Object.fromEntries(
+            edit.columns.map((column, i) => [column.name, edit.row?.[i]]),
+          ),
+        );
+  return (
+    <div className="edit-delete">
+      <p>
+        {isRedis
+          ? "이 키와 저장된 값 전체를 삭제합니다."
+          : p.engine === "mongodb"
+            ? "이 문서를 삭제합니다."
+            : "이 행을 삭제합니다."}{" "}
+        삭제 후에는 되돌릴 수 없습니다.
+      </p>
+      <pre>{summary}</pre>
+    </div>
+  );
+}
+
+type Difference = { name: string; before?: string; after?: string };
+
+function differences(
+  p: Profile,
+  edit: Edit,
+  data: Doc,
+  state: RedisState,
+): Difference[] {
+  if (sql(p.engine)) {
+    const format = (v: unknown) =>
+      v === null ? "NULL" : JSON.stringify(display(v));
+    return edit.columns.flatMap(({ name }, i) =>
+      Object.hasOwn(data, name)
+        ? [
+            {
+              name,
+              before: edit.row ? format(edit.row[i]) : undefined,
+              after: format(data[name]),
+            },
+          ]
+        : [],
+    );
+  }
+  if (p.engine === "mongodb") {
+    const original = edit.doc ?? {};
+    const keys = new Set([...Object.keys(original), ...Object.keys(data)]);
+    return Array.from(keys, (name) => ({
+      name,
+      before: Object.hasOwn(original, name)
+        ? pretty(original[name])
+        : undefined,
+      after: Object.hasOwn(data, name) ? pretty(data[name]) : undefined,
+    })).filter(({ before, after }) => before !== after);
+  }
+  const diff: Difference[] = [];
+  const prev = initialRedis(edit);
+  if (edit.mode === "insert") diff.push({ name: state.kind, after: state.key });
+  if (data.value != null) {
+    const score = state.kind === "zset";
+    diff.push({
+      name: score ? state.value + " · 점수" : state.field || "값",
+      before: edit.row ? (score ? prev.score : pretty(prev.value)) : undefined,
+      after: score ? String(data.score) : pretty(data.value),
+    });
+  }
+  if (data.ttl != null) {
+    const expiry = (ttl: unknown) => (ttl === -1 ? "무기한" : ttl + "초");
+    diff.push({
+      name: "만료 시간",
+      before: edit.ttl != null ? expiry(edit.ttl) : undefined,
+      after: expiry(data.ttl),
+    });
+  }
+  return diff;
+}
+
+function Comparison({ rows }: { rows: Difference[] }) {
+  return (
+    <section className="comparison" aria-label="변경 미리 보기">
+      <div>
+        <b>항목</b>
+        <b>
+          <Minus aria-hidden size={14} /> 조회한 값
+        </b>
+        <b>
+          <Plus aria-hidden size={14} /> 저장할 값
+        </b>
+      </div>
+      {rows.map(({ name, before, after }, i) => (
+        <div key={i}>
+          <b>{name}</b>
+          {before == null ? <small>—</small> : <pre>{before}</pre>}
+          {after == null ? <strong>필드 삭제</strong> : <pre>{after}</pre>}
+        </div>
+      ))}
+      {!rows.length && <p className="edit-hint">비교할 변경 값이 없습니다.</p>}
+    </section>
+  );
+}
+
+export function EditDialog({
+  p,
+  edit,
+  close,
+  done,
+}: {
+  p: Profile;
+  edit: Edit;
+  close: () => void;
+  done: (object: DbObject) => void;
+}) {
+  const { mode, target } = edit;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [discard, setDiscard] = useState(false);
+  const [review, setReview] = useState<Difference[]>();
+  const isRedis = redis(p.engine);
+  const isSql = sql(p.engine);
+  const deleting = mode === "delete";
+  const originalCells = useMemo(
+    () => (isSql ? edit.columns.map((_, i) => initialCell(edit, i)) : []),
+    [edit, isSql],
+  );
+  const originalSource = useMemo(
+    () => (mode === "insert" ? "{\n  \n}" : pretty(edit.doc ?? {})),
+    [edit.doc, mode],
+  );
+  const originalState = useMemo(() => initialRedis(edit), [edit]);
+  const [cells, setCells] = useState(originalCells);
+  const [source, setSource] = useState(originalSource);
+  const [state, setState] = useState(originalState);
+  const noun = isRedis ? "키" : isSql ? "행" : "문서";
+  const addingMember =
+    isRedis && mode === "update" && !edit.row && state.kind !== "string";
+  const title =
+    mode === "ttl"
+      ? "만료 시간 변경"
+      : addingMember
+        ? "항목 추가"
+        : noun + " " + { insert: "추가", update: "수정", delete: "삭제" }[mode];
+  const sqlPatch = isSql && mode !== "delete" ? sqlData(edit, cells) : {};
+  const dirtyCount = Object.keys(sqlPatch).length;
+  const dirty =
+    !deleting &&
+    (isSql
+      ? dirtyCount > 0
+      : isRedis
+        ? (Object.keys(state) as (keyof RedisState)[]).some(
+            (key) => state[key] !== originalState[key],
+          )
+        : source !== originalSource);
+  const noChange =
+    !dirty && (mode === "ttl" || (mode === "update" && !addingMember));
+  function reset() {
+    setCells(originalCells);
+    setSource(originalSource);
+    setState(originalState);
+    setError("");
+    setReview(undefined);
+  }
+  const path = [
+    p.name,
+    isRedis ? "DB " + target.database : target.database,
+    target.object?.schema,
+    target.object?.name,
+  ]
+    .filter(Boolean)
+    .join(" / ");
+  const rowKey =
+    edit.row && !isRedis
+      ? edit.columns
+          .flatMap((column, i) =>
+            column.primary ? [column.name + " = " + display(edit.row![i])] : [],
+          )
+          .join(" · ")
+      : "";
+  const submit = async (preview = false) => {
+    if (busy || p.readOnly || noChange) return;
+    setError("");
+    try {
+      const object =
+        isRedis && mode === "insert"
+          ? { name: state.key, schema: "", kind: state.kind }
+          : target.object;
+      if (!object?.name) throw new Error("대상을 선택하세요.");
+      const request: Request = {
+        database: target.database,
+        schema: object.schema,
+        object: object.name,
+        action: mode === "ttl" ? "update" : mode,
+        key: identity(p, edit),
+        original:
+          isSql && edit.row
+            ? Object.fromEntries(
+                edit.columns.map((c, i) => [c.name, edit.row![i]]),
+              )
+            : undefined,
+        confirmed: true,
+      };
+      if (!deleting) {
+        if (isSql) request.data = sqlPatch;
+        else if (isRedis) request.data = redisData(edit, state);
+        else {
+          const doc = parseDocument(source);
+          if (mode === "update" && pretty(doc._id) !== pretty(edit.doc?._id))
+            throw new Error("_id는 변경할 수 없습니다.");
+          request.data = doc;
+        }
+        if (preview) {
+          setReview(differences(p, edit, request.data, state));
+          return;
+        }
+      }
+      setBusy(true);
+      const out = await api.run(p.id, request);
+      if (deleting && out.affected === 0)
+        throw new Error(
+          "이미 삭제되었거나 만료됐습니다. 새로고침 후 확인하세요.",
+        );
+      done(object);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+  const dismiss = () => {
+    if (busy) return;
+    if (dirty) setDiscard(true);
+    else close();
+  };
+  return (
+    <>
+      <Modal title={title} close={dismiss} wide={!deleting && !isRedis}>
+        <form
+          className="edit-dialog"
+          data-unsaved={dirty || busy}
+          onChange={() => setError("")}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.nativeEvent.isComposing &&
+              e.target instanceof HTMLInputElement
+            )
+              e.preventDefault();
+          }}
+        >
+          <div className="edit-target">
+            <Brand engine={p.engine} size={16} />
+            <span title={path}>{path}</span>
+            {rowKey && (
+              <code className="row-key" title={rowKey}>
+                <KeyRound size={13} />
+                <span className="ell">{rowKey}</span>
+              </code>
+            )}
+            {isRedis && mode !== "insert" && <code>{state.kind}</code>}
+          </div>
+          <section className="modalbody" hidden={!!review}>
+            <fieldset disabled={busy}>
+              {deleting ? (
+                <DeleteReview p={p} edit={edit} />
+              ) : isRedis ? (
+                <RedisFields edit={edit} state={state} setState={setState} />
+              ) : isSql ? (
+                <SqlFields edit={edit} cells={cells} setCells={setCells} />
+              ) : (
+                <DocumentField
+                  edit={edit}
+                  source={source}
+                  setSource={setSource}
+                  setError={setError}
+                />
+              )}
+            </fieldset>
+          </section>
+          {review && (
+            <section className="modalbody">
+              <Comparison rows={review} />
+              {p.engine === "mongodb" && mode === "update" && (
+                <p className="edit-hint">
+                  최상위 필드 단위로 비교합니다. 저장 시 문서 전체를 교체합니다.
+                </p>
+              )}
+            </section>
+          )}
+          {error && (
+            <div className="edit-error">
+              <ErrorBox error={error} />
+            </div>
+          )}
+          <footer>
+            {dirty && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={(e) => {
+                  if (review) setReview(undefined);
+                  else if (e.currentTarget.form?.reportValidity())
+                    void submit(true);
+                }}
+              >
+                {review ? <ArrowLeft size={14} /> : <Columns2 size={14} />}
+                {review ? "편집으로" : "변경 비교"}
+              </button>
+            )}
+            {isSql && !deleting && (
+              <small>
+                {dirtyCount
+                  ? dirtyCount +
+                    "개 열 " +
+                    (mode === "update" ? "변경" : "입력")
+                  : mode === "insert"
+                    ? "모든 열에 기본값 사용"
+                    : "변경 없음"}
+              </small>
+            )}
+            <span className="spacer" />
+            {dirty && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={reset}
+                className="plain reset"
+              >
+                <RotateCcw size={14} />
+                원래대로
+              </button>
+            )}
+            <button type="button" onClick={dismiss} disabled={busy}>
+              취소
+            </button>
+            <button
+              className={deleting ? "danger" : "primary"}
+              type="submit"
+              disabled={busy || p.readOnly || noChange}
+            >
+              {busy ? (
+                <Spinner />
+              ) : deleting ? (
+                <Trash2 size={15} />
+              ) : (
+                <Check size={15} />
+              )}
+              {deleting
+                ? noun + " 삭제"
+                : mode === "insert" || addingMember
+                  ? title
+                  : "변경 저장"}
+            </button>
+          </footer>
+        </form>
+      </Modal>
+      {discard && (
+        <Confirm
+          title="편집 닫기"
+          action="변경 버리기"
+          onCancel={() => setDiscard(false)}
+          onOk={close}
+          body="저장하지 않은 입력이 있습니다. 변경 사항을 버리고 닫을까요?"
+        />
+      )}
+    </>
+  );
+}

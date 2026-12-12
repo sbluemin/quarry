@@ -1,0 +1,132 @@
+import {
+  useEffect,
+  useRef,
+  type ReactNode,
+  type ButtonHTMLAttributes,
+} from "react";
+import { AlertCircle, DatabaseZap, LoaderCircle, X } from "lucide-react";
+import { engines, type Engine } from "./core";
+import mysql from "simple-icons/icons/mysql.svg";
+import maria from "simple-icons/icons/mariadb.svg";
+import mongo from "simple-icons/icons/mongodb.svg";
+import redis from "simple-icons/icons/redis.svg";
+
+export function Brand({
+  engine,
+  size = 20,
+}: {
+  engine: Engine;
+  size?: number;
+}) {
+  const brand = engine === "redisCluster" ? "redis" : engine;
+  const color = "var(--brand-" + brand + ", " + engines[engine][2] + ")";
+  if (engine === "sqlserver") return <DatabaseZap size={size} color={color} />;
+  const img = {
+    mysql,
+    mariadb: maria,
+    mongodb: mongo,
+    redis,
+    redisCluster: redis,
+  }[engine];
+  return (
+    <span
+      className="brand"
+      style={{
+        background: color,
+        width: size,
+        height: size,
+        maskImage: "url(" + JSON.stringify(img) + ")",
+      }}
+    />
+  );
+}
+export function IconBtn({
+  children,
+  title,
+  className = "",
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { title: string }) {
+  return (
+    <button
+      title={title}
+      aria-label={title}
+      className={"iconbtn " + className}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+export function Spinner() {
+  return <LoaderCircle className="spin" size={16} />;
+}
+export function ErrorBox({ error }: { error: string }) {
+  return error ? (
+    <div role="alert" className="error">
+      <AlertCircle size={16} />
+      <span>{error}</span>
+    </div>
+  ) : null;
+}
+export function Modal({
+  title,
+  close,
+  children,
+  wide = false,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      className={wide ? "wide" : ""}
+    >
+      <header>
+        <h2>{title}</h2>
+        <IconBtn title="닫기" onClick={close}>
+          <X />
+        </IconBtn>
+      </header>
+      {children}
+    </dialog>
+  );
+}
+export function Confirm({
+  title,
+  body,
+  action = "실행",
+  onCancel,
+  onOk,
+}: {
+  title: string;
+  body: ReactNode;
+  action?: string;
+  onCancel: () => void;
+  onOk: () => void;
+}) {
+  return (
+    <Modal title={title} close={onCancel}>
+      <section className="modalbody">{body}</section>
+      <footer>
+        <button onClick={onCancel}>취소</button>
+        <button className="danger" onClick={onOk}>
+          {action}
+        </button>
+      </footer>
+    </Modal>
+  );
+}

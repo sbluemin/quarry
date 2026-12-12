@@ -1,0 +1,93 @@
+name: Release Quarry
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup override set stable
+      - name: Check release version
+        id: version
+        run: |
+          version=$(node dev/release-version.mjs)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected tag v$version for this build"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm test
+      - name: Build and verify the macOS app
+        run: npm run package
+      - name: Test Rust in the release profile
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked
+      - name: Archive the app and verify its signature after extraction
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          app=src-tauri/target/release/bundle/macos/Quarry.app
+          zip="Quarry-v$VERSION-macos-arm64.zip"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
+          test "$(lipo -archs "$app/Contents/MacOS/dbtool")" = arm64
+          mkdir release
+          ditto -c -k --keepParent "$app" "release/$zip"
+          ditto -x -k "release/$zip" "$RUNNER_TEMP/check"
+          codesign --verify --strict --verbose "$RUNNER_TEMP/check/Quarry.app"
+          cd release
+          shasum -a 256 "$zip" > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quarry-macos-arm64
+          path: release/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: quarry-macos-arm64
+          digest-mismatch: error
+      - name: Verify the release files
+        run: |
+          zip="Quarry-$GITHUB_REF_NAME-macos-arm64.zip"
+          sha256sum "$zip" | diff - SHA256SUMS
+      - name: Publish the tagged build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tagged_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          test "$tagged_sha" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" "Quarry-$GITHUB_REF_NAME-macos-arm64.zip" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Quarry $GITHUB_REF_NAME" \
+            --generate-notes --notes 'macOS 13+ · Apple Silicon. 임시 서명된 앱이며 Apple Developer ID 서명과 공증은 포함되지 않습니다.'

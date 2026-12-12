@@ -1,0 +1,37 @@
+services:
+  mysql:
+    image: mysql:8.4
+    ports: ["127.0.0.1:13306:3306"]
+    environment:
+      MYSQL_ROOT_PASSWORD: 'QuarryDev_2026!'
+      MYSQL_DATABASE: quarry_demo
+    volumes: [mysql-data:/var/lib/mysql]
+  mariadb:
+    image: mariadb:11.4
+    ports: ["127.0.0.1:13307:3306"]
+    environment:
+      MARIADB_ROOT_PASSWORD: 'QuarryDev_2026!'
+      MARIADB_DATABASE: quarry_demo
+    volumes: [maria-data:/var/lib/mysql]
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    ports: ["127.0.0.1:11433:1433"]
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: 'QuarryDev_2026!'
+      MSSQL_MEMORY_LIMIT_MB: "2600"
+    volumes: [mssql-data:/var/opt/mssql]
+  mongodb:
+    image: mongo:8
+    ports: ["127.0.0.1:27018:27017"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: 'QuarryDev_2026!'
+    volumes: [mongo-data:/data/db]
+volumes:
+  mysql-data:
+  maria-data:
+  mssql-data:
+  mongo-data:

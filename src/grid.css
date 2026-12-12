@@ -1,0 +1,178 @@
+/* Use a compact line box for the header and leave the cell width to the value. */
+.grid .g-row.body-row > [role="gridcell"] {
+  padding-inline: 10px;
+}
+.grid .g-row.g-head button {
+  padding-inline: 8px;
+  gap: 5px;
+}
+.grid .g-head .in-range {
+  background: var(--cell-selection);
+}
+.grid .g-head .in-range button {
+  font-weight: 610;
+  color: var(--ink);
+}
+.grid .body-row > .g-index {
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.grid .g-row.body-row.picked > div:not(.g-index) {
+  background: color-mix(in srgb, var(--soft) 30%, var(--panel));
+}
+.grid .g-row.body-row.picked > div[aria-selected="true"] {
+  background: var(--selection-fill, var(--cell-selection));
+}
+.grid .current-cell {
+  --selection-fill: color-mix(
+    in srgb,
+    var(--accent) 18%,
+    var(--cell-selection)
+  );
+  color: var(--ink);
+}
+.grid .cell-menu {
+  width: 220px;
+}
+.grid .cell-menu button {
+  background: transparent;
+}
+.grid .cell-menu button:enabled:hover {
+  background: var(--hover);
+}
+.grid .cell-menu kbd {
+  white-space: nowrap;
+}
+.grid .cell-menu button svg {
+  flex: none;
+}
+.grid .empty-grid {
+  position: sticky;
+  left: 0;
+}
+
+.inspector .inspect-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 12px;
+  padding-inline: 9px 6px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--bg);
+}
+.inspector .inspect-search:focus-within {
+  border-color: var(--accent);
+}
+.inspector .inspect-search input {
+  width: 0;
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 12px;
+  padding: 0;
+  height: 29px;
+}
+.inspector .inspect-search .iconbtn {
+  width: 21px;
+  height: 21px;
+}
+.inspector article {
+  border-top: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+.inspector article > p {
+  margin: 15px;
+  color: var(--muted);
+}
+.inspector article section[aria-current="true"] {
+  background: color-mix(in srgb, var(--soft) 76%, var(--panel));
+}
+.inspector article section b {
+  color: var(--ink);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.inspector article section pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.inspector article section .iconbtn {
+  width: 25px;
+  height: 25px;
+}
+.inspector article section .iconbtn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.chart > div {
+  flex-wrap: wrap;
+}
+.chart label select {
+  max-width: 170px;
+}
+.chart .bar-chart > :is(header, .bar-line) {
+  display: grid;
+  grid-template-columns: minmax(78px, 18%) minmax(100px, 1fr) minmax(128px, 19%);
+  gap: 15px;
+  align-items: center;
+  text-align: right;
+  min-width: 365px;
+  height: 42px;
+  padding-inline: 8px;
+  border-bottom: 1px solid var(--faint);
+}
+.chart .bar-chart.counts > :is(header, .bar-line) {
+  grid-template-columns: minmax(78px, 18%) minmax(100px, 1fr) 55px 58px;
+}
+.chart .bar-chart.counts > header,
+.chart .bar-chart:not(.counts) > header {
+  height: 33px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chart .bar-chart .bar-line:hover {
+  background: var(--hover);
+}
+.chart .bar-chart .bar-line > :is(span, b) {
+  width: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart .bar-chart .bar-track {
+  position: relative;
+  height: 14px;
+  background: var(--bg);
+}
+.chart .bar-chart .bar-track > i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  border-left: 1px solid var(--muted);
+  z-index: 1;
+}
+.chart .bar-chart .bar-track .bar {
+  position: absolute;
+  background: var(--chart-blue);
+  height: 100%;
+  border-radius: 2px;
+  opacity: 0.86;
+}
+.chart .bar-chart .bar-track .bar.red {
+  background: var(--chart-red);
+}
+.chart .bar-chart .bar-track .bar.green {
+  background: var(--chart-green);
+}
+.chart .bar-chart .bar-track .bar.amber {
+  background: var(--chart-orange);
+}
+.chart .bar-chart > p {
+  text-align: center;
+  color: var(--muted);
+  padding-block: 28px;
+}

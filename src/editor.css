@@ -1,0 +1,283 @@
+.quarry-editor {
+  --editor-font: Menlo, Monaco, Consolas, var(--mono);
+  --editor-size: 12px;
+  --editor-line: 18px;
+  --line-number: #606060;
+  --active-line: #eaeaea40;
+  --inactive-selection: #0069cc1a;
+  --selection-match: #0069cc15;
+  --match: #0069cc1a;
+  --active-match: #0069cc40;
+  --match-border: transparent;
+  --bracket: #0069cc40;
+  --suggest-border: #e4e5e6;
+  --suggest-selected: #00000025;
+  --suggest-match: var(--accent);
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--code-ink);
+  background: var(--panel);
+  text-align: left;
+}
+.shell[data-platform="windows"] .quarry-editor {
+  --editor-font: Consolas, "Courier New", var(--mono);
+  --editor-size: 14px;
+  --editor-line: 19px;
+}
+.quarry-editor[data-theme="dark"] {
+  --line-number: #858889;
+  --active-line: #242526;
+  --inactive-selection: #27678260;
+  --selection-match: #27678260;
+  --match: #27678280;
+  --active-match: #27678290;
+  --match-border: #3994bc;
+  --bracket: #3994bc55;
+  --suggest-border: #2a2b2c;
+  --suggest-selected: #ffffff26;
+  --suggest-match: var(--text);
+}
+.quarry-editor .editor-host {
+  height: 100%;
+}
+.quarry-editor .cm-editor {
+  height: 100%;
+  font-size: var(--editor-size);
+  color: var(--code-ink);
+  background: var(--panel);
+}
+.quarry-editor .cm-editor.cm-focused {
+  outline: none;
+}
+.quarry-editor .cm-editor .cm-scroller {
+  font-family: var(--editor-font);
+  line-height: var(--editor-line);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.quarry-editor .cm-editor .cm-content {
+  padding: 9px 0 18px;
+  caret-color: var(--code-ink);
+}
+.quarry-editor .cm-editor .cm-line {
+  padding: 0 12px 0 4px;
+}
+.quarry-editor .cm-editor .cm-gutters.cm-gutters-before {
+  user-select: none;
+  background: var(--panel);
+  color: var(--line-number);
+  border: none;
+}
+.quarry-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 38px;
+  padding: 0 4px 0 12px;
+}
+.quarry-editor .cm-foldGutter .cm-gutterElement {
+  padding: 0 5px;
+}
+.quarry-editor .cm-editor .cm-foldPlaceholder {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--muted);
+}
+.quarry-editor .cm-editor .cm-activeLine,
+.quarry-editor .cm-editor .cm-activeLineGutter {
+  background: var(--active-line);
+}
+.quarry-editor .cm-editor .cm-activeLineGutter {
+  color: var(--code-ink);
+}
+/* CodeMirror draws selections behind text. Keep the opaque active line
+   from covering a selection, even when it occupies only one line. */
+.quarry-editor
+  .cm-editor:has(.cm-selectionBackground)
+  :is(.cm-activeLine, .cm-activeLineGutter) {
+  background: transparent;
+}
+.quarry-editor .cm-editor :is(.cm-cursor, .cm-dropCursor) {
+  border-left: 2px solid var(--code-ink);
+}
+.quarry-editor .cm-editor .cm-selectionBackground {
+  background: var(--inactive-selection);
+}
+.quarry-editor
+  .cm-editor.cm-focused
+  > .cm-scroller
+  > .cm-selectionLayer
+  .cm-selectionBackground,
+.quarry-editor .cm-editor .cm-content ::selection {
+  background-color: var(--selection);
+}
+.quarry-editor .cm-editor.cm-focused .cm-matchingBracket {
+  background: var(--bracket);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.quarry-editor .cm-editor.cm-focused .cm-nonmatchingBracket {
+  background: color-mix(in srgb, var(--red) 20%, var(--panel));
+  color: var(--red);
+}
+.quarry-editor .cm-editor :is(.cm-selectionMatch, .cm-snippetField) {
+  background: var(--selection-match);
+}
+.quarry-editor .cm-editor .cm-searchMatch {
+  background: var(--match);
+}
+.quarry-editor .cm-editor .cm-searchMatch-selected {
+  background: var(--active-match);
+  outline: 1px solid var(--match-border);
+}
+.quarry-editor .cm-editor .cm-searchMatch .cm-selectionMatch {
+  background: transparent;
+}
+.quarry-editor .cm-editor .cm-panels {
+  background: var(--widget);
+  color: var(--text);
+  border-color: var(--suggest-border);
+}
+.quarry-editor .cm-editor .cm-panels-bottom {
+  border-top: 1px solid var(--suggest-border);
+}
+.quarry-editor .cm-panel.cm-search {
+  padding: 5px 34px 5px 10px;
+  font: 12px/1.5 var(--sans);
+}
+.quarry-editor .cm-panel.cm-search :is(.cm-textfield, .cm-button) {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  height: 26px;
+  padding: 0 8px;
+}
+.quarry-editor .cm-panel.cm-search label {
+  font-size: 12px;
+}
+.quarry-editor .cm-panel.cm-search input[type="checkbox"] {
+  height: 14px;
+  vertical-align: middle;
+  accent-color: var(--primary);
+}
+.quarry-editor .cm-panel.cm-search button[name="close"] {
+  top: 7px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  font-size: 17px;
+}
+.quarry-editor .cm-panel.cm-search button:enabled:hover {
+  background: var(--hover);
+}
+.quarry-editor .cm-panel.cm-search :is(input, button):focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+
+/* Suggestions, type details and the empty state share the widget palette. */
+.quarry-editor .cm-editor .cm-tooltip,
+.quarry-editor .assist-empty {
+  color: var(--text);
+  background: var(--widget);
+  border: 1px solid var(--suggest-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow) 16%, transparent);
+}
+.quarry-editor .cm-editor .cm-tooltip-autocomplete::after {
+  content: "↑ ↓  이동     Tab  적용     Esc  닫기";
+  display: block;
+  padding: 4px 10px;
+  font: 11px/16px var(--sans);
+  white-space: pre;
+  color: var(--muted);
+  text-align: right;
+  border-top: 1px solid var(--suggest-border);
+}
+.quarry-editor .cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  font: var(--editor-size)/var(--editor-line) var(--editor-font);
+  min-width: min(338px, 80vw);
+  max-width: min(490px, 82vw);
+  max-height: min(248px, 32vh);
+  height: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+  scrollbar-width: thin;
+}
+.quarry-editor .cm-editor .cm-tooltip-autocomplete ul li {
+  padding: 0 8px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+.quarry-editor .cm-editor .cm-tooltip-autocomplete ul li:hover {
+  background: var(--hover);
+}
+.quarry-editor .cm-editor .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--suggest-selected);
+  color: var(--text);
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+.quarry-editor .cm-editor :is(.cm-completionLabel, .cm-completionDetail) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.quarry-editor .cm-editor .cm-completionDetail {
+  font: 11.5px/1.5 var(--sans);
+  margin-left: auto;
+  padding-left: 9px;
+  color: var(--muted);
+  flex-shrink: 2;
+}
+.quarry-editor .cm-editor .cm-completionMatchedText {
+  color: var(--suggest-match);
+  text-decoration: none;
+  font-weight: 700;
+}
+.quarry-editor .cm-editor .cm-tooltip.cm-completionInfo {
+  font: 12px/1.6 var(--sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 9px 12px;
+  max-width: 300px;
+}
+.quarry-editor .assist-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  color: var(--query-constant);
+}
+.quarry-editor :is(.assist-class, .assist-namespace, .assist-variable) {
+  color: var(--query-entity);
+}
+.quarry-editor .assist-snippet {
+  color: var(--query-property);
+}
+.quarry-editor .assist-keyword {
+  color: var(--query-keyword);
+}
+.quarry-editor .assist-function {
+  color: var(--query-function);
+}
+.quarry-editor[data-theme="light"] li[aria-selected] .assist-icon {
+  color: var(--text);
+}
+.quarry-editor .assist-empty {
+  position: absolute;
+  z-index: 3;
+  right: 14px;
+  bottom: 10px;
+  padding: 5px 9px;
+  font-size: 12px;
+  pointer-events: none;
+}

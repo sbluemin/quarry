@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <script src="/theme.js"></script>
+    <style id="startup-theme">
+      body {
+        margin: 0;
+      }
+      #root:empty {
+        height: 100vh;
+        background: white;
+      }
+      html[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      html[data-theme="dark"] #root:empty {
+        background: #121314;
+      }
+    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quarry</title>
+    <link rel="icon" type="image/svg+xml" href="/src/logo.svg" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

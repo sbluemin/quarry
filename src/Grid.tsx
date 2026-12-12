@@ -1,0 +1,940 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Search,
+  Table2,
+  Filter,
+  PanelRight,
+  ArrowDown,
+  ArrowUp,
+  Braces,
+  CalendarDays,
+  Copy,
+  Hash,
+  KeyRound,
+  Pencil,
+  Trash2,
+  Type,
+  X,
+} from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  display,
+  pretty,
+  equality,
+  records,
+  type Engine,
+  type GridData,
+  type Column,
+} from "./core";
+import { IconBtn } from "./ui";
+
+import "./grid.css";
+
+// The virtualizer, drag hit testing and CSS tracks share these dimensions.
+const ROW_HEIGHT = 30;
+const HEADER_HEIGHT = 33;
+
+type Point = { row: number; col: number };
+export type Selection = Point & { anchor?: Point };
+type Props = {
+  engine: Engine;
+  empty?: React.ReactNode;
+  filter?: (condition: string) => void;
+  edit?: () => void;
+  data: GridData;
+  start: number;
+  sort: string;
+  desc: boolean;
+  onSort?: (name: string) => void;
+  selection?: Selection;
+  searchMatch?: Point & { seq: number };
+  select: (s: Selection) => void;
+  inspect: () => void;
+  notify: (s: string) => void;
+};
+const numeric = (kind: string) =>
+  /^(tinyint|smallint|integer|int|bigint|double|float|decimal|numeric|money|number|real|mediumint|int[248]|intn)/i.test(
+    kind,
+  );
+// Measure the full page, including rows outside the virtual viewport. Stop
+// once a column reaches the preview limit for long text and documents.
+function widthsFor({ columns, rows }: GridData, sort: string) {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  const css = getComputedStyle(document.documentElement);
+  const sans = css.getPropertyValue("--sans").trim();
+  const mono = css.getPropertyValue("--mono").trim();
+  const maxWidth = 340;
+  return columns.map((col, i) => {
+    ctx.font = "610 12px " + sans;
+    const name = ctx.measureText(col.name).width;
+    let width = Math.max(60, name + 41 + (sort === col.name ? 19 : 0));
+    const number = numeric(col.kind);
+    const badge = /^(status|state)$/i.test(col.name);
+    const seen = new Set<string>();
+    let currentFont = "";
+    for (const row of rows) {
+      if (width >= maxWidth) break;
+      const value = row[i];
+      // The grid uses tabular digits even in proportionally spaced dates.
+      const text = display(value).slice(0, 90).replace(/\d/g, "0");
+      const pill = badge && Object.hasOwn(tones, text.toLowerCase());
+      const font = pill
+        ? "550 11px " + sans
+        : number || typeof value !== "string"
+          ? "12px " + mono
+          : // Round the 12.5px Inter size up for canvas. WebKit can measure
+            // fractional sizes narrower than the tabular digits in a cell.
+            "13px " + sans;
+      const key = typeof value + ":" + text;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (currentFont !== font) {
+        ctx.font = font;
+        currentFont = font;
+      }
+      width = Math.max(width, ctx.measureText(text).width + (pill ? 48 : 25));
+    }
+    return Math.min(maxWidth, Math.ceil(width));
+  });
+}
+
+function extend(point: Point, anchor?: Point): Selection {
+  if (!anchor || (anchor.row === point.row && anchor.col === point.col))
+    return point;
+  return { ...point, anchor: { row: anchor.row, col: anchor.col } };
+}
+
+function bounds(s: Selection) {
+  const a = s.anchor ?? s;
+  return {
+    top: Math.min(s.row, a.row),
+    bottom: Math.max(s.row, a.row),
+    left: Math.min(s.col, a.col),
+    right: Math.max(s.col, a.col),
+  };
+}
+
+function rangeData(data: GridData, selection: Selection): GridData {
+  const { left, right, top, bottom } = bounds(selection);
+  return {
+    columns: data.columns.slice(left, right + 1),
+    rows: data.rows
+      .slice(top, bottom + 1)
+      .map((row) => row.slice(left, right + 1)),
+  };
+}
+
+// Plain single-cell copies preserve the original text. For rectangular
+// selections quote embedded delimiters and guard spreadsheet formula prefixes.
+function tsv(data: GridData, includeHeader = false) {
+  function field(value: unknown) {
+    let text = display(value);
+    if (typeof value !== "number" && /^(\s*[=+@-]|[\t\r])/.test(text))
+      text = "'" + text;
+    return /["\t\r\n]/.test(text)
+      ? '"' + text.replaceAll('"', '""') + '"'
+      : text;
+  }
+  const lines = data.rows.map((row) => row.map(field).join("\t"));
+  if (includeHeader)
+    lines.unshift(data.columns.map((c) => field(c.name)).join("\t"));
+  return lines.join("\n");
+}
+
+const tones: Record<string, string> = {
+  paid: "green",
+  delivered: "green",
+  active: "green",
+  completed: "green",
+  success: "green",
+  shipped: "blue",
+  pending: "amber",
+  processing: "amber",
+  refunded: "red",
+  failed: "red",
+  cancelled: "red",
+  canceled: "red",
+};
+function Cell({ v, c }: { v: unknown; c: Column }) {
+  if (v == null)
+    return <span className="null">{v === null ? "NULL" : "—"}</span>;
+  const raw = display(v);
+  if (
+    /^(status|state)$/i.test(c.name) &&
+    Object.hasOwn(tones, raw.toLowerCase())
+  )
+    return (
+      <span className={"pill " + tones[raw.toLowerCase()]}>
+        <i />
+        {raw}
+      </span>
+    );
+  return (
+    <span
+      className={
+        typeof v === "boolean"
+          ? "bool"
+          : typeof v === "object"
+            ? "json-text"
+            : ""
+      }
+    >
+      {raw.slice(0, 600)}
+    </span>
+  );
+}
+export async function copy(v: string, notify: Props["notify"]) {
+  try {
+    await navigator.clipboard.writeText(v);
+    notify("클립보드에 복사했습니다.");
+  } catch {
+    notify("복사하지 못했습니다. 텍스트를 선택해 복사하세요.");
+  }
+}
+export function Grid({
+  empty,
+  engine,
+  filter,
+  edit,
+  data,
+  selection,
+  searchMatch,
+  select,
+  start,
+  sort,
+  desc,
+  onSort,
+  inspect,
+  notify,
+}: Props) {
+  const { columns, rows } = data;
+  const id = useId();
+  const current = selection && rows[selection.row]?.[selection.col];
+  const range = selection && bounds(selection);
+  const predicate =
+    selection && filter && !selection.anchor
+      ? equality(engine, columns[selection.col]?.name ?? "", current)
+      : null;
+  function copyCells(headers = false) {
+    if (!selection) return;
+    const text =
+      selection.anchor || headers
+        ? tsv(rangeData(data, selection), headers)
+        : display(current);
+    void copy(text, notify);
+  }
+
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  function showMenu(x: number, y: number) {
+    setMenu({
+      x: Math.min(window.innerWidth - 230, x),
+      y: Math.min(window.innerHeight - 210, y),
+    });
+  }
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => {
+      if (!(e.target as Element)?.closest?.(".cell-menu")) setMenu(null);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setMenu(null);
+        scroller.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener("pointerdown", close, true);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      window.removeEventListener("pointerdown", close, true);
+      window.removeEventListener("keydown", esc, true);
+    };
+  }, [menu]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const [manual, setManual] = useState<Record<number, number>>({});
+  const [fontsReady, setFontsReady] = useState(false);
+  useLayoutEffect(() => {
+    // The first result can arrive while the bundled fonts are still loading.
+    if (document.fonts.status === "loading")
+      void document.fonts.ready.then(() => setFontsReady(true));
+  }, []);
+  const defaults = useMemo(
+    () => widthsFor(data, sort),
+    [data, sort, fontsReady],
+  );
+  const indexWidth = Math.max(42, String(start + rows.length).length * 7 + 14);
+  // Keep the viewport flexible, but never distribute spare space to the
+  // columns. The sticky header and virtual rows share these exact tracks.
+  const widths = [indexWidth, ...defaults.map((w, i) => manual[i] || w)];
+  const tableWidth = widths.reduce((sum, width) => sum + width, 0);
+  const v = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 12,
+    paddingStart: HEADER_HEIGHT,
+    scrollPaddingStart: HEADER_HEIGHT,
+  });
+  function reveal({ row, col }: Point) {
+    const root = scroller.current;
+    // Headers exist even if the row has not been virtualized into view yet.
+    const head = root?.querySelectorAll(".g-head [role=columnheader]")[col];
+    if (!root || !head || row < 0 || row >= rows.length || !root.clientWidth)
+      return;
+    const rect = head.getBoundingClientRect();
+    const left = root.getBoundingClientRect().left;
+    if (
+      rect.left < left + indexWidth ||
+      rect.width > root.clientWidth - indexWidth
+    )
+      root.scrollLeft += rect.left - left - indexWidth;
+    else if (rect.right > left + root.clientWidth)
+      root.scrollLeft += rect.right - left - root.clientWidth;
+    v.scrollToIndex(row, { align: "auto" });
+  }
+  useLayoutEffect(() => {
+    if (searchMatch) reveal(searchMatch);
+  }, [searchMatch?.row, searchMatch?.col, searchMatch?.seq]);
+  function resize(e: React.PointerEvent, i: number) {
+    e.stopPropagation();
+    e.preventDefault();
+    const width = e.currentTarget.parentElement!.getBoundingClientRect().width,
+      x = e.clientX;
+    const move = (ev: PointerEvent) =>
+      setManual((prev) => ({
+        ...prev,
+        [i]: Math.min(1500, Math.max(55, width + ev.clientX - x)),
+      }));
+    window.addEventListener("pointermove", move);
+    window.addEventListener(
+      "pointerup",
+      () => window.removeEventListener("pointermove", move),
+      { once: true },
+    );
+  }
+  const endDrag = useRef<() => void>(() => {});
+  useEffect(() => () => endDrag.current(), []);
+  function begin(e: React.PointerEvent, point: Point, wholeRow = false) {
+    if (e.button !== 0 || e.ctrlKey) return;
+    const root = scroller.current!;
+    const from =
+      e.shiftKey && selection ? (selection.anchor ?? selection) : point;
+    const anchor = wholeRow ? { row: from.row, col: columns.length - 1 } : from;
+    root.focus({ preventScroll: true });
+    select(extend(point, anchor));
+    endDrag.current();
+    if (e.pointerType === "touch") return;
+    let last = point;
+    let frame = 0;
+    // Use viewport coordinates as virtualized rows can be replaced mid-drag.
+    function move(ev: PointerEvent) {
+      cancelAnimationFrame(frame);
+      const rect = root.getBoundingClientRect();
+      const left = rect.left + indexWidth + 1,
+        top = rect.top + HEADER_HEIGHT + 1;
+      const right = rect.left + Math.min(root.clientWidth, tableWidth) - 1,
+        bottom = rect.top + root.clientHeight - 1;
+      const x = Math.max(left, Math.min(right, ev.clientX));
+      const y = Math.max(top, Math.min(bottom, ev.clientY));
+      const el = document
+        .elementFromPoint(x, y)
+        ?.closest<HTMLElement>("[data-grid-row]");
+      if (el && root.contains(el)) {
+        const next = {
+          row: Number(el.dataset.gridRow),
+          col: wholeRow ? 0 : Number(el.dataset.gridCol),
+        };
+        if (next.row !== last.row || next.col !== last.col) {
+          select(extend(next, anchor));
+          last = next;
+        }
+      }
+      const speed = (n: number) => Math.min(30, Math.max(-30, n / 3));
+      const scrollX = root.scrollLeft,
+        scrollY = root.scrollTop;
+      if (!wholeRow && x !== ev.clientX)
+        root.scrollLeft += speed(ev.clientX - x);
+      if (y !== ev.clientY) root.scrollTop += speed(ev.clientY - y);
+      if (scrollX !== root.scrollLeft || scrollY !== root.scrollTop)
+        frame = requestAnimationFrame(() => move(ev));
+    }
+    const events = new AbortController();
+    endDrag.current = () => {
+      events.abort();
+      cancelAnimationFrame(frame);
+    };
+    window.addEventListener("pointermove", move, { signal: events.signal });
+    for (const name of ["pointerup", "pointercancel", "blur"]) {
+      window.addEventListener(name, endDrag.current, { signal: events.signal });
+    }
+  }
+  function keys(e: React.KeyboardEvent) {
+    if (e.target !== e.currentTarget || !rows.length || !columns.length) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const { row, col } = selection ?? { row: 0, col: 0 };
+    if (mod && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      select(
+        extend(
+          { row: 0, col: 0 },
+          { row: rows.length - 1, col: columns.length - 1 },
+        ),
+      );
+      return;
+    }
+    if (!selection) return;
+    if (mod && e.key.toLowerCase() === "c") {
+      e.preventDefault();
+      copyCells(e.shiftKey);
+      return;
+    }
+    if (e.key === " " && e.shiftKey) {
+      e.preventDefault();
+      select(extend({ row, col: 0 }, { row, col: columns.length - 1 }));
+      return;
+    }
+    if (e.key === "Escape" && selection.anchor) {
+      select({ row, col });
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      inspect();
+      return;
+    }
+    if (e.shiftKey && e.key === "F10") {
+      e.preventDefault();
+      const cell = scroller.current?.querySelector(".current-cell");
+      if (cell) {
+        const rect = cell.getBoundingClientRect();
+        showMenu(rect.left, rect.bottom);
+      }
+      return;
+    }
+    const page = Math.max(
+      1,
+      Math.floor((e.currentTarget.clientHeight - HEADER_HEIGHT) / ROW_HEIGHT) -
+        1,
+    );
+    const next = { row, col };
+    switch (e.key) {
+      case "ArrowDown":
+        next.row = mod ? rows.length - 1 : row + 1;
+        break;
+      case "ArrowUp":
+        next.row = mod ? 0 : row - 1;
+        break;
+      case "ArrowLeft":
+        next.col = mod ? 0 : col - 1;
+        break;
+      case "ArrowRight":
+        next.col = mod ? columns.length - 1 : col + 1;
+        break;
+      case "Home":
+        next.col = 0;
+        if (mod) next.row = 0;
+        break;
+      case "End":
+        next.col = columns.length - 1;
+        if (mod) next.row = rows.length - 1;
+        break;
+      case "PageDown":
+        next.row += page;
+        break;
+      case "PageUp":
+        next.row -= page;
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    next.row = Math.min(rows.length - 1, Math.max(0, next.row));
+    next.col = Math.min(columns.length - 1, Math.max(0, next.col));
+    select(
+      extend(next, e.shiftKey ? (selection.anchor ?? selection) : undefined),
+    );
+    reveal(next);
+  }
+
+  return (
+    <div
+      role="grid"
+      aria-label="결과 표"
+      aria-multiselectable="true"
+      aria-rowcount={rows.length + 1}
+      aria-activedescendant={
+        selection ? id + "-" + selection.row + "-" + selection.col : undefined
+      }
+      onFocus={(e) => {
+        if (
+          e.target === e.currentTarget &&
+          !selection &&
+          rows.length &&
+          columns.length
+        )
+          select({ row: 0, col: 0 });
+      }}
+      style={
+        {
+          scrollPaddingLeft: indexWidth + 1,
+          scrollPaddingTop: HEADER_HEIGHT + 1,
+          "--rowh": ROW_HEIGHT + "px",
+          "--headh": HEADER_HEIGHT + "px",
+        } as React.CSSProperties
+      }
+      className="grid"
+      tabIndex={0}
+      ref={scroller}
+      onScroll={() => {
+        if (menu) setMenu(null);
+      }}
+      onKeyDown={keys}
+    >
+      <div
+        className="grid-body"
+        style={{
+          height: v.getTotalSize(),
+          gridTemplateColumns: widths.join("px ") + "px",
+          width: tableWidth,
+        }}
+      >
+        <div className="g-row g-head" role="row" aria-rowindex={1}>
+          <div className="g-index">#</div>
+          {columns.map((c, i) => {
+            const Icon = c.primary
+              ? KeyRound
+              : numeric(c.kind)
+                ? Hash
+                : /date|time/i.test(c.kind)
+                  ? CalendarDays
+                  : /json|object|array/i.test(c.kind)
+                    ? Braces
+                    : Type;
+            return (
+              <div
+                key={i}
+                role="columnheader"
+                aria-sort={
+                  sort === c.name
+                    ? desc
+                      ? "descending"
+                      : "ascending"
+                    : undefined
+                }
+                className={[
+                  sort === c.name ? "sorted" : "",
+                  range && i >= range.left && i <= range.right
+                    ? "in-range"
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                title={c.name + " · " + c.kind + (c.primary ? " · PK" : "")}
+              >
+                <button disabled={!onSort} onClick={() => onSort?.(c.name)}>
+                  <Icon size={13} className={c.primary ? "primary-key" : ""} />
+                  <span className="ell">{c.name}</span>
+                  {sort === c.name &&
+                    (desc ? <ArrowDown size={14} /> : <ArrowUp size={14} />)}
+                </button>
+                <div
+                  className="resize-col"
+                  aria-hidden="true"
+                  title="드래그하여 열 너비 조절 · 더블클릭으로 자동 맞춤"
+                  onPointerDown={(e) => resize(e, i)}
+                  onDoubleClick={() =>
+                    setManual((prev) => ({ ...prev, [i]: 0 }))
+                  }
+                />
+              </div>
+            );
+          })}
+        </div>
+        {v.getVirtualItems().map((vi) => {
+          const r = vi.index;
+          const active = selection?.row === r;
+          const selectedRow = !!range && r >= range.top && r <= range.bottom;
+          return (
+            <div
+              aria-rowindex={r + 2}
+              className={"g-row body-row " + (selectedRow ? "picked" : "")}
+              role="row"
+              key={vi.key.toString()}
+              style={{ transform: "translateY(" + vi.start + "px)" }}
+            >
+              <div
+                className="g-index"
+                title="행 선택 · Shift로 범위 선택"
+                role="rowheader"
+                onPointerDown={(e) => begin(e, { row: r, col: 0 }, true)}
+                onClick={(e) => {
+                  if (!e.detail)
+                    select(
+                      extend(
+                        { row: r, col: 0 },
+                        { row: r, col: columns.length - 1 },
+                      ),
+                    );
+                }}
+              >
+                {start + r + 1}
+              </div>
+              {columns.map((c, i) => {
+                const value = rows[r][i];
+                const inRange =
+                  selectedRow && i >= range!.left && i <= range!.right;
+                return (
+                  <div
+                    key={i}
+                    role="gridcell"
+                    id={id + "-" + r + "-" + i}
+                    aria-selected={inRange}
+                    data-grid-row={r}
+                    data-grid-col={i}
+                    onPointerDown={(e) => begin(e, { row: r, col: i })}
+                    className={
+                      (numeric(c.kind) || typeof value === "number"
+                        ? "number "
+                        : "") +
+                      (active && selection?.col === i ? "current-cell" : "")
+                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      if (!inRange) select({ row: r, col: i });
+                      showMenu(e.clientX, e.clientY);
+                    }}
+                    onClick={(e) => {
+                      if (!e.detail) select({ row: r, col: i });
+                    }}
+                    onDoubleClick={() => {
+                      select({ row: r, col: i });
+                      inspect();
+                    }}
+                    title={display(value).slice(0, 700)}
+                  >
+                    <Cell c={c} v={value} />
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+      {menu && selection && (
+        <div
+          className="cell-menu"
+          role="menu"
+          style={{ left: menu.x, top: menu.y }}
+          onClick={() => {
+            setMenu(null);
+            scroller.current?.focus({ preventScroll: true });
+          }}
+        >
+          <button autoFocus onClick={() => copyCells()}>
+            <Copy size={14} />
+            {selection.anchor ? "선택 범위 복사" : "값 복사"}
+            <span className="spacer" />
+            <kbd>⌘ C</kbd>
+          </button>
+          <button onClick={() => copyCells(true)}>
+            <Table2 size={14} />열 이름 포함 복사
+            <span className="spacer" />
+            <kbd>⇧ ⌘ C</kbd>
+          </button>
+          <button
+            onClick={() =>
+              copy(
+                pretty(
+                  selection.anchor
+                    ? records(rangeData(data, selection))
+                    : records({ columns, rows: [rows[selection.row]] })[0],
+                ),
+                notify,
+              )
+            }
+          >
+            <Braces size={14} />
+            {selection.anchor
+              ? "선택 범위를 JSON으로 복사"
+              : "행을 JSON으로 복사"}
+          </button>
+          {filter && !selection.anchor && (
+            <button
+              disabled={!predicate}
+              onClick={() => predicate && filter(predicate)}
+            >
+              <Filter size={14} />이 값으로 필터
+            </button>
+          )}
+          <button onClick={inspect}>
+            <PanelRight size={14} />행 상세 보기
+          </button>
+          {edit && (
+            <button onClick={edit}>
+              <Pencil size={14} />
+              선택 항목 편집
+            </button>
+          )}
+        </div>
+      )}
+      {!rows.length && (
+        <div className="empty-grid">{empty ?? "표시할 데이터가 없습니다."}</div>
+      )}
+    </div>
+  );
+}
+export function Inspector({
+  data,
+  sel,
+  close,
+  edit,
+  remove,
+  notify,
+  number,
+}: {
+  data: GridData;
+  sel: Selection;
+  close: () => void;
+  edit?: () => void;
+  remove?: () => void;
+  notify: Props["notify"];
+  number: number;
+}) {
+  const row = data.rows[sel.row];
+  const [term, setTerm] = useState("");
+  const filter = term.trim().toLowerCase();
+  const highlighted = useRef<HTMLElement>(null);
+  const fields = useMemo(
+    () =>
+      data.columns
+        .map((c, i) => ({ c, i, value: row[i] }))
+        .filter(
+          ({ c, value }) =>
+            !filter ||
+            c.name.toLowerCase().includes(filter) ||
+            display(value).toLowerCase().includes(filter),
+        ),
+    [row, data.columns, filter],
+  );
+  useLayoutEffect(() => {
+    const field = highlighted.current;
+    if (!field) return;
+    const area = field.parentElement!;
+    const top =
+      field.getBoundingClientRect().top - area.getBoundingClientRect().top;
+    if (top < 0 || field.offsetHeight > area.clientHeight)
+      area.scrollTop += top;
+    else if (top + field.offsetHeight > area.clientHeight)
+      area.scrollTop += top + field.offsetHeight - area.clientHeight;
+  }, [sel.row, sel.col, filter]);
+  return (
+    <section className="inspector" aria-label="행 상세">
+      <div>
+        <strong>행 상세 · {number}</strong>
+        <span className="spacer" />
+        {edit && (
+          <IconBtn title="행 편집" onClick={edit}>
+            <Pencil />
+          </IconBtn>
+        )}
+        {remove && (
+          <IconBtn title="행 삭제" onClick={remove}>
+            <Trash2 />
+          </IconBtn>
+        )}
+        <IconBtn title="상세 닫기" onClick={close}>
+          <X />
+        </IconBtn>
+      </div>
+      <label className="inspect-search">
+        <Search size={14} />
+        <input
+          type="text"
+          aria-label="필드명 또는 값 찾기"
+          placeholder="필드명 또는 값 찾기"
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && term) {
+              e.preventDefault();
+              e.stopPropagation();
+              setTerm("");
+            }
+          }}
+        />
+        <small>
+          {filter ? fields.length + " / " : ""}
+          {data.columns.length}
+        </small>
+        {term && (
+          <IconBtn title="필드 검색 지우기" onClick={() => setTerm("")}>
+            <X />
+          </IconBtn>
+        )}
+      </label>
+      <article>
+        {!fields.length && <p>일치하는 필드가 없습니다.</p>}
+        {fields.map(({ c, i, value }) => {
+          let text =
+            value && typeof value === "object" ? pretty(value) : display(value);
+          if (typeof value === "string" && /^[\[{]/.test(value)) {
+            try {
+              text = pretty(JSON.parse(value));
+            } catch {}
+          }
+          return (
+            <section
+              key={i}
+              aria-current={i === sel.col}
+              ref={i === sel.col ? highlighted : undefined}
+            >
+              <div>
+                <b>{c.name}</b>
+                <small title={c.kind}>{c.kind}</small>
+                <span className="spacer" />
+                <IconBtn
+                  title={c.name + " 복사"}
+                  onClick={() => copy(display(value), notify)}
+                >
+                  <Copy />
+                </IconBtn>
+              </div>
+              <pre className={value == null || value === "" ? "null" : ""}>
+                {value === undefined
+                  ? "필드 없음"
+                  : value === ""
+                    ? "빈 문자열"
+                    : text}
+              </pre>
+            </section>
+          );
+        })}
+      </article>
+    </section>
+  );
+}
+export function Chart({ data }: { data: GridData }) {
+  const { columns, rows } = data;
+  const [group, setGroup] = useState(() =>
+    Math.max(
+      0,
+      columns.findIndex((c) =>
+        /^(status|category|city|state|type|channel)$/i.test(c.name),
+      ),
+    ),
+  );
+  const [metric, setMetric] = useState(-1);
+  const groups = useMemo(() => {
+    const values = new Map<string, { label: string; n: number }>();
+    for (const row of rows) {
+      if (metric !== -1 && (row[metric] == null || row[metric] === ""))
+        continue;
+      const n = metric === -1 ? 1 : Number(display(row[metric]));
+      if (!Number.isFinite(n)) continue;
+      const value = row[group];
+      const key = typeof value + ":" + JSON.stringify(value);
+      const label =
+        value === undefined ? "(필드 없음)" : display(value) || "(비어 있음)";
+      values.set(key, { label, n: (values.get(key)?.n ?? 0) + n });
+    }
+    return [...values].sort((a, b) => b[1].n - a[1].n);
+  }, [rows, group, metric]);
+  const bars = groups.slice(0, 30);
+  const min = Math.min(0, ...bars.map(([, v]) => v.n));
+  const max = Math.max(0, ...bars.map(([, v]) => v.n));
+  const span = max - min || 1;
+  const zero = (-min / span) * 100;
+  const status = /^(status|state)$/i.test(columns[group]?.name);
+  const counts = metric === -1;
+  return (
+    <section className="chart">
+      <div>
+        <label>
+          그룹
+          <select value={group} onChange={(e) => setGroup(+e.target.value)}>
+            {columns.map((c, i) => (
+              <option key={i} value={i}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          집계
+          <select value={metric} onChange={(e) => setMetric(+e.target.value)}>
+            <option value={-1}>행 수</option>
+            {columns.map(
+              (c, i) =>
+                numeric(c.kind) && (
+                  <option key={i} value={i}>
+                    {c.name} 합계
+                  </option>
+                ),
+            )}
+          </select>
+        </label>
+        <span className="spacer" />
+        <small>
+          현재 페이지 {rows.length.toLocaleString()}행 ·{" "}
+          {groups.length.toLocaleString()}개 그룹
+          {groups.length > 30 && " 중 상위 30개"}
+        </small>
+      </div>
+      <article className={"bar-chart" + (counts ? " counts" : "")}>
+        <header>
+          <strong className="ell" title={columns[group]?.name}>
+            {columns[group]?.name}
+          </strong>
+          <span />
+          <strong className="ell">
+            {counts ? "행 수" : columns[metric]?.name + " 합계"}
+          </strong>
+          {counts && <span>비율</span>}
+        </header>
+        {bars.length === 0 && <p>집계할 데이터가 없습니다.</p>}
+        {bars.map(([key, { label, n }]) => {
+          const tone =
+            status && Object.hasOwn(tones, label.toLowerCase())
+              ? tones[label.toLowerCase()]
+              : "";
+          return (
+            <div key={key} className="bar-line">
+              <span className="ell" title={label}>
+                {tone ? (
+                  <span className={"pill " + tone}>
+                    <i />
+                    {label}
+                  </span>
+                ) : (
+                  label
+                )}
+              </span>
+              <div className="bar-track">
+                {min < 0 && <i style={{ left: zero + "%" }} />}
+                <div
+                  className={"bar " + (n < 0 ? "red" : tone)}
+                  style={{
+                    width: (Math.abs(n) / span) * 100 + "%",
+                    left: (n < 0 ? ((n - min) / span) * 100 : zero) + "%",
+                  }}
+                />
+              </div>
+              <b title={String(n)}>
+                {n.toLocaleString("ko-KR", { maximumSignificantDigits: 15 })}
+              </b>
+              {counts && <small>{((n / rows.length) * 100).toFixed(1)}%</small>}
+            </div>
+          );
+        })}
+      </article>
+    </section>
+  );
+}

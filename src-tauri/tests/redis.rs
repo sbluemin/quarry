@@ -1,0 +1,185 @@
+//! Real local Redis integration tests. Only ephemeral, uniquely named keys are
+//! changed, so tests can run alongside the demo data.
+use anyhow::Result;
+use dbtool_lib::{
+    dispatch,
+    model::{Engine, Profile, Request},
+};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+fn request(action: &str, object: &str, data: Value) -> Request {
+    Request {
+        action: action.into(),
+        object: object.into(),
+        data,
+        confirmed: true,
+        limit: 1,
+        ..Default::default()
+    }
+}
+
+async fn exercise(p: Profile) -> Result<()> {
+    let call = |r| dispatch(&p, "", r);
+    let cluster = p.engine == Engine::RedisCluster;
+    assert!(
+        call(request("test", "", Value::Null))
+            .await?
+            .message
+            .contains("Redis")
+    );
+    let dbs = call(request("databases", "", Value::Null)).await?;
+    assert_eq!(dbs.objects.len(), if cluster { 1 } else { 16 });
+    assert_eq!(dbs.objects[0].name, "0");
+    if cluster {
+        let mut invalid = request("test", "", Value::Null);
+        invalid.database = "1".into();
+        assert!(call(invalid).await.is_err());
+    }
+    let id = format!("quarry-test:{}", Uuid::new_v4());
+    let mut expected = BTreeMap::new();
+    // Hash tags 0 through 5 cover all three primaries of the test cluster.
+    for (index, kind) in ["string", "hash", "list", "set", "zset", "stream"]
+        .iter()
+        .enumerate()
+    {
+        let key = format!("{id}:{{{index}}}:{kind}");
+        let row = |s: &str, score: i64| json!({"type":kind,"value":s,"field":s,"score":score});
+        let mut first = row("first", 1);
+        first["ttl"] = json!(120);
+        let insert = request("insert", &key, first);
+        let mut denied = insert.clone();
+        denied.confirmed = false;
+        assert!(call(denied).await.is_err());
+        assert_eq!(call(insert.clone()).await?.affected, Some(1));
+        assert!(call(insert).await.is_err());
+        expected.insert(key.clone(), kind.to_string());
+        let edit = request("update", &key, row("두 번째", 2));
+        assert_eq!(call(edit).await?.affected, Some(1));
+        let mut browse = request("browse", &key, Value::Null);
+        let page = call(browse.clone()).await?;
+        assert_eq!(page.documents[0]["type"], *kind);
+        assert!(page.documents[0]["ttl"].as_i64().unwrap() > 0);
+        assert_eq!(page.rows.len(), 1);
+        let query = |query: String| Request {
+            query,
+            action: "execute".into(),
+            limit: 1,
+            ..Default::default()
+        };
+        if *kind == "string" {
+            assert!(!page.more);
+            assert_eq!(page.rows[0][0], "두 번째");
+            assert_eq!(
+                call(query(format!("get '{key}'"))).await?.rows[0][0],
+                "두 번째"
+            );
+            assert!(call(query(format!("getdel '{key}'"))).await.is_err());
+            assert_eq!(
+                call(query(format!("mget '{key}'"))).await?.rows[0],
+                vec![json!(key), json!("두 번째")]
+            );
+            if !cluster {
+                let mut other = query(format!("get '{key}'"));
+                other.database = "1".into();
+                assert_eq!(call(other).await?.rows[0][0], Value::Null);
+            }
+            let ttl = request("update", &key, json!({"ttl":-1}));
+            call(ttl).await?;
+            assert_eq!(call(browse.clone()).await?.documents[0]["ttl"], -1);
+            call(request("update", &key, json!({"ttl":120}))).await?;
+        } else {
+            assert!(page.more);
+            assert_eq!(page.documents[0]["size"], 2);
+            if matches!(*kind, "hash" | "zset") {
+                let command = if *kind == "hash" {
+                    format!("HGETALL {key}")
+                } else {
+                    format!("ZRANGE {key} 0 -1 WITHSCORES")
+                };
+                let pairs = call(query(command)).await?;
+                assert_eq!(pairs.columns.len(), 2);
+                assert_eq!(pairs.rows.len(), 1);
+                assert_eq!(pairs.rows[0].len(), 2);
+                assert!(pairs.more);
+            }
+            browse.cursor = page.cursor;
+            browse.offset = 1;
+            let next = call(browse.clone()).await?;
+            assert!(!next.more);
+            assert_eq!(next.rows.len(), 1);
+            assert_ne!(page.rows, next.rows);
+            assert!(
+                call(request(
+                    "update",
+                    &key,
+                    json!({"type":"string","value":"oops"})
+                ))
+                .await
+                .is_err()
+            );
+            if *kind == "list" {
+                call(request(
+                    "update",
+                    &key,
+                    json!({"type":"list","value":"new","index":1}),
+                ))
+                .await?;
+                assert_eq!(call(browse).await?.rows[0], vec![json!(1), json!("new")]);
+            }
+        }
+    }
+
+    let mut seen = BTreeMap::new();
+    let mut scan = request("objects", "", Value::Null);
+    scan.filter = format!("{id}:*");
+    for _ in 0..100 {
+        let page = call(scan.clone()).await?;
+        for object in page.objects {
+            seen.insert(object.name, object.kind);
+        }
+        if !page.more {
+            break;
+        }
+        assert!(!page.cursor.is_empty());
+        scan.cursor = page.cursor;
+    }
+    for key in expected.keys() {
+        let delete = request("delete", key, Value::Null);
+        let readonly = Profile {
+            read_only: true,
+            ..p.clone()
+        };
+        assert!(dispatch(&readonly, "", delete.clone()).await.is_err());
+        assert_eq!(call(delete).await?.affected, Some(1));
+        assert!(call(request("browse", key, Value::Null)).await.is_err());
+    }
+    assert_eq!(seen, expected);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires dev Docker stack"]
+async fn redis_standalone() -> Result<()> {
+    exercise(Profile {
+        engine: Engine::Redis,
+        port: 16379,
+        read_only: false,
+        database: "0".into(),
+        ..Default::default()
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires dev Docker stack"]
+async fn redis_cluster() -> Result<()> {
+    exercise(Profile {
+        engine: Engine::RedisCluster,
+        port: 17000,
+        read_only: false,
+        ..Default::default()
+    })
+    .await
+}

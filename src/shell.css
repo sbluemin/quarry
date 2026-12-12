@@ -1,0 +1,235 @@
+/* On the desktop the shell is painted directly over the native window material. */
+.shell {
+  --rail-width: 50px;
+  --chrome: var(--bg);
+  display: grid;
+  grid-template-columns: var(--rail-width) var(--sidebar-size) minmax(0, 1fr);
+  grid-template-rows: 44px minmax(0, 1fr);
+}
+.shell[data-platform="web"] {
+  background: var(--bg);
+}
+.shell[data-translucent="true"] {
+  --chrome: color-mix(in srgb, var(--bg) 80%, transparent);
+}
+.reduce-transparency {
+  display: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .shell[data-translucent] {
+    --chrome: var(--bg);
+  }
+  .reduce-transparency {
+    display: block;
+    color: var(--muted);
+    margin: -10px 0 18px;
+  }
+}
+.sidebar,
+.rail,
+.titlebar {
+  background: var(--chrome);
+  color: var(--text);
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 0 8px;
+  border-right: 1px solid var(--edge);
+}
+.rail .iconbtn {
+  width: 36px;
+  height: 36px;
+  color: var(--hint);
+  border-radius: var(--radius-lg);
+}
+.rail .iconbtn svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.55;
+}
+.rail .iconbtn:enabled:hover {
+  background: var(--list-hover);
+  color: var(--ink);
+}
+.rail .iconbtn.on {
+  background: var(--rail-active);
+  color: var(--ink);
+}
+.rail .rule {
+  width: 22px;
+  height: 1px;
+  background: var(--border);
+  margin: 3px 0;
+}
+.titlebar,
+.titlebar-brand,
+.tabstrip,
+.tab,
+.window-controls {
+  display: flex;
+  align-items: center;
+}
+.titlebar {
+  grid-column: 1 / -1;
+  min-width: 0;
+  --gutter: 14px;
+  box-shadow: inset 0 -1px var(--edge);
+}
+.shell[data-platform="macos"] .titlebar {
+  --gutter: 94px;
+}
+.titlebar-brand {
+  flex: none;
+  width: calc(var(--rail-width) + var(--sidebar-size));
+  min-width: calc(var(--gutter) + 138px);
+  height: 100%;
+  gap: 7px;
+  padding-inline: var(--gutter) 9px;
+}
+.titlebar-brand strong {
+  font-size: 13.5px;
+  letter-spacing: -0.25px;
+  font-weight: 610;
+}
+.titlebar .iconbtn {
+  color: var(--muted);
+}
+.titlebar .iconbtn:enabled:hover {
+  background: var(--list-hover);
+  color: var(--ink);
+}
+.titlebar > .iconbtn {
+  margin-inline: 5px;
+}
+.drag-space {
+  min-width: 48px;
+  height: 100%;
+}
+.tabstrip {
+  min-width: 0;
+  height: 100%;
+  flex: 0 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  align-items: end;
+}
+.tabstrip::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  flex: none;
+  max-width: 290px;
+  height: calc(100% - 7px);
+  padding: 0 7px 0 0;
+  gap: 4px;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  color: var(--muted);
+}
+.tab:not(.active):hover {
+  background: var(--list-hover);
+  color: var(--text);
+}
+.tab button:first-child {
+  padding: 0 4px 0 12px;
+  min-width: 0;
+  flex-shrink: 1;
+  max-width: 250px;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 440;
+  color: inherit;
+  height: 100%;
+}
+.tab button:first-child:enabled:hover {
+  background: transparent;
+}
+.tab .tab-context {
+  font-weight: 410;
+  font-size: 11px;
+  max-width: 105px;
+  color: var(--muted);
+}
+.tab .dot {
+  background: var(--warning);
+  width: 7px;
+  height: 7px;
+}
+.tab.active {
+  background: var(--panel);
+  color: var(--ink);
+}
+.tab.active button:first-child {
+  font-weight: 600;
+}
+.tab button:first-child > svg:first-child {
+  color: color-mix(
+    in srgb,
+    var(--connection-color, var(--accent)) 80%,
+    var(--ink)
+  );
+}
+.tab .iconbtn {
+  width: 20px;
+  height: 20px;
+}
+.tab:not(.active, :focus-within, :hover) .iconbtn {
+  opacity: 0;
+}
+.tab .iconbtn svg {
+  width: 14px;
+  height: 14px;
+}
+.switch-trigger {
+  width: clamp(148px, 15vw, 238px);
+  height: 27px;
+  margin-right: 12px;
+  padding-inline: 9px 5px;
+  font-size: 12px;
+  gap: 7px;
+  background: var(--command);
+  border: 1px solid var(--command-border);
+  border-radius: 7px;
+  color: var(--muted);
+}
+.switch-trigger:enabled:hover {
+  border-color: var(--border);
+  color: var(--ink);
+  background: var(--list-hover);
+}
+.switch-trigger kbd {
+  margin-left: auto;
+  padding: 0 4px;
+  color: inherit;
+  background: transparent;
+  border: none;
+}
+.window-controls {
+  height: 100%;
+}
+.window-controls .iconbtn {
+  border-radius: 0;
+  width: 46px;
+  height: 100%;
+}
+.window-controls .iconbtn svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.5;
+}
+.window-controls .iconbtn:last-child:enabled:hover {
+  background: #c42b1c;
+  color: white;
+}
+@media (max-width: 1150px) {
+  .switch-trigger kbd {
+    display: none;
+  }
+  .switch-trigger {
+    width: auto;
+    padding-inline: 8px;
+  }
+}

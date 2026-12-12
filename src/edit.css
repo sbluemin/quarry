@@ -1,0 +1,311 @@
+.edit-dialog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.edit-dialog .edit-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  flex: none;
+}
+.edit-dialog .edit-target > span:not(.brand) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.edit-dialog .edit-target > code {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text);
+}
+.edit-dialog .row-key svg {
+  color: var(--warning);
+}
+.edit-dialog .row-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 44%;
+  min-width: 0;
+}
+.edit-dialog fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.edit-dialog .edit-hint {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 0;
+}
+.edit-dialog input,
+.edit-dialog textarea,
+.edit-dialog select {
+  min-width: 0;
+  width: 100%;
+}
+.edit-dialog :is(input, textarea, pre, code) {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-ligatures: none;
+}
+.edit-dialog textarea,
+.edit-dialog pre {
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--input);
+  line-height: 1.55;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  resize: vertical;
+}
+.edit-dialog :is(input, textarea):read-only {
+  color: var(--muted);
+  background: var(--bg);
+}
+.edit-dialog textarea:focus {
+  border-color: var(--focus);
+}
+.edit-dialog .modalbody:has(.edit-sql) {
+  padding-top: 0;
+}
+.edit-dialog .edit-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  padding: 10px 0;
+  background: var(--widget);
+  z-index: 1;
+}
+.edit-dialog .column-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: 158px;
+  padding-left: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--input);
+  color: var(--muted);
+}
+.edit-dialog .column-search:focus-within {
+  border-color: var(--focus);
+}
+.edit-dialog .column-search input {
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  height: 28px;
+  font-family: var(--sans);
+}
+.edit-dialog .edit-column {
+  display: grid;
+  grid-template-columns: minmax(100px, 28%) minmax(100px, 1fr) 88px 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  scroll-margin-top: 58px;
+}
+.edit-dialog .edit-column:last-child {
+  padding-bottom: 0;
+}
+.edit-dialog .edit-column.edited :is(input, textarea):not(:focus) {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--input));
+}
+.edit-dialog .edit-column.edited :is(b, .iconbtn) {
+  color: var(--accent);
+}
+.edit-dialog .edit-name {
+  display: grid;
+  min-width: 0;
+  gap: 0;
+  line-height: 1.45;
+  font-family: var(--mono);
+}
+.edit-dialog .edit-name b,
+.edit-dialog .edit-locked {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.edit-dialog .edit-name b span,
+.edit-dialog .edit-name small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.edit-dialog .edit-name svg {
+  color: var(--warning);
+  flex-shrink: 0;
+}
+.edit-dialog .edit-locked {
+  color: var(--muted);
+  grid-column: 2 / -1;
+  padding: 6px 9px;
+  background: var(--raised);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.edit-dialog .edit-locked svg {
+  flex-shrink: 0;
+}
+.edit-dialog small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.edit-dialog footer .reset {
+  font-size: 12px;
+  color: var(--muted);
+}
+.edit-dialog .edit-json-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.edit-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 550;
+}
+.edit-dialog .edit-document textarea {
+  margin: 6px 0;
+  height: clamp(220px, 39vh, 480px);
+  tab-size: 2;
+  background: var(--panel);
+}
+.edit-dialog .edit-redis {
+  display: grid;
+  gap: 16px;
+}
+.edit-dialog .edit-redis-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.edit-dialog .edit-redis-line label {
+  flex: 1;
+}
+.edit-dialog .edit-redis-line label:first-child {
+  flex: 1.55;
+}
+.edit-dialog .ttl-shortcuts {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.edit-dialog .ttl-shortcuts span {
+  margin-right: auto;
+}
+.edit-dialog .ttl-shortcuts button {
+  height: 26px;
+  padding: 0 10px;
+  color: var(--text);
+}
+.edit-dialog .ttl-shortcuts button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--soft);
+  border-color: var(--focus);
+}
+/* VS Code 2026 diffEditor backgrounds for the before and after values. */
+.edit-dialog .comparison {
+  --removed: #ad070726;
+  --inserted: #587c0c26;
+  font-size: 12px;
+}
+:root[data-theme="dark"] .edit-dialog .comparison {
+  --removed: #c93c3726;
+  --inserted: #347d3926;
+}
+.edit-dialog .comparison > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 2fr));
+  border-bottom: 1px solid var(--line);
+  padding-block: 8px;
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.edit-dialog .comparison > div:first-child {
+  padding-top: 0;
+  color: var(--muted);
+}
+.edit-dialog .comparison > div:first-child b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.edit-dialog .comparison > div:first-child b:nth-child(2) svg {
+  color: var(--red);
+}
+.edit-dialog .comparison > div:first-child b:last-child svg {
+  color: var(--positive);
+}
+.edit-dialog .comparison > div:not(:first-child) b {
+  font: 12px var(--mono);
+}
+.edit-dialog .comparison pre {
+  padding: 6px 8px;
+  color: var(--text);
+  border: 0;
+  border-radius: var(--radius-sm);
+  max-height: 35vh;
+  overflow: auto;
+  resize: none;
+  line-height: 1.55;
+  background: var(--removed);
+}
+.edit-dialog .comparison pre:last-child {
+  background: var(--inserted);
+}
+.edit-dialog .comparison strong {
+  color: var(--red);
+}
+.edit-dialog .comparison .edit-hint,
+.edit-dialog .comparison + .edit-hint {
+  margin-top: 12px;
+}
+.edit-dialog .edit-delete p {
+  margin: 0;
+  line-height: 1.55;
+}
+.edit-dialog .edit-delete pre {
+  margin: 14px 0 0;
+  max-height: 32vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  resize: none;
+  user-select: text;
+}
+.edit-dialog .edit-error {
+  padding: 0 20px 12px;
+  max-height: 20vh;
+  overflow: auto;
+}

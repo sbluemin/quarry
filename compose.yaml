@@ -1,0 +1,4 @@
+name: quarry-dev
+include:
+  - dev/databases.compose.yml
+  - dev/redis.compose.yml

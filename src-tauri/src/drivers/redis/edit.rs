@@ -7,7 +7,8 @@ use serde_json::Value;
 // script, including on Cluster. Only Rust-selected command names are passed.
 // Key names, fields and values are always opaque RESP arguments.
 const APPLY: &str = r#"
-local key, op, expected, ttl, command = KEYS[1], ARGV[1], ARGV[2], ARGV[3], ARGV[4]
+local key, op, expected = KEYS[1], ARGV[1], ARGV[2]
+local ttl, original, command = ARGV[3], ARGV[4], ARGV[5]
 local current = redis.call('TYPE', key).ok
 if op == 'insert' then
   if current ~= 'none' then return redis.error_reply('ERR Key already exists') end
@@ -17,11 +18,43 @@ else
     return redis.error_reply('WRONGTYPE Key type changed, refresh before editing')
   end
 end
-if command ~= '' then redis.call(command, key, unpack(ARGV, 5)) end
+-- Only compare the entry being edited. A change to another field or
+-- the natural countdown of the key must not reject this edit.
+if op == 'compare' then
+  local old
+  if command == 'SET' then old = redis.call('GET', key)
+  elseif command == 'HSET' then old = redis.call('HGET', key, ARGV[6])
+  elseif command == 'LSET' then old = redis.call('LINDEX', key, ARGV[6])
+  elseif command == 'ZADD' then old = redis.call('ZSCORE', key, ARGV[7]) end
+  if not old or (old ~= original and not (
+    command == 'ZADD' and tonumber(old) and tonumber(old) == tonumber(original)
+  )) then return 0 end
+end
+if command ~= '' then redis.call(command, key, unpack(ARGV, 6)) end
 if ttl == '-1' then redis.call('PERSIST', key)
 elseif ttl ~= '' then redis.call('EXPIRE', key, ttl) end
 return 1
 "#;
+
+// Validate the identity as well as the old value. A moved list index or
+// renamed hash field must never redirect a guarded update to another item.
+fn original_value(r: &Request, kind: &str) -> Result<String> {
+    let original = &r.original;
+    let same_target = match kind {
+        "string" => true,
+        "hash" => original["field"].is_string() && original["field"] == r.data["field"],
+        "list" => original["index"].is_u64() && original["index"] == r.data["index"],
+        "zset" => original["member"].is_string() && original["member"] == r.data["value"],
+        _ => false,
+    };
+    ensure!(same_target, "수정할 항목이 원본과 다릅니다.");
+    let field = if kind == "zset" { "score" } else { "value" };
+    match &original[field] {
+        Value::String(value) => Ok(value.clone()),
+        Value::Number(value) if kind == "zset" => Ok(value.to_string()),
+        _ => bail!("수정할 항목의 원본을 확인할 수 없습니다."),
+    }
+}
 
 pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
     ensure!(!r.object.is_empty(), "키 이름을 입력해 주세요.");
@@ -56,13 +89,20 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
     } else {
         text("type")?
     };
+    let compare = r.action == "update" && !ttl_only && !r.original.is_null();
+    let original = if compare {
+        original_value(r, kind)?
+    } else {
+        String::new()
+    };
     command
         .arg(APPLY)
         .arg(1)
         .arg(&r.object)
-        .arg(&r.action)
+        .arg(if compare { "compare" } else { &r.action })
         .arg(kind)
-        .arg(ttl);
+        .arg(ttl)
+        .arg(original);
     if ttl_only {
         command.arg("");
     } else {
@@ -95,6 +135,10 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
         };
     }
     let affected: u64 = session.query(&command).await?;
+    ensure!(
+        affected == 1,
+        "조회 후 값이 변경되었거나 항목이 삭제됐습니다. 새로고침 후 다시 확인하세요."
+    );
     Ok(Output {
         affected: Some(affected),
         ..Default::default()

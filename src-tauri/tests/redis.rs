@@ -184,3 +184,75 @@ async fn redis_cluster() -> Result<()> {
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "requires dev Docker stack"]
+async fn compare_entries_before_applying_value_and_ttl() -> Result<()> {
+    for (engine, port) in [(Engine::Redis, 16379), (Engine::RedisCluster, 17000)] {
+        let p = Profile {
+            engine,
+            port,
+            read_only: false,
+            database: "0".into(),
+            ..Default::default()
+        };
+        let call = |q| dispatch(&p, "", q);
+        for (i, kind) in ["string", "list", "hash", "zset"]
+            .iter()
+            .copied()
+            .enumerate()
+        {
+            let key = format!("quarry-compare:{{{i}}}:{}", Uuid::new_v4());
+            let initial = json!({"type":kind,"field":"재고","value":"10","score":0.1,"ttl":300});
+            call(request("insert", &key, initial)).await?;
+            let get = || request("browse", &key, Value::Null);
+            let page = call(get()).await?;
+            let orig: Value = page
+                .columns
+                .iter()
+                .map(|c| c.name.clone())
+                .zip(page.rows[0].iter().cloned())
+                .collect();
+            let mut data = json!({"type":kind,"field":"재고","index":0,"value":"7"});
+            if kind == "zset" {
+                data["value"] = json!("10");
+                data["score"] = json!(-7.125);
+            }
+            let mut first = request("update", &key, data.clone());
+            first.original = orig.clone();
+            let mut second = first.clone();
+            if kind == "zset" {
+                second.data["score"] = json!(99.5);
+            } else {
+                second.data["value"] = json!("9");
+            }
+            second.data["ttl"] = json!(-1);
+            if kind == "hash" {
+                let other = json!({"type":"hash","field":"location","value":"서울"});
+                call(request("update", &key, other)).await?;
+            }
+            // Both clients read 10. The first update wins even when another
+            // field has been added, and a stale writer cannot change the TTL.
+            call(first).await?;
+            let conflict = call(second).await.unwrap_err();
+            assert!(conflict.to_string().contains("변경"), "{kind}: {conflict}");
+            let mut all = get();
+            all.limit = 10;
+            let after = call(all).await?;
+            assert!(after.documents[0]["ttl"].as_i64().unwrap() > 0);
+            match kind {
+                "string" => assert_eq!(after.rows[0][0], "7"),
+                "list" => assert_eq!(after.rows[0][1], "7"),
+                "hash" => assert!(after.rows.contains(&vec![json!("재고"), json!("7")])),
+                _ => assert_eq!(after.rows[0][1].as_str().unwrap().parse::<f64>()?, -7.125),
+            }
+            let mut ttl = request("update", &key, json!({"type":kind,"ttl":100}));
+            ttl.original = orig;
+            call(ttl).await?;
+            let current = call(get()).await?;
+            assert!(current.documents[0]["ttl"].as_i64().unwrap() <= 100);
+            call(request("delete", &key, Value::Null)).await?;
+        }
+    }
+    Ok(())
+}

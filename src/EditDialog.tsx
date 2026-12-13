@@ -442,8 +442,11 @@ function RedisFields({
           </label>
         )}
       </div>
-      <div className="ttl-shortcuts">
-        <span>만료 시간 바로 설정</span>
+      <div
+        className="ttl-shortcuts"
+        role="group"
+        aria-label="만료 시간 바로 설정"
+      >
         {(
           [
             ["5분", 300],
@@ -687,7 +690,7 @@ export function EditDialog({
         action: mode === "ttl" ? "update" : mode,
         key: identity(p, edit),
         original:
-          isSql && edit.row
+          (isSql || (isRedis && mode === "update")) && edit.row
             ? Object.fromEntries(
                 edit.columns.map((c, i) => [c.name, edit.row![i]]),
               )
@@ -747,7 +750,9 @@ export function EditDialog({
         >
           <div className="edit-target">
             <Brand engine={p.engine} size={16} />
-            <span title={path}>{path}</span>
+            <span className={isRedis ? "key-path" : undefined} title={path}>
+              {path}
+            </span>
             {rowKey && (
               <code className="row-key" title={rowKey}>
                 <KeyRound size={13} />

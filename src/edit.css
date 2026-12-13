@@ -23,7 +23,16 @@
   user-select: text;
   -webkit-user-select: text;
 }
+.edit-dialog .edit-target > .key-path:not(.brand) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .edit-dialog .edit-target > code {
+  flex: none;
+  white-space: nowrap;
   margin-left: auto;
   font-size: 11px;
   color: var(--text);
@@ -213,23 +222,26 @@
 }
 .edit-dialog .ttl-shortcuts {
   display: flex;
+  justify-content: flex-end;
+  margin-top: -8px;
   gap: 6px;
   align-items: center;
   color: var(--muted);
   font-size: 12px;
 }
-.edit-dialog .ttl-shortcuts span {
-  margin-right: auto;
-}
 .edit-dialog .ttl-shortcuts button {
-  height: 26px;
+  border: 0;
+  background: var(--raised);
+  height: 24px;
   padding: 0 10px;
   color: var(--text);
+}
+.edit-dialog .ttl-shortcuts button:hover {
+  background: var(--hover);
 }
 .edit-dialog .ttl-shortcuts button[aria-pressed="true"] {
   color: var(--ink);
   background: var(--soft);
-  border-color: var(--focus);
 }
 /* VS Code 2026 diffEditor backgrounds for the before and after values. */
 .edit-dialog .comparison {
@@ -308,4 +320,13 @@
   padding: 0 20px 12px;
   max-height: 20vh;
   overflow: auto;
+}
+
+.edit-error .error {
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+.edit-error .error svg {
+  flex: none;
 }

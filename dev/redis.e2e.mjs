@@ -96,3 +96,50 @@ for (const name of ["Local Redis", "Local Redis Cluster"]) {
     },
   );
 }
+
+for (const engine of ["redis", "redisCluster"]) {
+  test(
+    engine + " · 저장 직전에 바뀐 해시 값과 TTL을 보호하고 편집한 값 유지",
+    async ({ page, bridge }) => {
+      const p = (await bridge.invoke("add_demos")).find(
+        (v) => v.engine === engine,
+      );
+      const key = "quarry-conflict:{0}:" + randomUUID();
+      const run = (request) =>
+        bridge.invoke("run", {
+          id: p.id,
+          request: { object: key, confirmed: true, ...request },
+        });
+      const stock = (value) => ({ type: "hash", field: "stock", value });
+      await run({ action: "insert", data: { ...stock("10"), ttl: 1200 } });
+      try {
+        await page.goto("/");
+        await page
+          .locator(".source-tree")
+          .getByRole("button", { name: p.name, exact: true })
+          .click();
+        const pattern = page.getByPlaceholder(/SCAN/).first();
+        await pattern.fill(key);
+        await pattern.press("Enter");
+        await page.locator(".leaf", { hasText: key }).click();
+        const work = page.locator(".workspace:not([hidden])");
+        await work.getByRole("gridcell", { name: "10", exact: true }).click();
+        await work.getByRole("button", { name: "선택 항목 편집" }).click();
+        const form = page.getByRole("dialog");
+        await form.getByLabel("값").fill("9");
+        await form.getByRole("button", { name: "5분" }).click();
+        await run({ action: "update", data: stock("7") });
+        await form.getByRole("button", { name: "변경 저장" }).click();
+        await expect(form.getByRole("alert")).toContainText("변경");
+        await expect(form.getByLabel("값")).toHaveValue("9");
+        const current = await run({ action: "browse" });
+        expect(current.rows).toEqual([["stock", "7"]]);
+        expect(current.documents[0].ttl).toBeGreaterThan(1100);
+        const kind = form.locator(".edit-target > code");
+        expect((await kind.boundingBox()).height).toBeLessThan(24);
+      } finally {
+        await run({ action: "delete" });
+      }
+    },
+  );
+}

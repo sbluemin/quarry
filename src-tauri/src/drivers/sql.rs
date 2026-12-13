@@ -340,6 +340,7 @@ impl Dialect {
         Ok(RowCheck {
             sql,
             key_count,
+            names: cols.iter().map(|c| c.name.clone()).collect(),
             expected,
             object: r.object.clone(),
         })
@@ -357,6 +358,7 @@ struct RowCheck {
     // Only key parameters are needed for the locking read. They always
     // occupy the tail of the DML parameter list, even for a composite key.
     key_count: usize,
+    names: Vec<String>,
     expected: Vec<Value>,
     object: String,
 }
@@ -367,18 +369,27 @@ impl RowCheck {
             bail!("원본 행을 찾을 수 없습니다. 새로고침 후 다시 시도하세요.");
         };
         ensure!(
-            current.len() == self.expected.len()
-                && current
-                    .iter()
-                    .zip(&self.expected)
-                    .all(|(a, b)| match (a, b) {
-                        // JSON.stringify emits e.g. 1.0 as 1. Exact decimals and
-                        // integers outside the JS-safe range travel as strings.
-                        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
-                        _ => a == b,
-                    }),
-            "조회 후 다른 작업에서 행을 변경했습니다. 새로고침 후 다시 시도하세요."
+            current.len() == self.expected.len(),
+            "조회한 열 구성이 달라졌습니다. 새로고침하세요."
         );
+        if !current
+            .iter()
+            .zip(&self.expected)
+            .all(|(a, b)| match (a, b) {
+                // JSON.stringify emits e.g. 1.0 as 1. Exact decimals and
+                // integers outside the JS-safe range travel as strings.
+                (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+                _ => a == b,
+            })
+        {
+            let values = self
+                .names
+                .iter()
+                .cloned()
+                .zip(current.iter().cloned())
+                .collect();
+            return Err(crate::model::EditConflict(values).into());
+        }
         Ok(())
     }
 }

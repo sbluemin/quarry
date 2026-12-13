@@ -145,7 +145,7 @@ async fn serve(mut store: Store) -> Result<()> {
         };
         let reply = match result {
             Ok(value) => json!({"seq":seq, "value":value}),
-            Err(error) => json!({"seq":seq, "error":format!("{error:#}")}),
+            Err(error) => json!({"seq":seq, "error":dbtool_lib::ui_error(error)}),
         };
         let mut bytes = serde_json::to_vec(&reply)?;
         bytes.push(b'\n');

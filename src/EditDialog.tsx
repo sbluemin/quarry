@@ -27,6 +27,8 @@ import {
   type Request,
 } from "./core";
 import { Brand, Confirm, ErrorBox, IconBtn, Modal, Spinner } from "./ui";
+import { isConflict, prepareConflict, type Conflict } from "./editConflict";
+import { ConflictReview } from "./ConflictReview";
 import "./edit.css";
 
 type Set<T> = Dispatch<SetStateAction<T>>;
@@ -600,15 +602,18 @@ function Comparison({ rows }: { rows: Difference[] }) {
 
 export function EditDialog({
   p,
-  edit,
+  edit: initial,
   close,
   done,
 }: {
   p: Profile;
   edit: Edit;
-  close: () => void;
+  close: (refresh: boolean) => void;
   done: (object: DbObject) => void;
 }) {
+  const [edit, setEdit] = useState(initial);
+  const [conflict, setConflict] = useState<Conflict>();
+  const [stale, setStale] = useState(false);
   const { mode, target } = edit;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -675,8 +680,9 @@ export function EditDialog({
           .join(" · ")
       : "";
   const submit = async (preview = false) => {
-    if (busy || p.readOnly || noChange) return;
+    if (busy || conflict || p.readOnly || noChange) return;
     setError("");
+    let sent: Doc | undefined;
     try {
       const object =
         isRedis && mode === "insert"
@@ -712,6 +718,7 @@ export function EditDialog({
         }
       }
       setBusy(true);
+      sent = request.data;
       const out = await api.run(p.id, request);
       if (deleting && out.affected === 0)
         throw new Error(
@@ -719,14 +726,35 @@ export function EditDialog({
         );
       done(object);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
+      if (isConflict(err) && sent) {
+        setStale(true);
+        setReview(undefined);
+        const plan = prepareConflict(p.engine, edit, sent, err.current);
+        if (plan) setConflict(plan);
+        else setError("원본이 변경되었습니다. 새로고침 후 다시 확인하세요.");
+      } else setError(err instanceof Error ? err.message : String(err));
     }
+  };
+  const applyConflict = (merged: Doc) => {
+    if (!conflict) return;
+    const { latest } = conflict;
+    if (isSql) {
+      const row = latest.columns.map(({ name }) => merged[name]);
+      const next = { ...latest, row };
+      setCells(row.map((_, i) => initialCell(next, i)));
+    } else if (isRedis) {
+      const key = state.kind === "zset" ? "score" : "value";
+      setState({ ...state, [key]: String(merged[key]) });
+    } else setSource(pretty(merged));
+    setEdit(latest);
+    setConflict(undefined);
   };
   const dismiss = () => {
     if (busy) return;
+    if (conflict) return setConflict(undefined);
     if (dirty) setDiscard(true);
-    else close();
+    else close(stale);
   };
   return (
     <>
@@ -761,7 +789,7 @@ export function EditDialog({
             )}
             {isRedis && mode !== "insert" && <code>{state.kind}</code>}
           </div>
-          <section className="modalbody" hidden={!!review}>
+          <section className="modalbody" hidden={!!review || !!conflict}>
             <fieldset disabled={busy}>
               {deleting ? (
                 <DeleteReview p={p} edit={edit} />
@@ -794,66 +822,74 @@ export function EditDialog({
               <ErrorBox error={error} />
             </div>
           )}
-          <footer>
-            {dirty && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={(e) => {
-                  if (review) setReview(undefined);
-                  else if (e.currentTarget.form?.reportValidity())
-                    void submit(true);
-                }}
-              >
-                {review ? <ArrowLeft size={14} /> : <Columns2 size={14} />}
-                {review ? "편집으로" : "변경 비교"}
-              </button>
-            )}
-            {isSql && !deleting && (
-              <small>
-                {dirtyCount
-                  ? dirtyCount +
-                    "개 열 " +
-                    (mode === "update" ? "변경" : "입력")
-                  : mode === "insert"
-                    ? "모든 열에 기본값 사용"
-                    : "변경 없음"}
-              </small>
-            )}
-            <span className="spacer" />
-            {dirty && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={reset}
-                className="plain reset"
-              >
-                <RotateCcw size={14} />
-                원래대로
-              </button>
-            )}
-            <button type="button" onClick={dismiss} disabled={busy}>
-              취소
-            </button>
-            <button
-              className={deleting ? "danger" : "primary"}
-              type="submit"
-              disabled={busy || p.readOnly || noChange}
-            >
-              {busy ? (
-                <Spinner />
-              ) : deleting ? (
-                <Trash2 size={15} />
-              ) : (
-                <Check size={15} />
+          {conflict ? (
+            <ConflictReview
+              plan={conflict}
+              back={dismiss}
+              accept={applyConflict}
+            />
+          ) : (
+            <footer>
+              {dirty && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={(e) => {
+                    if (review) setReview(undefined);
+                    else if (e.currentTarget.form?.reportValidity())
+                      void submit(true);
+                  }}
+                >
+                  {review ? <ArrowLeft size={14} /> : <Columns2 size={14} />}
+                  {review ? "편집으로" : "변경 비교"}
+                </button>
               )}
-              {deleting
-                ? noun + " 삭제"
-                : mode === "insert" || addingMember
-                  ? title
-                  : "변경 저장"}
-            </button>
-          </footer>
+              {isSql && !deleting && (
+                <small>
+                  {dirtyCount
+                    ? dirtyCount +
+                      "개 열 " +
+                      (mode === "update" ? "변경" : "입력")
+                    : mode === "insert"
+                      ? "모든 열에 기본값 사용"
+                      : "변경 없음"}
+                </small>
+              )}
+              <span className="spacer" />
+              {dirty && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={reset}
+                  className="plain reset"
+                >
+                  <RotateCcw size={14} />
+                  원래대로
+                </button>
+              )}
+              <button type="button" onClick={dismiss} disabled={busy}>
+                취소
+              </button>
+              <button
+                className={deleting ? "danger" : "primary"}
+                type="submit"
+                disabled={busy || p.readOnly || noChange}
+              >
+                {busy ? (
+                  <Spinner />
+                ) : deleting ? (
+                  <Trash2 size={15} />
+                ) : (
+                  <Check size={15} />
+                )}
+                {deleting
+                  ? noun + " 삭제"
+                  : mode === "insert" || addingMember
+                    ? title
+                    : "변경 저장"}
+              </button>
+            </footer>
+          )}
         </form>
       </Modal>
       {discard && (
@@ -861,7 +897,7 @@ export function EditDialog({
           title="편집 닫기"
           action="변경 버리기"
           onCancel={() => setDiscard(false)}
-          onOk={close}
+          onOk={() => close(stale)}
           body="저장하지 않은 입력이 있습니다. 변경 사항을 버리고 닫을까요?"
         />
       )}

@@ -112,6 +112,9 @@ pub async fn dispatch(p: &Profile, secret: &str, mut r: Request) -> Result<Outpu
         .await
         .context("응답 대기 시간이 초과되었습니다. 변경 명령은 서버에서 결과를 확인하세요.")?;
     let mut out = result.map_err(|e| {
+        if r.action == "update" && e.is::<model::EditConflict>() {
+            return e;
+        }
         let mut msg = error(e);
         if !secret.is_empty() {
             msg = msg.replace(secret, "••••")
@@ -122,6 +125,13 @@ pub async fn dispatch(p: &Profile, secret: &str, mut r: Request) -> Result<Outpu
     Ok(out)
 }
 
+pub fn ui_error(err: anyhow::Error) -> serde_json::Value {
+    if let Some(conflict) = err.downcast_ref::<model::EditConflict>() {
+        return serde_json::json!({"code":"QUARRY_EDIT_CONFLICT","current":conflict.0});
+    }
+    error(err).into()
+}
+
 #[tauri::command]
 async fn run(
     store: State<'_, Profiles>,
@@ -129,7 +139,7 @@ async fn run(
     id: String,
     job: String,
     request: Request,
-) -> Api<Output> {
+) -> Result<Output, serde_json::Value> {
     let (p, password) = {
         let store = locked(&store)?;
         let p = store.find(&id).map_err(error)?;
@@ -144,7 +154,7 @@ async fn run(
     };
     let result = tokio::select! {
         _=rx=>Err("응답 대기를 취소했습니다. 변경 명령은 서버에서 결과를 확인하세요.".into()),
-        res=dispatch(&p,&password,request)=>res.map_err(error),
+        res=dispatch(&p,&password,request)=>res.map_err(ui_error),
     };
     locked(&jobs)?.remove(&job);
     if let Some(action) = demo_action {

@@ -330,3 +330,63 @@
 .edit-error .error svg {
   flex: none;
 }
+
+.conflict-review [role="alert"] {
+  font-weight: 550;
+}
+.conflict-review .edit-hint {
+  margin-top: 2px;
+}
+.conflict-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 3px 12px;
+  margin-top: 16px;
+}
+.conflict-field code {
+  grid-column: 1/-1;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.edit-dialog .conflict-field pre {
+  resize: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  max-height: 18vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.conflict-choices {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.conflict-choices button {
+  display: block;
+  height: auto;
+  padding: 8px 10px;
+  text-align: left;
+}
+.conflict-choices button span {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  margin-bottom: 4px;
+  line-height: 16px;
+}
+.conflict-choices button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: transparent;
+}
+.conflict-choices button[aria-pressed="true"] span {
+  color: var(--ink);
+}

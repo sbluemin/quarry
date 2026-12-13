@@ -736,7 +736,14 @@ function App() {
         <EditDialog
           p={profile(edit.target.id)!}
           edit={edit}
-          close={() => setEdit(undefined)}
+          close={(refresh) => {
+            setEdit(undefined);
+            if (refresh)
+              setRefresh((prev) => ({
+                key: objectKey(edit.target),
+                seq: prev.seq + 1,
+              }));
+          }}
           done={edited}
         />
       )}

@@ -356,7 +356,14 @@ async fn write(collection: &Collection<Document>, r: &Request) -> Result<Output>
                 "문서의 _id는 변경하거나 제거할 수 없습니다."
             );
             let update = collection.replace_one(filter, data).await?;
-            ensure!(update.matched_count == 1, conflict);
+            if update.matched_count == 0 {
+                // Re-read only after a failed compare. A later save always
+                // checks this exact document again, including nested fields.
+                if let Some(current) = collection.find_one(doc! {"_id": {"$eq": id}}).await? {
+                    return Err(crate::model::EditConflict(ejson(Bson::Document(current))).into());
+                }
+                bail!(conflict);
+            }
             result.affected = Some(update.modified_count);
         }
         "delete" => {

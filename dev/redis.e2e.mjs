@@ -137,6 +137,29 @@ for (const engine of ["redis", "redisCluster"]) {
         expect(current.documents[0].ttl).toBeGreaterThan(1100);
         const kind = form.locator(".edit-target > code");
         expect((await kind.boundingBox()).height).toBeLessThan(24);
+        const apply = form.getByRole("button", { name: "편집에 반영" });
+        await expect(apply).toBeDisabled();
+        await form.getByRole("button", { name: /내 입력 9/ }).click();
+        await apply.click();
+        await expect(form.getByLabel("값")).toHaveValue("9");
+        await expect(form.getByLabel("저장 후 만료까지")).toHaveValue("300");
+        expect((await run({ action: "browse" })).rows).toEqual([
+          ["stock", "7"],
+        ]);
+        // A second change after review must still fail the conditional write.
+        await run({ action: "update", data: stock("0") });
+        await form.getByRole("button", { name: "변경 저장" }).click();
+        await expect(
+          form.getByRole("button", { name: /현재 DB 0/ }),
+        ).toBeVisible();
+        await form.getByRole("button", { name: /내 입력 9/ }).click();
+        await apply.click();
+        await form.getByRole("button", { name: "변경 저장" }).click();
+        await expect(form).toBeHidden();
+        const saved = await run({ action: "browse" });
+        expect(saved.rows).toEqual([["stock", "9"]]);
+        expect(saved.documents[0].ttl).toBeGreaterThan(270);
+        expect(saved.documents[0].ttl).toBeLessThanOrEqual(300);
       } finally {
         await run({ action: "delete" });
       }

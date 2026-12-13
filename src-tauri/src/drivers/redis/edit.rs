@@ -28,7 +28,10 @@ if op == 'compare' then
   elseif command == 'ZADD' then old = redis.call('ZSCORE', key, ARGV[7]) end
   if not old or (old ~= original and not (
     command == 'ZADD' and tonumber(old) and tonumber(old) == tonumber(original)
-  )) then return 0 end
+  )) then
+    if old and #old <= 524288 then return old end
+    return 0
+  end
 end
 if command ~= '' then redis.call(command, key, unpack(ARGV, 6)) end
 if ttl == '-1' then redis.call('PERSIST', key)
@@ -134,13 +137,21 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
             _ => bail!("지원하지 않는 Redis 키 형식입니다."),
         };
     }
-    let affected: u64 = session.query(&command).await?;
+    let reply: redis::Value = session.query(&command).await?;
+    // Lua integers signal success or a missing entry. A bulk string is
+    // the exact conflicting value observed atomically (including "0"/"1").
+    if let redis::Value::BulkString(bytes) = &reply
+        && let Ok(current) = std::str::from_utf8(bytes)
+    {
+        let key = if kind == "zset" { "score" } else { "value" };
+        return Err(crate::model::EditConflict(serde_json::json!({(key):current})).into());
+    }
     ensure!(
-        affected == 1,
+        matches!(reply, redis::Value::Int(1)),
         "조회 후 값이 변경되었거나 항목이 삭제됐습니다. 새로고침 후 다시 확인하세요."
     );
     Ok(Output {
-        affected: Some(affected),
+        affected: Some(1),
         ..Default::default()
     })
 }

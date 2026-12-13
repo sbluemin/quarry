@@ -118,7 +118,9 @@ export const test = base.extend({
         try {
           return { value: await bridge.invoke(command, args) };
         } catch (err) {
-          return { error: String(err) };
+          return {
+            error: err?.code === "QUARRY_EDIT_CONFLICT" ? err : String(err),
+          };
         }
       },
     );

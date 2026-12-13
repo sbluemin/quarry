@@ -105,3 +105,21 @@ pub struct Output {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub extra_results: Vec<Output>,
 }
+
+// Only the editing client should see this snapshot. It is not a successful
+// write result and must not be stringified into logs or another error message.
+pub(crate) struct EditConflict(pub Value);
+
+impl std::fmt::Display for EditConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("조회 후 다른 작업에서 값을 변경했습니다. 저장하지 않았습니다.")
+    }
+}
+
+impl std::fmt::Debug for EditConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for EditConflict {}

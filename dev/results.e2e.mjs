@@ -215,3 +215,33 @@ test("콘솔 · 단일 조회 전체 내보내기 및 취소, 수정한 명령�
   await expect(scope).toBeVisible();
   await expect(scope.locator('option[value="all"]')).toHaveCount(0);
 });
+
+test("MySQL · 금액과 환불의 차액을 차트와 선택 합계에서 정확하게 표시", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge);
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    "SELECT 'retail' AS segment, CAST(9999999999999999.95 AS DECIMAL(20,2)) AS net UNION ALL SELECT 'retail', -9999999999999999.92 UNION ALL SELECT 'online', -87234.00 UNION ALL SELECT 'store', 128.12 UNION ALL SELECT 'free',0",
+  );
+  await editor.press("ControlOrMeta+Enter");
+  await cell(page, "9999999999999999.95").click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(w.locator(".result-foot")).toContainText("합계 0.03");
+  await button(w, "차트").click();
+  await w.getByLabel("집계").selectOption({ label: "net 합계" });
+  const rows = w.locator(".bar-line");
+  await expect(rows.locator("b")).toHaveText([
+    "128.12",
+    "0.03",
+    "0",
+    "-87,234",
+  ]);
+  await expect(rows.nth(1).locator(".bar")).toBeVisible();
+  await expect(rows.nth(2).locator(".bar")).toHaveCount(0);
+  await button(w, "높은 값순").click();
+  await expect(rows.first().locator("b")).toHaveText("-87,234");
+});

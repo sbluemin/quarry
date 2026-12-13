@@ -40,7 +40,7 @@ import {
   type Column,
 } from "./core";
 import { IconBtn, Modal } from "./ui";
-import { numeric, summarize } from "./grid-summary";
+import { numeric, summarize, chartTotals } from "./grid-summary";
 import { formatJson } from "./formatJson";
 import { CellMatch, type TextHit } from "./SearchPreview";
 import {
@@ -1300,26 +1300,18 @@ export function Chart({
 }) {
   const { columns, rows } = data;
   const { group, metric, ascending } = settings;
-  const groups = useMemo(() => {
-    const values = new Map<string, { label: string; n: number }>();
-    for (const row of rows) {
-      if (metric !== -1 && (row[metric] == null || row[metric] === ""))
-        continue;
-      const n = metric === -1 ? 1 : Number(display(row[metric]));
-      if (!Number.isFinite(n)) continue;
-      const value = row[group];
-      const key = typeof value + ":" + JSON.stringify(value);
-      const label =
-        value === undefined ? "(필드 없음)" : display(value) || "(비어 있음)";
-      values.set(key, { label, n: (values.get(key)?.n ?? 0) + n });
-    }
-    return [...values].sort((a, b) => (ascending ? 1 : -1) * (a[1].n - b[1].n));
-  }, [rows, group, metric, ascending]);
-  const bars = groups.slice(0, 30);
-  const min = Math.min(0, ...bars.map(([, v]) => v.n));
-  const max = Math.max(0, ...bars.map(([, v]) => v.n));
-  const span = max - min || 1;
-  const zero = (-min / span) * 100;
+  const { bars, zero, count, negative, positive } = useMemo(
+    () => chartTotals(rows, group, metric, ascending),
+    [rows, group, metric, ascending],
+  );
+  // Leave room for the smallest nonzero bar on either side of a mixed axis.
+  const axis =
+    negative && positive ? `clamp(3px, ${zero}%, 100% - 3px)` : zero + "%";
+  const amounts = bars.map(({ total }) => grouped(total));
+  const digits = Math.min(
+    36,
+    Math.max(12, ...amounts.map((n) => n.length + 1)),
+  );
   const status = /^(status|state)$/i.test(columns[group]?.name);
   const counts = metric === -1;
   return (
@@ -1365,12 +1357,14 @@ export function Chart({
         <span className="spacer" />
         <small>
           현재 페이지 {rows.length.toLocaleString()}행 ·{" "}
-          {groups.length.toLocaleString()}개 그룹
-          {groups.length > 30 &&
-            (ascending ? " 중 하위 30개" : " 중 상위 30개")}
+          {count.toLocaleString()}개 그룹
+          {count > 30 && (ascending ? " 중 하위 30개" : " 중 상위 30개")}
         </small>
       </div>
-      <article className={"bar-chart" + (counts ? " counts" : "")}>
+      <article
+        className={"bar-chart" + (counts ? " counts" : "")}
+        style={{ "--amount-width": digits + "ch" } as React.CSSProperties}
+      >
         <header>
           <strong className="ell" title={columns[group]?.name}>
             {columns[group]?.name}
@@ -1382,7 +1376,11 @@ export function Chart({
           {counts && <span>비율</span>}
         </header>
         {bars.length === 0 && <p>집계할 데이터가 없습니다.</p>}
-        {bars.map(([key, { label, n }]) => {
+        {bars.map(({ key, value, total, width, sign }, index) => {
+          const label =
+            value === undefined
+              ? "(필드 없음)"
+              : display(value) || "(비어 있음)";
           const tone =
             status && Object.hasOwn(tones, label.toLowerCase())
               ? tones[label.toLowerCase()]
@@ -1400,19 +1398,25 @@ export function Chart({
                 )}
               </span>
               <div className="bar-track">
-                {min < 0 && <i style={{ left: zero + "%" }} />}
-                <div
-                  className={"bar " + (n < 0 ? "red" : tone)}
-                  style={{
-                    width: (Math.abs(n) / span) * 100 + "%",
-                    left: (n < 0 ? ((n - min) / span) * 100 : zero) + "%",
-                  }}
-                />
+                {negative && positive && <i style={{ left: axis }} />}
+                {sign !== 0 && (
+                  <div
+                    className={"bar " + (sign < 0 ? "red" : tone)}
+                    style={{
+                      width: `max(2px, ${width}%)`,
+                      ...(sign < 0
+                        ? { right: `calc(100% - ${axis})` }
+                        : { left: axis }),
+                    }}
+                  />
+                )}
               </div>
-              <b title={String(n)}>
-                {n.toLocaleString("ko-KR", { maximumSignificantDigits: 15 })}
-              </b>
-              {counts && <small>{((n / rows.length) * 100).toFixed(1)}%</small>}
+              <b title={total}>{amounts[index]}</b>
+              {counts && (
+                <small>
+                  {((Number(total) / rows.length) * 100).toFixed(1)}%
+                </small>
+              )}
             </div>
           );
         })}

@@ -100,3 +100,51 @@ export function summarize({ columns, rows }: GridData, range: Range) {
     },
   };
 }
+
+// Sum and sort in integer units, even when values differ beyond 53 bits.
+// Only the final position on the track needs floating-point arithmetic.
+export function chartTotals(
+  rows: unknown[][],
+  group: number,
+  metric: number,
+  ascending: boolean,
+) {
+  const values = rows.map((row) =>
+    metric === -1 ? { units: 1n, scale: 0 } : decimal(row[metric], true),
+  );
+  const scale = values.reduce((s, n) => Math.max(s, n?.scale ?? 0), 0);
+  const groups = new Map<
+    string,
+    { key: string; value: unknown; sum: bigint }
+  >();
+  values.forEach((n, i) => {
+    if (!n) return;
+    const value = rows[i][group];
+    const key = typeof value + ":" + JSON.stringify(value);
+    const entry = groups.get(key) ?? { key, value, sum: 0n };
+    entry.sum += n.units * 10n ** BigInt(scale - n.scale);
+    groups.set(key, entry);
+  });
+  const visible = Array.from(groups.values())
+    .sort((a, b) =>
+      a.sum === b.sum ? 0 : a.sum < b.sum === ascending ? -1 : 1,
+    )
+    .slice(0, 30);
+  const min = visible.reduce((a, b) => (a < b.sum ? a : b.sum), 0n);
+  const max = visible.reduce((a, b) => (a > b.sum ? a : b.sum), 0n);
+  const percent = (units: bigint) =>
+    Number((units * 10000000n) / (max - min || 1n)) / 100000;
+  return {
+    count: groups.size,
+    zero: percent(-min),
+    negative: min < 0n,
+    positive: max > 0n,
+    bars: visible.map(({ key, value, sum }) => ({
+      key,
+      value,
+      total: fixed(sum, scale),
+      width: percent(sum < 0n ? -sum : sum),
+      sign: sum < 0n ? -1 : sum > 0n ? 1 : 0,
+    })),
+  };
+}

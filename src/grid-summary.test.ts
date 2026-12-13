@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { summarize } from "./grid-summary";
+import { chartTotals, summarize } from "./grid-summary";
 
 function column(kind: string, values: unknown[]) {
   return summarize(
@@ -67,5 +67,50 @@ test("statistics are limited to the highlighted rectangle", () => {
     count: 3,
     nulls: 1,
     stats: { sum: "19", min: "5", max: "8" },
+  });
+});
+
+test("chart sums, rank and labels agree down to the last digit", () => {
+  const data = [
+    ["A", "9999999999999999.95"],
+    ["A", "-9999999999999999.92"],
+    ["B", "9007199254740992"],
+    ["C", "9007199254740993"],
+    ["D", "-1.5"],
+    ["E", null],
+    ["F", 0],
+  ];
+  const { bars, count, zero } = chartTotals(data, 0, 1, false);
+  expect(count).toBe(5);
+  expect(bars.map((b) => b.total)).toEqual([
+    "9007199254740993",
+    "9007199254740992",
+    "0.03",
+    "0",
+    "-1.5",
+  ]);
+  expect(bars.map((b) => b.sign)).toEqual([1, 1, 1, 0, -1]);
+  expect(Number.isFinite(zero)).toBe(true);
+  expect(chartTotals(data, 0, 1, true).bars.map((b) => b.key)).toEqual(
+    bars.map((b) => b.key).reverse(),
+  );
+  expect(chartTotals(data, 0, -1, false).bars[0].total).toBe("2");
+});
+test("huge decimals, absent values, empty and zero-only pages have finite bar geometry", () => {
+  const chart = chartTotals(
+    [
+      ["a", "1e6000"],
+      ["b", { $numberDecimal: "-1e6000" }],
+    ],
+    0,
+    1,
+    false,
+  );
+  expect(chart.zero).toBe(50);
+  expect(chart.bars.map((b) => b.width)).toEqual([50, 50]);
+  expect(chartTotals([], 0, 1, false).bars).toEqual([]);
+  expect(chartTotals([["x", 0]], 0, 1, false).bars[0]).toMatchObject({
+    width: 0,
+    total: "0",
   });
 });

@@ -884,7 +884,7 @@ main {
 }
 .chart article {
   max-width: 1050px;
-  margin: 25px auto;
+  margin: 12px auto;
   font-variant-numeric: tabular-nums;
 }
 .chart article > div {

@@ -124,7 +124,10 @@
 }
 .chart .bar-chart > :is(header, .bar-line) {
   display: grid;
-  grid-template-columns: minmax(78px, 18%) minmax(100px, 1fr) minmax(128px, 19%);
+  grid-template-columns: minmax(78px, 18%) minmax(100px, 1fr) minmax(
+      96px,
+      clamp(12ch, var(--amount-width), 45%)
+    );
   gap: 15px;
   align-items: center;
   text-align: right;
@@ -152,14 +155,15 @@
   white-space: nowrap;
 }
 .chart .bar-chart .bar-track {
+  overflow: hidden;
   position: relative;
   height: 14px;
   background: var(--bg);
 }
 .chart .bar-chart .bar-track > i {
   position: absolute;
-  top: -4px;
-  bottom: -4px;
+  top: 0;
+  bottom: 0;
   border-left: 1px solid var(--muted);
   z-index: 1;
 }

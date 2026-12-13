@@ -174,6 +174,13 @@ export function Workspace(props: Props) {
   const [limit, setLimit] = useState(props.pageSize);
   const [filter, setFilter] = useState("");
   const [draft, setDraft] = useState("");
+  const [resumeDraft, setResumeDraft] = useState(false);
+  useLayoutEffect(() => {
+    // Wait for the new text and menu dismissal before moving the caret.
+    if (!resumeDraft) return;
+    setResumeDraft(false);
+    if (active) editor.current?.focusEnd();
+  }, [resumeDraft, active]);
   const [sort, setSort] = useState("");
   const [desc, setDesc] = useState(false);
   const [pages, setPages] = useState([{ offset: 0, cursor: "" }]);
@@ -640,17 +647,19 @@ export function Workspace(props: Props) {
       ) : (
         <Table2 size={22} />
       )}
-      <strong>표시할 데이터가 없습니다.</strong>
-      {editingObject && filter ? (
+      {editingObject && pages.length > 1 ? (
         <>
-          <span>조건과 일치하는 결과가 없습니다.</span>
+          <strong>이 페이지에 남은 행이 없습니다.</strong>
+          <button onClick={first}>첫 페이지로</button>
+        </>
+      ) : editingObject && filter ? (
+        <>
+          <strong>조건과 일치하는 결과가 없습니다.</strong>
           <button onClick={resetFilter}>조건 지우고 다시 조회</button>
         </>
-      ) : editingObject && pages.length > 1 ? (
-        <button onClick={first}>첫 페이지로</button>
-      ) : !object ? (
-        <span>실행한 쿼리의 조건을 확인하세요.</span>
-      ) : null}
+      ) : (
+        <strong>표시할 데이터가 없습니다.</strong>
+      )}
     </div>
   );
   const showPageQuery = object && !describe && !!out?.sourceQuery;
@@ -1075,18 +1084,10 @@ export function Workspace(props: Props) {
                       : (data.columns[0]?.name ?? "id") + " IS NOT NULL"),
               }}
             />
-            {pendingFilter ? (
-              <small className="pending-label">미적용</small>
-            ) : filter ? (
-              !error &&
-              !job && (
-                <small className="applied-label">
-                  <CircleCheck size={12} />
-                  적용됨
-                </small>
-              )
-            ) : (
-              <kbd>{shortcut("⌘ L")}</kbd>
+            {pendingFilter && (
+              <small className="pending-label" title="Esc로 편집 취소">
+                미적용
+              </small>
             )}
             <IconBtn
               type="button"
@@ -1102,9 +1103,26 @@ export function Workspace(props: Props) {
                 <X />
               </IconBtn>
             )}
-            <button type="submit" className="plain" title="필터 적용">
-              적용 <ArrowRight size={13} />
-            </button>
+            <span className="filter-action">
+              {pendingFilter || error ? (
+                <button
+                  type="submit"
+                  className="plain"
+                  title="필터 적용 (Enter)"
+                >
+                  적용 <ArrowRight size={13} />
+                </button>
+              ) : filter ? (
+                !job && (
+                  <small className="applied-label" title={filter}>
+                    <CircleCheck size={12} />
+                    적용됨
+                  </small>
+                )
+              ) : (
+                <kbd>{shortcut("⌘ L")}</kbd>
+              )}
+            </span>
           </form>
         ))}
       {find && canFind && (
@@ -1238,10 +1256,7 @@ export function Workspace(props: Props) {
                       ? (condition) => {
                           setDraft(condition);
                           if (!pendingFilter) applyFilter(condition);
-                          else
-                            notify(
-                              "편집 중인 조건을 변경했습니다. Enter로 적용하세요.",
-                            );
+                          else setResumeDraft(true);
                         }
                       : undefined
                   }

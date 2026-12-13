@@ -569,9 +569,6 @@ main {
   font: 650 11px var(--mono);
   letter-spacing: 0.4px;
 }
-.filter.filtered {
-  border-color: var(--focus);
-}
 .filter.filtered b,
 .filter.filtered > svg,
 .filter button.plain {

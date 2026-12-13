@@ -47,7 +47,9 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
       const filter = work.getByLabel("필터 조건");
       await filter.fill(where);
       await filter.press("Enter");
-      await expect(work.getByText("표시할 데이터가 없습니다.")).toBeVisible();
+      await expect(
+        work.getByText("조건과 일치하는 결과가 없습니다."),
+      ).toBeVisible();
 
       try {
         await button(work, "행 추가").click();
@@ -106,7 +108,9 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
         const remove = page.getByRole("dialog", { name: "행 삭제" });
         await button(remove, "행 삭제").click();
         await expect(remove).toBeHidden();
-        await expect(work.getByText("표시할 데이터가 없습니다.")).toBeVisible();
+        await expect(
+          work.getByText("조건과 일치하는 결과가 없습니다."),
+        ).toBeVisible();
         expect(await checkStock()).toEqual([]);
       } finally {
         // Restrict failure cleanup to the test's unique, generated product ID.

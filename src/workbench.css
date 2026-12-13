@@ -124,9 +124,6 @@ main {
 .filter:focus-within {
   border-color: var(--accent);
 }
-.filter.filtered {
-  border-color: color-mix(in srgb, var(--focus) 42%, var(--line));
-}
 .filter.filtered b,
 .filter.filtered > svg,
 .filter.pending button.plain {
@@ -144,6 +141,13 @@ main {
 }
 .filter kbd {
   background: var(--panel);
+}
+.filter-action {
+  flex: 0 0 58px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  white-space: nowrap;
 }
 .filter .applied-label {
   display: flex;
@@ -571,7 +575,6 @@ main {
     display: none;
   }
   .toolrow .segments button span,
-  .filter .applied-label,
   .filter .pending-label {
     display: none;
   }

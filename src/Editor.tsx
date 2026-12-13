@@ -45,6 +45,7 @@ export type EditorHandle = {
   selectStatement: () => boolean;
   format: () => Promise<void>;
   focus: () => void;
+  focusEnd: () => void;
   assist: () => void;
 };
 
@@ -124,6 +125,13 @@ const hint = new Compartment();
 
 // Keep pasted predicates on one line without joining adjacent SQL tokens.
 const filterSetup = [
+  // An unfocused predicate should identify the column, even after a long
+  // paste. Codemirror keeps its actual selection for the next editing action.
+  EditorView.domEventHandlers({
+    blur: (_event, view) => {
+      view.scrollDOM.scrollLeft = 0;
+    },
+  }),
   history(),
   bracketMatching(),
   closeBrackets(),
@@ -352,6 +360,16 @@ export function Editor({
         selectAll(v);
       },
       focus: () => editor.current?.focus(),
+      focusEnd: () => {
+        const v = editor.current;
+        if (!v) return;
+        closeCompletion(v);
+        v.dispatch({
+          selection: { anchor: v.state.doc.length },
+          scrollIntoView: true,
+        });
+        v.focus();
+      },
       assist: () => {
         if (editor.current) showAssist(editor.current);
       },

@@ -245,3 +245,34 @@ test("MySQL · 금액과 환불의 차액을 차트와 선택 합계에서 정�
   await button(w, "높은 값순").click();
   await expect(rows.first().locator("b")).toHaveText("-87,234");
 });
+
+for (const [engine, condition] of [
+  ["mysql", "total_krw > 100000"],
+  ["mongodb", '{"total":{"$gt":12000}}'],
+]) {
+  test(
+    engine +
+      " · 편집 중인 필터에 셀 조건을 추가하면 Enter로 적용하고 Esc로 취소",
+    async ({ page, bridge }) => {
+      const w = await open(page, bridge, engine);
+      const f = w.getByLabel("필터 조건");
+      await f.fill(condition);
+      await byCell(page, "paid", /기존 조건에 추가/);
+      await expect(f).toBeFocused();
+      await expect(w.getByText("미적용")).toBeVisible();
+      await expect(w.locator(".result-count")).toHaveText("100행");
+      await page.keyboard.press("Escape");
+      await expect(f.locator(".cm-placeholder")).toBeVisible();
+      await f.fill(condition);
+      await byCell(page, "paid", /기존 조건에 추가/);
+      const combined = await f.innerText();
+      expect(combined).toContain("paid");
+      await page.keyboard.press("Enter");
+      await expect(w.getByText("적용됨")).toBeVisible();
+      await expect(button(w, "적용")).toHaveCount(0);
+      await expect(w.locator(".inspector")).toHaveCount(0);
+      await expect(f).toHaveText(combined);
+      await expect(w.locator(".result-count")).not.toHaveText("100행");
+    },
+  );
+}

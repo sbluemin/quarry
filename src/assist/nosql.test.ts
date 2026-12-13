@@ -318,3 +318,47 @@ describe("Redis completion", () => {
     expect(redisOptions("xrevrange", ["events", "+", "-"])).toEqual(["COUNT"]);
   });
 });
+
+describe("MongoDB nested path assistance", () => {
+  const columns = [
+    "customer",
+    "customer.city",
+    "customer.address",
+    "customer.address.zip",
+    "items",
+    "items.sku",
+    "items.price",
+  ].map((name) => ({ name, kind: "string" }));
+  const table = mongoFilterAssist(columns);
+  const consoleSource = mongoAssist({ ...catalog, cached: () => columns });
+  it("keeps children out of the initial list and resolves fields relative to an $elemMatch", async () => {
+    expect((await complete(table, '{"cu|')).labels).not.toContain(
+      "customer.city",
+    );
+    const nested = await complete(table, '{"customer.c|"}');
+    expect(nested.labels).toContain("customer.city");
+    expect(nested.labels).not.toContain("customer.address.zip");
+    expect(nested.apply("customer.city")).toBe('{"customer.city": }');
+    const item = await complete(table, '{"items":{"$elemMatch":{"sk|"}}}');
+    expect(item.labels).toContain("sku");
+    expect(item.labels).not.toContain("items.sku");
+    expect(item.apply("sku")).toBe('{"items":{"$elemMatch":{"sku": }}}');
+  });
+  it("supports bare dotted filters and projections without rewriting the enclosing query", async () => {
+    expect((await complete(table, "items.s|")).apply("items.sku")).toBe(
+      '{"items.sku": }',
+    );
+    const command = await complete(
+      consoleSource,
+      '{"find":"orders","projection":{"items.s|"}}',
+    );
+    expect(command.apply("items.sku")).toBe(
+      '{"find":"orders","projection":{"items.sku": 1}}',
+    );
+    const group = await complete(
+      consoleSource,
+      '{"aggregate":"orders","pipeline":[{"$group":{"_id":"$customer.c|"}}]}',
+    );
+    expect(group.apply("$customer.city")).toContain('"_id":"$customer.city"');
+  });
+});

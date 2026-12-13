@@ -132,8 +132,45 @@
   height: 14px;
 }
 
+/* The console and chart share a resizable pane. Keep controls available
+   when comparing a long ranking and fit short summaries above the fold. */
+.chart {
+  container: chart / size;
+  padding: 0 14px;
+}
 .chart > div {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
   flex-wrap: wrap;
+  padding-block: 12px 6px;
+  background: var(--panel);
+}
+.chart .bar-chart {
+  margin: 6px auto 0;
+}
+@container chart (min-height: 190px) {
+  .chart > div {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+}
+@container chart (max-height: 335px) {
+  .chart > div {
+    padding-block: 6px 3px;
+    gap: 4px 10px;
+  }
+  .chart > div :is(select, button) {
+    height: 26px;
+    font-size: 12px;
+  }
+  .chart .bar-chart {
+    margin-top: 3px;
+    --bar-height: 30px;
+    --bar-header: 24px;
+    --bar-track: 11px;
+  }
 }
 .chart label select {
   max-width: 170px;
@@ -148,7 +185,7 @@
   align-items: center;
   text-align: right;
   min-width: 365px;
-  height: 42px;
+  height: var(--bar-height, 42px);
   padding-inline: 8px;
   border-bottom: 1px solid var(--faint);
 }
@@ -157,7 +194,7 @@
 }
 .chart .bar-chart.counts > header,
 .chart .bar-chart:not(.counts) > header {
-  height: 33px;
+  height: var(--bar-header, 33px);
   color: var(--muted);
   font-size: 12px;
 }
@@ -173,7 +210,7 @@
 .chart .bar-chart .bar-track {
   overflow: hidden;
   position: relative;
-  height: 14px;
+  height: var(--bar-track, 14px);
   background: var(--bg);
 }
 .chart .bar-chart .bar-track > i {

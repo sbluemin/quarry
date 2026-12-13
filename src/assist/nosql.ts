@@ -218,7 +218,17 @@ function mongoSource(source: AssistCatalog | Column[]): CompletionSource {
         const obj =
           !filter && source.objects.find((o) => o.name === collection);
         const columns = filter ? source : obj ? source.cached(obj) : [];
-        for (const { name, kind } of columns ?? []) {
+        // Keep the main list short. After a dot, suggest only that level.
+        // Inside $elemMatch the field is relative to the matching array.
+        const scope = path.flatMap((p, i) =>
+          p === "$elemMatch" && i && path[i - 1] ? [path[i - 1]] : [],
+        );
+        const base = scope.length ? scope.join(".") + "." : "";
+        const level = prefix.split(".").length;
+        for (const { name: full, kind } of columns ?? []) {
+          if (!full.startsWith(base)) continue;
+          const name = full.slice(base.length);
+          if (name.split(".").length !== level) continue;
           if (filter && path.length === 1 && keys.has(name)) continue;
           const label = mode === "reference" ? "$" + name : name;
           const value =

@@ -857,8 +857,10 @@ main {
   flex: 1;
   overflow: auto;
   border-top: 1px solid var(--line);
-  padding: 20px;
   line-height: 1.7;
+}
+.jsonview {
+  padding: 20px;
 }
 .jsonview .iconbtn {
   float: right;
@@ -869,19 +871,13 @@ main {
 .jsonview pre {
   color: var(--blue);
 }
-.chart > div,
-.chart label,
-.chart article > div {
-  display: flex;
-  gap: 14px;
-  align-items: center;
-}
 .chart label {
+  display: flex;
+  align-items: center;
   gap: 7px;
 }
 .chart article {
   max-width: 1050px;
-  margin: 12px auto;
   font-variant-numeric: tabular-nums;
 }
 .chart article > div {

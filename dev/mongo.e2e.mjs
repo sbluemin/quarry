@@ -145,3 +145,60 @@ test("MongoDB · Extended JSON 문서 추가, 수정, 삭제", async ({
   }
   expect(cleanup.affected).toBe(0);
 });
+
+test("MongoDB · 조회한 문서의 중첩 경로만 제안하고 Decimal128 매출을 차트로 집계", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { workspace: w } = await openOrders(page, bridge);
+  const calls = [];
+  const original = bridge.invoke;
+  bridge.invoke = async (command, args) => {
+    if (command === "run") calls.push(args.request.action);
+    return original(command, args);
+  };
+  const f = w.getByLabel("필터 조건"),
+    list = w.getByRole("listbox", { name: "필터 제안" });
+  await f.click();
+  await page.keyboard.insertText('{"customer.c');
+  await f.press("ControlOrMeta+j");
+  await expect(list).toContainText("customer.city");
+  await expect(list).not.toContainText("$oid");
+  await f.press("Tab");
+  await page.keyboard.insertText('"서울","items.s');
+  await f.press("ControlOrMeta+j");
+  await expect(list).toContainText("items.sku");
+  await f.press("Tab");
+  await page.keyboard.insertText('"KR-0001"}');
+  expect(calls).toEqual([]);
+  await f.press("Enter");
+  await expect(w.locator(".result-count")).toHaveText("7행");
+  expect(calls).toEqual(["browse"]);
+  await w.getByRole("button", { name: "콘솔 열기", exact: true }).click();
+  const e = w.getByLabel("쿼리 편집기");
+  await e.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    '{"aggregate":"orders","pipeline":[{"$group":{"_id":"$customer.c',
+  );
+  await e.press("ControlOrMeta+j");
+  await expect(w.getByRole("listbox", { name: "쿼리 제안" })).toContainText(
+    "$customer.city",
+  );
+  await e.press("Tab");
+  await page.keyboard.insertText(
+    ',"net":{"$sum":{"$toDecimal":"$total"}},"n":{"$sum":{"$toLong":1}}}}]}',
+  );
+  await e.press("ControlOrMeta+Enter");
+  await expect(w.locator(".result-count")).toHaveText("5행");
+  await w.getByRole("button", { name: "차트", exact: true }).click();
+  await w.getByLabel("집계").selectOption({ label: "net 합계" });
+  await expect(
+    w.locator(".bar-line").filter({ hasText: "서울" }),
+  ).toContainText("2,845,000");
+  await expect(w.locator(".bar-line").last()).toBeInViewport({ ratio: 1 });
+  await w.getByLabel("집계").selectOption({ label: "n 합계" });
+  await expect(
+    w.locator(".bar-line").filter({ hasText: "서울" }),
+  ).toContainText("34");
+});

@@ -1353,8 +1353,8 @@ export function Chart({
   const { group, metric, ascending } = settings;
   const chart = useResultScroll<HTMLElement>(layout);
   const { bars, zero, count, negative, positive } = useMemo(
-    () => chartTotals(rows, group, metric, ascending),
-    [rows, group, metric, ascending],
+    () => chartTotals(rows, group, metric, ascending, data.documentMode),
+    [rows, group, metric, ascending, data.documentMode],
   );
   // Leave room for the smallest nonzero bar on either side of a mixed axis.
   const axis =

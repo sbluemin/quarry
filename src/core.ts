@@ -1,3 +1,4 @@
+import { mongoKind } from "./mongoFields";
 import { invoke } from "@tauri-apps/api/core";
 export const engines = {
   mysql: ["MySQL", 3306, "#167da8"],
@@ -114,7 +115,11 @@ export type Edit = {
   doc?: Doc;
   ttl?: number;
 };
-export type GridData = { columns: Column[]; rows: unknown[][] };
+export type GridData = {
+  columns: Column[];
+  rows: unknown[][];
+  documentMode?: boolean;
+};
 export const uid = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) =>
     x.toString(16).padStart(8, "0"),
@@ -145,6 +150,7 @@ export function display(v: unknown): string {
     for (const k of [
       "$oid",
       "$date",
+      "$numberInt",
       "$numberLong",
       "$numberDecimal",
       "$numberDouble",
@@ -166,12 +172,12 @@ export function asGrid(
     const example = out.documents.find(
       (d) => Object.hasOwn(d, name) && d[name] != null,
     )?.[name];
-    const kind =
-      name === "_id" ? "id" : Array.isArray(example) ? "array" : typeof example;
+    const kind = name === "_id" ? "id" : mongoKind(example);
     return { name, kind, primary: name === "_id" };
   });
   return {
     columns,
+    documentMode: true,
     rows: out.documents.map((d) =>
       fields.map((k) => (Object.hasOwn(d, k) ? d[k] : undefined)),
     ),

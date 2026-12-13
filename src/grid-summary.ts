@@ -1,7 +1,7 @@
 import type { GridData } from "./core";
 
 export const numeric = (kind: string) =>
-  /^(tinyint|smallint|integer|int|bigint|double|float|decimal|numeric|money|smallmoney|number|real|mediumint|int[248]|intn)(?:$|\b)/i.test(
+  /^(tinyint|smallint|integer|int|bigint|double|float|decimal|numeric|money|smallmoney|number|real|mediumint|int[248]|int32|int64|decimal128|intn)(?:$|\b)/i.test(
     kind,
   );
 
@@ -47,7 +47,10 @@ function fixed(value: bigint, scale: number) {
   return (value < 0 ? "-" : "") + integer + (fraction ? "." + fraction : "");
 }
 
-export function summarize({ columns, rows }: GridData, range: Range) {
+export function summarize(
+  { columns, rows, documentMode }: GridData,
+  range: Range,
+) {
   let count = 0,
     nulls = 0,
     missing = 0;
@@ -56,7 +59,7 @@ export function summarize({ columns, rows }: GridData, range: Range) {
     min = 0n,
     max = 0n;
   for (let col = range.left; col <= range.right; col++) {
-    const isNumeric = numeric(columns[col].kind);
+    const isNumeric = !documentMode && numeric(columns[col].kind);
     for (let row = range.top; row <= range.bottom; row++) {
       const value = rows[row][col];
       if (value == null) {
@@ -108,9 +111,12 @@ export function chartTotals(
   group: number,
   metric: number,
   ascending: boolean,
+  documentMode = false,
 ) {
   const values = rows.map((row) =>
-    metric === -1 ? { units: 1n, scale: 0 } : decimal(row[metric], true),
+    metric === -1
+      ? { units: 1n, scale: 0 }
+      : decimal(row[metric], !documentMode),
   );
   const scale = values.reduce((s, n) => Math.max(s, n?.scale ?? 0), 0);
   const groups = new Map<

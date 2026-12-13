@@ -1,3 +1,4 @@
+import { mongoFields } from "./mongoFields";
 import { useTabStrip, scrollTabs } from "./useTabStrip";
 import { shortcut, platform } from "./platform";
 import {
@@ -259,20 +260,32 @@ export function Workspace(props: Props) {
     () => (out ? (describe ? structure(out) : asGrid(out, isMongo)) : empty),
     [out, describe, isMongo],
   );
-  useEffect(() => {
-    if (!isMongo || describe || !data.columns.length) return;
-    let collection = object?.name;
-    if (!object && lastRun) {
-      // An aggregation can reshape documents. Learn only from find and browse.
-      try {
-        const { find } = JSON.parse(lastRun.query);
-        if (typeof find === "string") collection = find;
-      } catch {
-        return;
-      }
+  const collection = useMemo(() => {
+    if (!isMongo || describe) return;
+    if (object) return object.name;
+    if (!lastRun) return;
+    // Aggregation outputs can reshape documents and don't describe a collection.
+    try {
+      const command = JSON.parse(lastRun.query);
+      if (
+        Object.keys(command)[0] === "find" &&
+        typeof command.find === "string"
+      )
+        return command.find as string;
+    } catch {
+      return;
     }
-    if (collection) rememberFields(p, t.database, collection, data.columns);
-  }, [isMongo, describe, data, object, lastRun, p, t.database]);
+  }, [isMongo, describe, object, lastRun]);
+  const assistedColumns = useMemo(
+    () =>
+      collection && out
+        ? mongoFields(data.columns, out.documents)
+        : data.columns,
+    [collection, data.columns, out],
+  );
+  useEffect(() => {
+    if (collection) rememberFields(p, t.database, collection, assistedColumns);
+  }, [assistedColumns, collection, p, t.database]);
   const json = useMemo(() => {
     // Avoid re-serializing a large result on each query editor keystroke.
     let contents: string | undefined;
@@ -1112,7 +1125,7 @@ export function Workspace(props: Props) {
               onChange={setDraft}
               run={applyFilter}
               filter={{
-                columns: data.columns,
+                columns: assistedColumns,
                 cancel: restoreFilter,
                 hint: isMongo
                   ? '{"status":"paid"}'

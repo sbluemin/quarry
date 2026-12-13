@@ -11,7 +11,7 @@
   --match-border: transparent;
   --bracket: #0069cc40;
   --suggest-border: #e4e5e6;
-  --suggest-selected: #00000025;
+  --suggest-selected: var(--soft);
   --suggest-match: var(--accent);
   position: relative;
   height: 100%;
@@ -36,7 +36,6 @@
   --match-border: #3994bc;
   --bracket: #3994bc55;
   --suggest-border: #2a2b2c;
-  --suggest-selected: #ffffff26;
   --suggest-match: var(--text);
 }
 .quarry-editor .editor-host {
@@ -218,9 +217,17 @@
 }
 .quarry-editor .cm-editor .cm-tooltip-autocomplete ul li[aria-selected] {
   background: var(--suggest-selected);
-  color: var(--text);
-  outline: 1px solid var(--focus);
-  outline-offset: -1px;
+  color: var(--ink);
+  outline: none;
+}
+.quarry-editor .cm-editor .cm-tooltip-autocomplete:has(li:only-child)::after {
+  display: none;
+}
+@media (forced-colors: active) {
+  .quarry-editor .cm-editor .cm-tooltip-autocomplete ul li[aria-selected] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .quarry-editor .cm-editor :is(.cm-completionLabel, .cm-completionDetail) {
   white-space: nowrap;

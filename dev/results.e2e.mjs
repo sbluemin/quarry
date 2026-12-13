@@ -68,6 +68,7 @@ test("MySQL · 셀 필터 조합과 이전 페이지 복구", async ({ page, bri
     .toBe("chanell");
   await input.press("Escape");
   await expect(input).toHaveText(condition);
+  await expect(w.getByRole("grid")).toBeFocused();
   await expect(w.getByRole("alert")).toHaveCount(0);
   await expect(w.getByRole("gridcell").first()).toHaveText(row);
   await expect(button(w, "행 추가")).toBeEnabled();
@@ -263,6 +264,8 @@ for (const [engine, condition] of [
       await expect(w.locator(".result-count")).toHaveText("100행");
       await page.keyboard.press("Escape");
       await expect(f.locator(".cm-placeholder")).toBeVisible();
+      await expect(w.getByRole("grid")).toBeFocused();
+      await expect(w.locator(".current-cell")).toHaveText("paid");
       await f.fill(condition);
       await byCell(page, "paid", /기존 조건에 추가/);
       const combined = await f.innerText();

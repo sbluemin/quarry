@@ -202,13 +202,7 @@ export function Workspace(props: Props) {
   const [limit, setLimit] = useState(props.pageSize);
   const [filter, setFilter] = useState("");
   const [draft, setDraft] = useState("");
-  const [resumeDraft, setResumeDraft] = useState(false);
-  useLayoutEffect(() => {
-    // Wait for the new text and menu dismissal before moving the caret.
-    if (!resumeDraft) return;
-    setResumeDraft(false);
-    if (active) editor.current?.focusEnd();
-  }, [resumeDraft, active]);
+  const [resumeFocus, setResumeFocus] = useState<"filter" | "grid">();
   const [sort, setSort] = useState("");
   const [desc, setDesc] = useState(false);
   const [pages, setPages] = useState([{ offset: 0, cursor: "" }]);
@@ -257,6 +251,19 @@ export function Workspace(props: Props) {
   const [outputId, setOutputId] = useState(0);
   const prevRev = useRef(props.revision);
   const box = useRef<HTMLElement>(null);
+  function focusGrid() {
+    box.current
+      ?.querySelector<HTMLElement>(".grid")
+      ?.focus({ preventScroll: true });
+  }
+  useLayoutEffect(() => {
+    // Wait for menu dismissal or for the restored page to stop being inert.
+    if (!resumeFocus) return;
+    setResumeFocus(undefined);
+    if (!active) return;
+    if (resumeFocus === "filter") editor.current?.focusEnd();
+    else focusGrid();
+  }, [resumeFocus, active]);
   const data = useMemo(
     () => (out ? (describe ? structure(out) : asGrid(out, isMongo)) : empty),
     [out, describe, isMongo],
@@ -367,7 +374,7 @@ export function Workspace(props: Props) {
   function closeFind() {
     setFind(false);
     setMatch(undefined);
-    box.current?.querySelector<HTMLElement>(".grid")?.focus();
+    focusGrid();
   }
   function changeView(next: View) {
     if (view === next) return;
@@ -415,6 +422,7 @@ export function Workspace(props: Props) {
       setPages(priorPage.pages);
       setError("");
     } else setDraft(filter);
+    if (!job && view === "grid") setResumeFocus("grid");
   }
   function resetFilter() {
     setDraft("");
@@ -580,10 +588,7 @@ export function Workspace(props: Props) {
   }, [props.revision]);
   useEffect(() => {
     if (!active || object) return;
-    if (expanded)
-      box.current
-        ?.querySelector<HTMLElement>(".grid")
-        ?.focus({ preventScroll: true });
+    if (expanded) focusGrid();
     else editor.current?.focus();
   }, [active, expanded]);
   useEffect(() => {
@@ -1313,7 +1318,7 @@ export function Workspace(props: Props) {
                       ? (condition) => {
                           setDraft(condition);
                           if (!pendingFilter) applyFilter(condition);
-                          else setResumeDraft(true);
+                          else setResumeFocus("filter");
                         }
                       : undefined
                   }

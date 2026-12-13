@@ -105,14 +105,25 @@ for (const engine of ["mariadb", "mysql", "sqlserver"]) {
         { action: "browse", filter: "id is not NULL AND order_id = 2" },
       ]);
       await expect(work.getByText("적용됨")).toBeVisible();
+      const order = grid.locator('[data-grid-row="1"][data-grid-col="1"]');
+      await order.click();
       await page.keyboard.press("ControlOrMeta+l");
       await page.keyboard.insertText("prod");
       await expect(list).toContainText("product_id");
       await field.press("Escape");
       await expect(field).toHaveText("prod");
+      await expect(field).toBeFocused();
       await field.press("Escape");
       await expect(field).toHaveText("id is not NULL AND order_id = 2");
-      await expect(field).not.toBeFocused();
+      await expect(grid).toBeFocused();
+      await expect(order).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("ArrowRight");
+      const product = grid.locator('[data-grid-row="1"][data-grid-col="2"]');
+      await expect(product).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("ControlOrMeta+l");
+      await page.keyboard.press("Escape");
+      await expect(grid).toBeFocused();
+      await expect(product).toHaveAttribute("aria-selected", "true");
       expect(requests).toHaveLength(1);
     },
   );

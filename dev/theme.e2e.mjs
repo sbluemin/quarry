@@ -250,3 +250,47 @@ test("환경 설정 · 밝고 어두운 SQL 미리보기와 선택 상태", asyn
     });
   }
 });
+
+test("상태 5종 · 두 테마에서 셀 선택 전후 배지 대비 유지", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("로컬 Docker 데모 열기").click();
+  const grid = page.getByRole("grid");
+  const colorPair = (pill) =>
+    pill.evaluate((el) => {
+      const ctx = document
+        .createElement("canvas")
+        .getContext("2d", { willReadFrequently: true });
+      return [
+        getComputedStyle(el).color,
+        getComputedStyle(el).backgroundColor,
+      ].map((color) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      });
+    });
+  for (const theme of ["Light", "Dark"]) {
+    await page.getByRole("button", { name: "환경 설정" }).click();
+    await page.getByRole("button", { name: theme + " Modern 2026" }).click();
+    await page.getByRole("button", { name: "완료", exact: true }).click();
+    for (const state of [
+      "paid",
+      "shipped",
+      "delivered",
+      "pending",
+      "refunded",
+    ]) {
+      const pill = grid.locator(".pill").filter({ hasText: state }).first();
+      await grid.getByRole("gridcell").first().click();
+      const before = await colorPair(pill);
+      await pill.click();
+      await page.mouse.move(1, 1);
+      const after = await colorPair(pill);
+      expect(after).toEqual(before);
+      expect(after[1][3]).toBe(255);
+      const [dark, light] = after.map(luminance).sort((a, b) => a - b);
+      expect((light + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});

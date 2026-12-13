@@ -39,7 +39,25 @@ pub(super) async fn export(
         match item {
             QueryItem::Metadata(meta) => {
                 writer
-                    .columns(meta.columns().iter().map(|c| c.name().to_owned()).collect())
+                    .columns(
+                        meta.columns()
+                            .iter()
+                            .map(|c| {
+                                (
+                                    c.name().to_owned(),
+                                    matches!(
+                                        type_name(c.column_type()).as_str(),
+                                        "bigint"
+                                            | "int"
+                                            | "numeric"
+                                            | "decimal"
+                                            | "money"
+                                            | "smallmoney"
+                                    ),
+                                )
+                            })
+                            .collect(),
+                    )
                     .await?;
             }
             QueryItem::Row(row) => {
@@ -121,7 +139,7 @@ impl Session for SqlClient {
             .collect()
     }
 
-    async fn describe(&mut self, schema: &str, table: &str) -> Result<Vec<Column>> {
+    async fn describe(&mut self, schema: &str, table: &str) -> Result<Description> {
         let rows = self.query(
             "SELECT c.name, t.name +
                CASE WHEN t.name IN ('char','varchar','nchar','nvarchar','binary','varbinary')
@@ -142,25 +160,49 @@ impl Session for SqlClient {
                        ON i.object_id = ic.object_id AND i.index_id = ic.index_id
                      WHERE ic.object_id = c.object_id AND ic.column_id = c.column_id
                        AND i.is_primary_key = 1 AND ic.key_ordinal > 0
-               ) THEN 1 ELSE 0 END AS bit)
+               ) THEN 1 ELSE 0 END AS bit),
+               OBJECT_NAME(fk.constraint_object_id), OBJECT_SCHEMA_NAME(fk.referenced_object_id),
+               OBJECT_NAME(fk.referenced_object_id), COL_NAME(fk.referenced_object_id, fk.referenced_column_id),
+               (SELECT COUNT_BIG(*) FROM sys.foreign_key_columns parts
+                WHERE parts.constraint_object_id=fk.constraint_object_id)
              FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id
              JOIN sys.schemas s ON s.schema_id = o.schema_id
              JOIN sys.types t ON t.user_type_id = c.user_type_id
+             LEFT JOIN sys.foreign_key_columns fk ON fk.parent_object_id=c.object_id
+               AND fk.parent_column_id=c.column_id
              WHERE s.name = @P1 AND o.name = @P2 AND o.type IN ('U', 'V') AND c.is_hidden = 0
              ORDER BY c.column_id",
             &[&schema, &table],
         ).await?.into_first_result().await?;
-        rows.iter()
-            .map(|row| {
-                Ok(Column {
+        let mut description = Description::default();
+        for row in &rows {
+            let part = match (
+                row.try_get::<&str, _>(5)?,
+                row.try_get::<&str, _>(6)?,
+                row.try_get::<&str, _>(7)?,
+                row.try_get::<&str, _>(8)?,
+            ) {
+                (Some(name), Some(schema), Some(table), Some(target)) => Some(ReferencePart {
+                    name: name.into(),
+                    schema: schema.into(),
+                    table: table.into(),
+                    target: target.into(),
+                    count: row.try_get::<i64, _>(9)?.unwrap_or_default() as u64,
+                }),
+                _ => None,
+            };
+            description.push(
+                Column {
                     name: string(row, 0)?,
                     kind: string(row, 1)?,
                     nullable: row.try_get(2)?.unwrap_or_default(),
                     generated: row.try_get(3)?.unwrap_or_default(),
                     primary: row.try_get(4)?.unwrap_or_default(),
-                })
-            })
-            .collect()
+                },
+                part,
+            );
+        }
+        Ok(description)
     }
 
     async fn query(&mut self, sql: &str, limit: usize, read_console: bool) -> Result<Output> {

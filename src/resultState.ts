@@ -1,13 +1,57 @@
 import {
+  display,
+  equality,
   sql,
   sqlLiteral,
   type Column,
   type Engine,
   type GridData,
+  type ForeignKey,
 } from "./core";
 import { numeric } from "./grid-summary";
 
 export type FilterMode = "replace" | "and" | "or" | "exclude";
+
+const binary =
+  /^(binary|varbinary|(?:tiny|medium|long)?blob|image|geometry|bit\b|rowversion)/i;
+
+export function referenceLinks(
+  engine: Engine,
+  keys: ForeignKey[],
+  data: GridData,
+  cell: { row: number; col: number },
+) {
+  const row = data.rows[cell.row];
+  if (!row || !sql(engine)) return [];
+  const source = data.columns[cell.col]?.name;
+  return keys.flatMap((key) => {
+    if (!key.columns.some((part) => part.source === source)) return [];
+    const predicates: string[] = [],
+      labels: string[] = [];
+    for (const part of key.columns) {
+      const i = data.columns.findIndex((c) => c.name === part.source);
+      const value = row[i];
+      if (i < 0 || value == null || binary.test(data.columns[i].kind))
+        return [];
+      const condition = equality(
+        engine,
+        part.target,
+        value,
+        numeric(data.columns[i].kind),
+      );
+      if (!condition) return [];
+      predicates.push(condition);
+      labels.push(part.target + " = " + display(value));
+    }
+    return [
+      {
+        key,
+        filter: predicates.join(" AND "),
+        text: key.table + "에서 " + labels.join(", ") + " 열기",
+      },
+    ];
+  });
+}
 
 // The predicate comes from equality(), including identifier and literal quoting.
 // Preserve the original JSON text (in particular 64-bit numbers in a draft).
@@ -55,6 +99,7 @@ export function canExportCommand(engine: Engine, query: string) {
 export type ChartSettings = {
   group: number;
   metric: number;
+  label?: number;
   ascending: boolean;
 };
 
@@ -92,6 +137,7 @@ export function remapChart(
     return after.findIndex(
       (c) =>
         c.name === col.name &&
+        c.originalName === col.originalName &&
         occurrence-- === 0 &&
         (c.kind === col.kind || (numeric(c.kind) && numeric(col.kind))),
     );
@@ -99,7 +145,36 @@ export function remapChart(
   const group = locate(prev.group);
   const metric = prev.metric === -1 ? -1 : locate(prev.metric);
   if (group < 0 || (prev.metric !== -1 && metric < 0)) return;
-  return { ...prev, group, metric };
+  const label = prev.label == null ? -1 : locate(prev.label);
+  return {
+    group,
+    metric,
+    ascending: prev.ascending,
+    ...(label >= 0 && { label }),
+  };
+}
+
+type Cell = { row: number; col: number };
+type GridSelection = Cell & { anchor?: Cell };
+export function bounds(s: GridSelection) {
+  const a = s.anchor ?? s;
+  return {
+    top: Math.min(s.row, a.row),
+    bottom: Math.max(s.row, a.row),
+    left: Math.min(s.col, a.col),
+    right: Math.max(s.col, a.col),
+  };
+}
+
+export function rangeData(data: GridData, selection: GridSelection): GridData {
+  const { left, right, top, bottom } = bounds(selection);
+  return {
+    documentMode: data.documentMode,
+    columns: data.columns.slice(left, right + 1),
+    rows: data.rows
+      .slice(top, bottom + 1)
+      .map((row) => row.slice(left, right + 1)),
+  };
 }
 
 export function selectedRows(
@@ -119,12 +194,7 @@ export function selectedRows(
 export function sqlInList(engine: Engine, { columns, rows }: GridData) {
   if (!sql(engine) || columns.length !== 1 || rows.length < 2) return;
   const { kind } = columns[0];
-  if (
-    /^(binary|varbinary|(?:tiny|medium|long)?blob|image|geometry|bit\b)/i.test(
-      kind,
-    )
-  )
-    return;
+  if (binary.test(kind)) return;
   const number = numeric(kind);
   const literals = new Set<string>();
   for (const [v] of rows) {

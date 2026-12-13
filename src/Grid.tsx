@@ -14,6 +14,8 @@ import {
   Filter,
   PanelRight,
   ArrowDown,
+  ArrowUpRight,
+  Check,
   ArrowUp,
   ChevronDown,
   ChevronUp,
@@ -33,18 +35,24 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   display,
+  exactNumber,
   pretty,
   equality,
   records,
   type Engine,
+  type ForeignKey,
   type GridData,
   type Column,
 } from "./core";
 import { IconBtn, Modal } from "./ui";
-import { numeric, summarize, chartTotals } from "./grid-summary";
+import { grouped, numeric, summarize } from "./grid-summary";
+import { suggestedLabel, type ChartModel } from "./chart";
 import { formatJson } from "./formatJson";
 import { CellMatch, type TextHit } from "./SearchPreview";
 import {
+  bounds,
+  rangeData,
+  referenceLinks,
   composeFilter,
   sqlInList,
   type ChartSettings,
@@ -71,6 +79,10 @@ export type Selection = Point & {
 type Props = {
   layout?: GridLayout;
   engine: Engine;
+  foreignKeys?: ForeignKey[];
+  follow: (key: ForeignKey, filter: string) => void;
+  thousands: readonly string[];
+  toggleThousands: (name: string) => void;
   empty?: React.ReactNode;
   filter?: (condition: string) => void;
   condition?: string;
@@ -88,7 +100,11 @@ type Props = {
 };
 // Measure the full page, including rows outside the virtual viewport. Stop
 // once a column reaches the preview limit for long text and documents.
-function widthsFor({ columns, rows }: GridData, sort: string) {
+function widthsFor(
+  { columns, rows, documentMode }: GridData,
+  sort: string,
+  thousands: readonly string[],
+) {
   const ctx = document.createElement("canvas").getContext("2d")!;
   const css = getComputedStyle(document.documentElement);
   const sans = css.getPropertyValue("--sans").trim();
@@ -99,6 +115,7 @@ function widthsFor({ columns, rows }: GridData, sort: string) {
     const name = ctx.measureText(col.name).width;
     let width = Math.max(60, name + 41 + (sort === col.name ? 19 : 0));
     const number = numeric(col.kind);
+    const format = number && thousands.includes(col.name);
     const badge = /^(status|state)$/i.test(col.name);
     const seen = new Set<string>();
     let currentFont = "";
@@ -106,7 +123,9 @@ function widthsFor({ columns, rows }: GridData, sort: string) {
       if (width >= maxWidth) break;
       const value = row[i];
       // The grid uses tabular digits even in proportionally spaced dates.
-      const text = display(value).slice(0, 90).replace(/\d/g, "0");
+      const text = cellText(value, format, documentMode)
+        .slice(0, 90)
+        .replace(/\d/g, "0");
       const pill = badge && Object.hasOwn(tones, text.toLowerCase());
       const font = pill
         ? "550 11px " + sans
@@ -134,38 +153,24 @@ function extend(point: Point, anchor?: Point): Selection {
   return { ...point, anchor: { row: anchor.row, col: anchor.col } };
 }
 
-function bounds(s: Selection) {
-  const a = s.anchor ?? s;
-  return {
-    top: Math.min(s.row, a.row),
-    bottom: Math.max(s.row, a.row),
-    left: Math.min(s.col, a.col),
-    right: Math.max(s.col, a.col),
-  };
-}
-
-function rangeData(data: GridData, selection: Selection): GridData {
-  const { left, right, top, bottom } = bounds(selection);
-  return {
-    columns: data.columns.slice(left, right + 1),
-    rows: data.rows
-      .slice(top, bottom + 1)
-      .map((row) => row.slice(left, right + 1)),
-  };
-}
-
 // Plain single-cell copies preserve the original text. For rectangular
 // selections quote embedded delimiters and guard spreadsheet formula prefixes.
 function tsv(data: GridData, includeHeader = false) {
-  function field(value: unknown) {
+  function field(value: unknown, kind?: string) {
     let text = display(value);
-    if (typeof value !== "number" && /^(\s*[=+@-]|[\t\r])/.test(text))
+    if (!exactNumber(value, kind) && /^(\s*[=+@-]|[\t\r])/.test(text))
       text = "'" + text;
     return /["\t\r\n]/.test(text)
       ? '"' + text.replaceAll('"', '""') + '"'
       : text;
   }
-  const lines = data.rows.map((row) => row.map(field).join("\t"));
+  const lines = data.rows.map((row) =>
+    row
+      .map((v, i) =>
+        field(v, data.documentMode ? undefined : data.columns[i]?.kind),
+      )
+      .join("\t"),
+  );
   if (includeHeader)
     lines.unshift(data.columns.map((c) => field(c.name)).join("\t"));
   return lines.join("\n");
@@ -185,8 +190,26 @@ const tones: Record<string, string> = {
   cancelled: "red",
   canceled: "red",
 };
-function Cell({ v, c, match }: { v: unknown; c: Column; match?: TextHit }) {
-  const raw = display(v);
+function cellText(value: unknown, format: boolean, documentMode?: boolean) {
+  const raw = display(value);
+  return format && !(documentMode && typeof value === "string")
+    ? grouped(raw)
+    : raw;
+}
+function Cell({
+  v,
+  c,
+  match,
+  format,
+  documentMode,
+}: {
+  v: unknown;
+  c: Column;
+  match?: TextHit;
+  format: boolean;
+  documentMode?: boolean;
+}) {
+  const raw = cellText(v, format && !match, documentMode);
   const hit = match && <CellMatch text={raw} hit={match} />;
   if (v == null)
     return <span className="null">{hit ?? (v === null ? "NULL" : "—")}</span>;
@@ -221,13 +244,6 @@ export async function copy(v: string, notify: Props["notify"]) {
   } catch {
     notify("복사하지 못했습니다. 텍스트를 선택해 복사하세요.");
   }
-}
-
-function grouped(value: string) {
-  const [whole, fraction] = value.split(".");
-  if (whole.length < 4) return value;
-  const text = BigInt(whole).toLocaleString("ko-KR");
-  return fraction ? text + "." + fraction : text;
 }
 
 export function SelectionSummary({
@@ -373,6 +389,10 @@ export function Grid({
   layout,
   empty,
   engine,
+  foreignKeys,
+  follow,
+  thousands,
+  toggleThousands,
   filter,
   condition = "",
   edit,
@@ -416,7 +436,39 @@ export function Grid({
     void copy(text, notify);
   }
 
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    header?: number;
+    left: number;
+    top: number;
+  } | null>(null);
+  const links =
+    menu && foreignKeys && selection && !selection.anchor
+      ? referenceLinks(engine, foreignKeys, data, selection)
+      : [];
+  const header = menu?.header;
+  const formatColumn = columns[header ?? selection?.col ?? -1];
+  const formatAction = formatColumn &&
+    numeric(formatColumn.kind) &&
+    (header != null ||
+      !selection?.anchor ||
+      selection.anchor.col === selection.col) && (
+      <button
+        role="menuitemcheckbox"
+        aria-checked={thousands.includes(formatColumn.name)}
+        onClick={() => toggleThousands(formatColumn.name)}
+        title={formatColumn.name + " · 이 열의 표시만 바꿉니다"}
+      >
+        <Hash size={14} />천 단위 구분
+        <span className="spacer" />
+        {thousands.includes(formatColumn.name) ? (
+          <Check size={14} />
+        ) : (
+          <small aria-hidden="true">1,234</small>
+        )}
+      </button>
+    );
   const menuRef = useRef<HTMLDivElement>(null);
   const inList = useMemo(
     () =>
@@ -425,8 +477,10 @@ export function Grid({
         : undefined,
     [menu, data, selection, engine],
   );
-  function showMenu(x: number, y: number) {
-    setMenu({ x, y });
+  function showMenu(x: number, y: number, header?: number) {
+    const root = scroller.current;
+    if (root)
+      setMenu({ x, y, header, left: root.scrollLeft, top: root.scrollTop });
   }
   function closeMenu() {
     setMenu(null);
@@ -486,8 +540,8 @@ export function Grid({
       void document.fonts.ready.then(() => setFontsReady(true));
   }, []);
   const defaults = useMemo(
-    () => widthsFor(data, sort),
-    [data, sort, fontsReady],
+    () => widthsFor(data, sort, thousands),
+    [data, sort, fontsReady, thousands],
   );
   const indexWidth = Math.max(42, String(start + rows.length).length * 7 + 14);
   // Keep the viewport flexible, but never distribute spare space to the
@@ -756,8 +810,15 @@ export function Grid({
       className="grid"
       tabIndex={0}
       ref={scroller}
-      onScroll={() => {
-        if (menu) setMenu(null);
+      onScroll={(e) => {
+        // A queued scroll event from revealing the cell may arrive after
+        // contextmenu. Only dismiss if the grid actually moved since opening.
+        if (
+          menu &&
+          (menu.left !== e.currentTarget.scrollLeft ||
+            menu.top !== e.currentTarget.scrollTop)
+        )
+          setMenu(null);
       }}
       onKeyDown={keys}
     >
@@ -794,6 +855,11 @@ export function Grid({
               <div
                 key={i}
                 role="columnheader"
+                onContextMenu={(e) => {
+                  if (!numeric(c.kind)) return;
+                  e.preventDefault();
+                  showMenu(e.clientX, e.clientY, i);
+                }}
                 aria-sort={
                   sort === c.name
                     ? desc
@@ -814,6 +880,7 @@ export function Grid({
                   " · " +
                   c.kind +
                   (c.primary ? " · PK" : "") +
+                  (numeric(c.kind) ? " · 우클릭으로 천 단위 구분" : "") +
                   (rows.length
                     ? onSort
                       ? " · Shift+클릭으로 열 선택"
@@ -921,6 +988,8 @@ export function Grid({
                     <Cell
                       c={c}
                       v={value}
+                      format={numeric(c.kind) && thousands.includes(c.name)}
+                      documentMode={data.documentMode}
                       match={
                         searchMatch?.row === r && searchMatch.col === i
                           ? searchMatch.match
@@ -944,11 +1013,11 @@ export function Grid({
   return (
     <>
       {grid}
-      {menu && selection && (
+      {menu && (selection || header != null) && (
         <div
           className="cell-menu"
           role="menu"
-          aria-label="셀 작업"
+          aria-label={header != null ? "열 작업" : "셀 작업"}
           tabIndex={-1}
           ref={menuRef}
           onKeyDown={(e) => {
@@ -975,104 +1044,140 @@ export function Grid({
           }}
           onClick={closeMenu}
         >
-          <button role="menuitem" autoFocus onClick={() => copyCells()}>
-            <Copy size={14} />
-            {selection.anchor ? "선택 범위 복사" : "값 복사"}
-            <span className="spacer" />
-            <kbd>{shortcut("⌘ C")}</kbd>
-          </button>
-          <button role="menuitem" onClick={() => copyCells(true)}>
-            <Table2 size={14} />열 이름 포함 복사
-            <span className="spacer" />
-            <kbd>{shortcut("⇧ ⌘ C")}</kbd>
-          </button>
-          <button
-            role="menuitem"
-            onClick={() =>
-              copy(
-                pretty(
-                  selection.anchor
-                    ? records(rangeData(data, selection))
-                    : records({ columns, rows: [rows[selection.row]] })[0],
-                ),
-                notify,
-              )
-            }
-          >
-            <Braces size={14} />
-            {selection.anchor
-              ? "선택 범위를 JSON으로 복사"
-              : "행을 JSON으로 복사"}
-          </button>
-          {inList && (
-            <button
-              role="menuitem"
-              onClick={() => copy(inList.text, notify)}
-              aria-label="IN 목록 복사"
-              title="다른 열 이름 뒤에 붙여넣을 수 있는 SQL 조건을 복사합니다."
-            >
-              <List size={14} />
-              IN 목록 복사
-              <span className="spacer" />
-              <small>{inList.count.toLocaleString()}개</small>
-            </button>
-          )}
-          {filter && !selection.anchor && (
+          {header != null ? (
             <>
-              {condition && (
-                <>
-                  <button
-                    role="menuitem"
-                    disabled={!predicate}
-                    onClick={() => cellFilter("and")}
-                  >
-                    <Filter size={14} />
-                    기존 조건에 추가
-                    <span className="spacer" />
-                    <kbd>AND</kbd>
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={!predicate}
-                    onClick={() => cellFilter("or")}
-                  >
-                    <Filter size={14} />
-                    또는 이 값 포함
-                    <span className="spacer" />
-                    <kbd>OR</kbd>
-                  </button>
-                </>
-              )}
               <button
                 role="menuitem"
-                disabled={!predicate}
-                onClick={() => cellFilter("replace")}
+                autoFocus
+                disabled={!rows.length}
+                onClick={() => selectColumn(header)}
               >
-                <Filter size={14} />
-                {condition ? "이 값으로 교체" : "이 값으로 필터"}
+                <Columns2 size={14} />이 열 선택
               </button>
-              <button
-                role="menuitem"
-                disabled={!predicate}
-                onClick={() => cellFilter("exclude")}
-              >
-                <X size={14} />이 값 제외
-              </button>
+              {formatAction}
             </>
-          )}
-          {!selection.anchor && (
-            <button role="menuitem" onClick={() => selectColumn(selection.col)}>
-              <Columns2 size={14} />이 열 선택
-            </button>
-          )}
-          <button role="menuitem" onClick={inspect}>
-            <PanelRight size={14} />행 상세 보기
-          </button>
-          {edit && (
-            <button role="menuitem" onClick={edit}>
-              <Pencil size={14} />
-              선택 항목 편집
-            </button>
+          ) : (
+            selection && (
+              <>
+                <button role="menuitem" autoFocus onClick={() => copyCells()}>
+                  <Copy size={14} />
+                  {selection.anchor ? "선택 범위 복사" : "값 복사"}
+                  <span className="spacer" />
+                  <kbd>{shortcut("⌘ C")}</kbd>
+                </button>
+                <button role="menuitem" onClick={() => copyCells(true)}>
+                  <Table2 size={14} />열 이름 포함 복사
+                  <span className="spacer" />
+                  <kbd>{shortcut("⇧ ⌘ C")}</kbd>
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() =>
+                    copy(
+                      pretty(
+                        selection.anchor
+                          ? records(rangeData(data, selection))
+                          : records({
+                              columns,
+                              rows: [rows[selection.row]],
+                            })[0],
+                      ),
+                      notify,
+                    )
+                  }
+                >
+                  <Braces size={14} />
+                  {selection.anchor
+                    ? "선택 범위를 JSON으로 복사"
+                    : "행을 JSON으로 복사"}
+                </button>
+                {inList && (
+                  <button
+                    role="menuitem"
+                    onClick={() => copy(inList.text, notify)}
+                    aria-label="IN 목록 복사"
+                    title="다른 열 이름 뒤에 붙여넣을 수 있는 SQL 조건을 복사합니다."
+                  >
+                    <List size={14} />
+                    IN 목록 복사
+                    <span className="spacer" />
+                    <small>{inList.count.toLocaleString()}개</small>
+                  </button>
+                )}
+                {links.map(({ key, text, filter }) => (
+                  <button
+                    role="menuitem"
+                    key={key.name}
+                    title={key.schema + "." + text}
+                    onClick={() => follow(key, filter)}
+                  >
+                    <ArrowUpRight size={14} />
+                    <span className="ell">{text}</span>
+                  </button>
+                ))}
+                {filter && !selection.anchor && (
+                  <>
+                    {condition && (
+                      <>
+                        <button
+                          role="menuitem"
+                          disabled={!predicate}
+                          onClick={() => cellFilter("and")}
+                        >
+                          <Filter size={14} />
+                          기존 조건에 추가
+                          <span className="spacer" />
+                          <kbd>AND</kbd>
+                        </button>
+                        <button
+                          role="menuitem"
+                          disabled={!predicate}
+                          onClick={() => cellFilter("or")}
+                        >
+                          <Filter size={14} />
+                          또는 이 값 포함
+                          <span className="spacer" />
+                          <kbd>OR</kbd>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      role="menuitem"
+                      disabled={!predicate}
+                      onClick={() => cellFilter("replace")}
+                    >
+                      <Filter size={14} />
+                      {condition ? "이 값으로 교체" : "이 값으로 필터"}
+                    </button>
+                    <button
+                      role="menuitem"
+                      disabled={!predicate}
+                      onClick={() => cellFilter("exclude")}
+                    >
+                      <X size={14} />이 값 제외
+                    </button>
+                  </>
+                )}
+                {formatAction}
+                {!selection.anchor && (
+                  <button
+                    role="menuitem"
+                    onClick={() => selectColumn(selection.col)}
+                  >
+                    <Columns2 size={14} />이 열 선택
+                  </button>
+                )}
+                <button role="menuitem" onClick={inspect}>
+                  <PanelRight size={14} />행 상세 보기
+                </button>
+                {edit && (
+                  <button role="menuitem" onClick={edit}>
+                    <Pencil size={14} />
+                    선택 항목 편집
+                  </button>
+                )}
+              </>
+            )
           )}
         </div>
       )}
@@ -1368,22 +1473,19 @@ function FullValue({
 }
 export function Chart({
   layout,
-  data,
+  model,
   settings,
   update,
 }: {
-  data: GridData;
+  model: ChartModel;
   layout?: ResultPosition;
   settings: ChartSettings;
   update: (settings: ChartSettings) => void;
 }) {
-  const { columns, rows } = data;
-  const { group, metric, ascending } = settings;
+  const { columns, rowCount, bars, zero, count, negative, positive, measure } =
+    model;
+  const { group, metric, ascending, label } = settings;
   const chart = useResultScroll<HTMLElement>(layout);
-  const { bars, zero, count, negative, positive } = useMemo(
-    () => chartTotals(rows, group, metric, ascending, data.documentMode),
-    [rows, group, metric, ascending, data.documentMode],
-  );
   // Leave room for the smallest nonzero bar on either side of a mixed axis.
   const axis =
     negative && positive ? `clamp(3px, ${zero}%, 100% - 3px)` : zero + "%";
@@ -1401,7 +1503,17 @@ export function Chart({
           그룹
           <select
             value={group}
-            onChange={(e) => update({ ...settings, group: +e.target.value })}
+            aria-label="그룹"
+            onChange={(e) => {
+              const group = +e.target.value;
+              update({
+                ...settings,
+                group,
+                label: model.documentMode
+                  ? suggestedLabel(columns, group)
+                  : undefined,
+              });
+            }}
           >
             {columns.map((c, i) => (
               <option key={i} value={i}>
@@ -1410,10 +1522,37 @@ export function Chart({
             ))}
           </select>
         </label>
+        {model.documentMode && columns.length > 1 && (
+          <label>
+            표시명
+            <select
+              aria-label="표시명"
+              value={label ?? -1}
+              onChange={(e) =>
+                update({
+                  ...settings,
+                  label: +e.target.value === -1 ? undefined : +e.target.value,
+                })
+              }
+            >
+              <option value={-1}>그룹 값</option>
+              {columns.map(
+                (c, i) =>
+                  i !== group &&
+                  !["object", "array"].includes(c.kind) && (
+                    <option key={i} value={i}>
+                      {c.name}
+                    </option>
+                  ),
+              )}
+            </select>
+          </label>
+        )}
         <label>
           집계
           <select
             value={metric}
+            aria-label="집계"
             onChange={(e) => update({ ...settings, metric: +e.target.value })}
           >
             <option value={-1}>행 수</option>
@@ -1436,8 +1575,8 @@ export function Chart({
         </button>
         <span className="spacer" />
         <small>
-          현재 페이지 {rows.length.toLocaleString()}행 ·{" "}
-          {count.toLocaleString()}개 그룹
+          현재 페이지 {rowCount.toLocaleString()}행 · {count.toLocaleString()}개
+          그룹
           {count > 30 && (ascending ? " 중 하위 30개" : " 중 상위 30개")}
         </small>
       </div>
@@ -1450,56 +1589,62 @@ export function Chart({
             {columns[group]?.name}
           </strong>
           <span />
-          <strong className="ell">
-            {counts ? "행 수" : columns[metric]?.name + " 합계"}
+          <strong className="ell" title={measure}>
+            {measure}
           </strong>
           {counts && <span>비율</span>}
         </header>
         {bars.length === 0 && <p>집계할 데이터가 없습니다.</p>}
-        {bars.map(({ key, value, total, width, sign }, index) => {
-          const label =
-            value === undefined
-              ? "(필드 없음)"
-              : display(value) || "(비어 있음)";
-          const tone =
-            status && Object.hasOwn(tones, label.toLowerCase())
-              ? tones[label.toLowerCase()]
-              : "";
-          return (
-            <div key={key} className="bar-line">
-              <span className="ell" title={label}>
-                {tone ? (
-                  <span className={"pill " + tone}>
-                    <i />
-                    {label}
-                  </span>
-                ) : (
-                  label
-                )}
-              </span>
-              <div className="bar-track">
-                {negative && positive && <i style={{ left: axis }} />}
-                {sign !== 0 && (
-                  <div
-                    className={"bar " + (sign < 0 ? "red" : tone)}
-                    style={{
-                      width: `max(2px, ${width}%)`,
-                      ...(sign < 0
-                        ? { right: `calc(100% - ${axis})` }
-                        : { left: axis }),
-                    }}
-                  />
+        {bars.map(
+          (
+            { key, caption: label, suffix, title, total, width, sign },
+            index,
+          ) => {
+            const tone =
+              status && Object.hasOwn(tones, label.toLowerCase())
+                ? tones[label.toLowerCase()]
+                : "";
+            return (
+              <div key={key} className="bar-line">
+                <span className="ell" title={title}>
+                  {suffix ? (
+                    <span className="chart-caption">
+                      <span className="ell">{label}</span>
+                      <small>{suffix}</small>
+                    </span>
+                  ) : tone ? (
+                    <span className={"pill " + tone}>
+                      <i />
+                      {label}
+                    </span>
+                  ) : (
+                    label
+                  )}
+                </span>
+                <div className="bar-track">
+                  {negative && positive && <i style={{ left: axis }} />}
+                  {sign !== 0 && (
+                    <div
+                      className={"bar " + (sign < 0 ? "red" : tone)}
+                      style={{
+                        width: `max(2px, ${width}%)`,
+                        ...(sign < 0
+                          ? { right: `calc(100% - ${axis})` }
+                          : { left: axis }),
+                      }}
+                    />
+                  )}
+                </div>
+                <b title={total}>{amounts[index]}</b>
+                {counts && (
+                  <small>
+                    {((Number(total) / rowCount) * 100).toFixed(1)}%
+                  </small>
                 )}
               </div>
-              <b title={total}>{amounts[index]}</b>
-              {counts && (
-                <small>
-                  {((Number(total) / rows.length) * 100).toFixed(1)}%
-                </small>
-              )}
-            </div>
-          );
-        })}
+            );
+          },
+        )}
       </article>
     </section>
   );

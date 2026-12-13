@@ -40,7 +40,11 @@
 :is(.quarry-editor, .query-preview) .query-name {
   color: var(--query-name);
 }
-:is(.quarry-editor, .query-preview)[data-engine="mongodb"] .query-name {
+:is(.quarry-editor, .query-preview):is(
+    [data-engine="mongodb"],
+    [data-format="json"]
+  )
+  .query-name {
   color: var(--query-property);
 }
 :is(.quarry-editor, .query-preview) .query-string {

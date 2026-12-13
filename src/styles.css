@@ -787,7 +787,7 @@ main {
   align-items: center;
   gap: 5px;
   padding: 0 7px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  background: color-mix(in srgb, currentColor 10%, var(--panel));
 }
 .pill i {
   width: 5px;
@@ -860,16 +860,41 @@ main {
   line-height: 1.7;
 }
 .jsonview {
-  padding: 20px;
+  position: relative;
 }
-.jsonview .iconbtn {
-  float: right;
+.jsonview header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   position: sticky;
   top: 0;
-  background: var(--bg);
+  z-index: 1;
+  padding: 4px 12px 4px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--panel);
+}
+.jsonview header button {
+  font-size: 12px;
+  height: 26px;
+  padding: 0 6px;
+  gap: 6px;
 }
 .jsonview pre {
-  color: var(--blue);
+  padding: 6px 12px 18px;
+  color: var(--code-ink);
+  font: 12px/1.65 var(--mono);
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.json-entry {
+  display: block;
+}
+.json-entry[aria-current="true"] {
+  background: color-mix(in srgb, var(--soft) 48%, var(--panel));
+  border-radius: var(--radius);
 }
 .chart label {
   display: flex;
@@ -1033,9 +1058,6 @@ dialog footer {
   .toolrow {
     gap: 2px;
     padding-inline: 10px;
-  }
-  .toolrow .segments button:not(.sel) span {
-    display: none;
   }
   .result-foot .ell {
     max-width: 100px;

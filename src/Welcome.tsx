@@ -1,7 +1,9 @@
-import { shortcut } from "./platform";
+import { platform, shortcut } from "./platform";
 import { useRef, useState, type MouseEventHandler } from "react";
 import {
   ChevronRight,
+  Check,
+  Copy,
   Keyboard,
   LockKeyhole,
   Plus,
@@ -10,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { engines, redis, type Engine, type Profile, type Target } from "./core";
-import { Brand, IconBtn } from "./ui";
+import { Brand, IconBtn, Modal } from "./ui";
 import logo from "./logo.svg";
 import "./welcome.css";
 
@@ -19,6 +21,7 @@ type Props = {
   connect: (engine?: Engine) => void;
   console: (target: Target) => void;
   demo: () => void;
+  prepareDemo: MouseEventHandler<HTMLButtonElement>;
   help: MouseEventHandler<HTMLButtonElement>;
   browse: () => void;
 };
@@ -30,11 +33,58 @@ function endpoint(p: Profile) {
     .join("  ·  ");
 }
 
+export function DemoGuide({ close }: { close: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const commands = [
+    "git clone --depth 1 https://github.com/sbluemin/quarry.git",
+    "cd quarry",
+    platform === "windows" ? "npm.cmd run demo" : "npm run demo",
+  ].join("\n");
+  const code = useRef<HTMLPreElement>(null);
+  async function copyCommands() {
+    try {
+      await navigator.clipboard.writeText(commands);
+      setCopied(true);
+    } catch {
+      if (code.current) window.getSelection()?.selectAllChildren(code.current);
+    }
+  }
+  return (
+    <Modal title="개발용 데모 준비" close={close}>
+      <section className="modalbody demo-steps">
+        <p>
+          Git과 Node.js 26을 설치하고 Docker Desktop을 실행하세요. 터미널에서
+          아래 명령을 실행하려면 저장소 접근 권한이 필요합니다.
+        </p>
+        <pre ref={code}>{commands}</pre>
+        <p>
+          준비가 끝나면 Quarry에서 데모를 여세요. 연결 6개를 추가하고 MySQL의{" "}
+          <code>quarry_demo.orders</code>를 엽니다.
+        </p>
+        <small>
+          로컬 테스트 전용입니다. SQL Server Developer 사용 조건이 적용되며
+          재실행하면 예제 데이터 일부가 초기화됩니다.
+        </small>
+      </section>
+      <footer>
+        <button onClick={copyCommands}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+          {copied ? "복사됨" : "명령 복사"}
+        </button>
+        <button className="primary" onClick={close}>
+          완료
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
 export function Welcome({
   profiles,
   connect,
   console: openConsole,
   demo,
+  prepareDemo,
   help,
   browse,
 }: Props) {
@@ -107,10 +157,16 @@ export function Welcome({
             </div>
             <div className="home-demo">
               <div>
-                <h2>예제 데이터로 시작</h2>
+                <div className="demo-title">
+                  <h2>개발용 데모</h2>
+                  <button className="plain demo-help" onClick={prepareDemo}>
+                    준비 방법
+                  </button>
+                </div>
                 <p>
-                  프로젝트 폴더에서 <code>npm run demo</code>를 실행한 뒤 데모를
-                  여세요.
+                  소스 코드와 Docker가 필요합니다.
+                  <br />
+                  연결 6개를 추가하고 MySQL의 <code>orders</code>를 엽니다.
                 </p>
               </div>
               <button

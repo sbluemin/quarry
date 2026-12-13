@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { chartTotals, summarize } from "./grid-summary";
+import { chartTotals, grouped, summarize } from "./grid-summary";
 
 function column(kind: string, values: unknown[]) {
   return summarize(
@@ -113,4 +113,16 @@ test("huge decimals, absent values, empty and zero-only pages have finite bar ge
     width: 0,
     total: "0",
   });
+});
+test("grouping preserves decimals, signs, precision, padding and non-decimal text", () => {
+  for (const [raw, expected] of [
+    ["1234", "1,234"],
+    ["-9007199254740993.0300", "-9,007,199,254,740,993.0300"],
+    ["-0.0020", "-0.0020"],
+    ["+000100.2e-10", "+000,100.2e-10"],
+    ["3.33e-20", "3.33e-20"],
+    ["NULL", "NULL"],
+    ["1234abc", "1234abc"],
+  ])
+    expect(grouped(raw)).toBe(expected);
 });

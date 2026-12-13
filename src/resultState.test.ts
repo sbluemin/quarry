@@ -6,6 +6,7 @@ import {
   defaultChart,
   remapChart,
   selectedRows,
+  referenceLinks,
   canExportCommand,
 } from "./resultState";
 
@@ -112,5 +113,65 @@ describe("IN list copy", () => {
         ),
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("declared foreign keys", () => {
+  const key = {
+    name: "account_fk",
+    schema: "dbo",
+    table: "accounts",
+    columns: [
+      { source: "account", target: "id" },
+      { source: "tenant", target: "org]id" },
+    ],
+  };
+  const data = {
+    columns: [
+      { name: "account", kind: "bigint" },
+      { name: "tenant", kind: "text" },
+    ],
+    rows: [
+      ["9007199254740993", "d'Art"],
+      [1, null],
+      [1, "a';"],
+      [null, 1],
+    ],
+  };
+  it("quotes and combines every component in both dialects", () => {
+    for (const col of [0, 1]) {
+      expect(
+        referenceLinks("sqlserver", [key], data, { row: 0, col })[0].filter,
+      ).toBe("[id] = 9007199254740993 AND [org]]id] = N'd''Art'");
+      expect(
+        referenceLinks("mysql", [key], data, { row: 0, col })[0].filter,
+      ).toBe("\x60id\x60 = 9007199254740993 AND \x60org]id\x60 = 'd''Art'");
+    }
+  });
+  it("does not infer a link or silently drop an invalid component", () => {
+    for (const row of [1, 2, 3])
+      expect(referenceLinks("mariadb", [key], data, { row, col: 1 })).toEqual(
+        [],
+      );
+    expect(referenceLinks("mysql", [], data, { row: 0, col: 0 })).toEqual([]);
+    expect(
+      referenceLinks(
+        "mysql",
+        [key],
+        { ...data, columns: data.columns.slice(0, 1) },
+        { row: 0, col: 0 },
+      ),
+    ).toEqual([]);
+    expect(
+      referenceLinks(
+        "mysql",
+        [key],
+        {
+          ...data,
+          columns: [data.columns[0], { name: "tenant", kind: "varbinary(16)" }],
+        },
+        { row: 0, col: 0 },
+      ),
+    ).toEqual([]);
   });
 });

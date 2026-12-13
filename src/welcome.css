@@ -86,6 +86,31 @@
   font-size: 12px;
   line-height: 1.8;
 }
+.demo-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+button.demo-help {
+  height: 24px;
+  font-size: 12px;
+  padding: 0 5px;
+  color: var(--accent);
+}
+.demo-steps pre {
+  font: 12px/1.8 var(--mono);
+  margin-block: 14px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-radius: var(--radius);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.demo-steps small {
+  display: block;
+  margin-top: 12px;
+}
 .home-demo code {
   color: var(--text);
   padding: 2px 5px;

@@ -256,6 +256,48 @@ impl Fixture {
         Ok(())
     }
 
+    async fn references(&self) -> Result<()> {
+        // Two declared keys share a source column. Neither may duplicate a
+        // grid column or produce a single-column lookup.
+        let child = format!("{}_link", self.name);
+        self.console(format!(
+            "CREATE TABLE {child} (parent_id bigint, part_a int, part_b int,
+              FOREIGN KEY (parent_id, part_a) REFERENCES {0}(id, part),
+              FOREIGN KEY (parent_id, part_b) REFERENCES {0}(id, part))",
+            self.name
+        ))
+        .await?;
+        let result: Result<()> = async {
+            for action in ["describe", "browse"] {
+                let data = self
+                    .call(Request {
+                        object: child.clone(),
+                        ..self.request(action)
+                    })
+                    .await?;
+                ensure!(
+                    data.columns.len() == 3 && data.foreign_keys.len() == 2,
+                    "{data:?}"
+                );
+                for field in ["part_a", "part_b"] {
+                    ensure!(
+                        data.foreign_keys.iter().any(|key| key.table == self.name
+                            && key.columns.len() == 2
+                            && key.columns[0].source == "parent_id"
+                            && key.columns[0].target == "id"
+                            && key.columns[1].source == field
+                            && key.columns[1].target == "part"),
+                        "{data:?}"
+                    );
+                }
+            }
+            Ok(())
+        }
+        .await;
+        self.console(format!("DROP TABLE {child}")).await?;
+        result
+    }
+
     async fn racing_edits(&self) -> Result<()> {
         self.call(Request {
             data: json!({"name": "base", "started": "2026-01-01 09:10:11.100", "ratio": "1.0"}),
@@ -341,7 +383,11 @@ async fn exercise(engine: Engine, port: u16) -> Result<()> {
         "CREATE TABLE {} (id bigint NOT NULL, part int NOT NULL, note {note_type} NULL,
          amount decimal(12,2), raw_bytes varbinary(8), computed_part {computed}, PRIMARY KEY (id,part))", fixture.name
     )).await?;
-    let verified = fixture.verify().await;
+    let verified = async {
+        fixture.verify().await?;
+        fixture.references().await
+    }
+    .await;
     fixture
         .console(format!("DROP TABLE {}", fixture.name))
         .await?;

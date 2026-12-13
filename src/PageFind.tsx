@@ -14,15 +14,23 @@ import type { Selection } from "./Grid";
 
 export function PageFind({
   data,
+  pending,
   onMatch,
   close,
 }: {
   data: GridData;
+  pending: boolean;
   onMatch: (hit: Selection | undefined) => void;
   close: () => void;
 }) {
   const [text, setText] = useState("");
-  const [index, setIndex] = useState(0);
+  // Keep the options across page loads, but always start on the first hit
+  // in a new page, even if it has just as many matches as the last one.
+  const [position, setPosition] = useState({ data, index: 0 });
+  const index = data === position.data ? position.index : 0;
+  function setIndex(index: number) {
+    setPosition({ data, index });
+  }
   const [seq, setSeq] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const [sensitive, setSensitive] = useState(false);
@@ -119,11 +127,20 @@ export function PageFind({
         <Equal />
       </IconBtn>
       <span role="status">
-        {!text
-          ? data.rows.length.toLocaleString() + "행"
-          : n
-            ? (current + 1).toLocaleString() + " / " + n.toLocaleString()
-            : "일치하는 값 없음"}
+        {pending ? (
+          "불러오는 중…"
+        ) : (
+          <>
+            현재 {data.rows.length.toLocaleString()}행
+            {text &&
+              (n
+                ? " · " +
+                  (current + 1).toLocaleString() +
+                  " / " +
+                  n.toLocaleString()
+                : "에서 일치 없음")}
+          </>
+        )}
       </span>
       <IconBtn
         title={shortcut("이전 일치 항목 (⇧↵)")}

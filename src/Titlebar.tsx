@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTabStrip, scrollTabs } from "./useTabStrip";
 import { platform, shortcut } from "./platform";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  ChevronDown,
   Copy,
   Minus,
   PanelLeft,
@@ -75,6 +82,48 @@ export function Titlebar({
   openSwitcher: () => void;
 }) {
   const strip = useTabStrip(tabs, active, ".tab.active");
+  const [overflow, setOverflow] = useState({ hidden: 0, unsaved: 0 });
+  useLayoutEffect(() => {
+    const node = strip.current!;
+    const items = Array.from(node.children);
+    function measure() {
+      const bounds = node.getBoundingClientRect();
+      node.toggleAttribute("data-clip-left", node.scrollLeft > 1);
+      node.toggleAttribute(
+        "data-clip-right",
+        node.scrollWidth - node.clientWidth - node.scrollLeft > 1,
+      );
+      let hidden = 0,
+        unsaved = 0;
+      for (const [i, tab] of items.entries()) {
+        const rect = tab.getBoundingClientRect();
+        if (rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1)
+          continue;
+        hidden++;
+        if (dirty[tabs[i].uid]) unsaved++;
+      }
+      setOverflow((prev) =>
+        prev.hidden === hidden && prev.unsaved === unsaved
+          ? prev
+          : { hidden, unsaved },
+      );
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    items.forEach((item) => observer.observe(item));
+    node.addEventListener("scroll", measure, { passive: true });
+    measure();
+    return () => {
+      node.removeEventListener("scroll", measure);
+      observer.disconnect();
+    };
+  }, [tabs, dirty, strip]);
+  const overflowText = overflow.hidden
+    ? "화면 밖 탭 " +
+      overflow.hidden +
+      "개" +
+      (overflow.unsaved ? " · 미저장 " + overflow.unsaved + "개" : "")
+    : "";
   const [anchor, setAnchor] = useState<MenuAnchor>();
   const dismiss = useCallback(() => setAnchor(undefined), []);
   const target = tabs.find((item) => item.uid === anchor?.uid);
@@ -266,12 +315,32 @@ export function Titlebar({
       <span className="spacer drag-space" />
       <button
         className="plain switch-trigger"
-        title={shortcut("탭, 쿼리 및 작업 찾기 (⌘P)")}
+        title={
+          shortcut("탭, 쿼리 및 작업 찾기 (⌘P)") +
+          (overflowText ? " · " + overflowText : "")
+        }
+        aria-description={overflowText || undefined}
         aria-label="빠른 전환"
         onClick={openSwitcher}
       >
-        <Search size={14} />
-        빠른 전환 <kbd>{shortcut("⌘ P")}</kbd>
+        {overflow.hidden ? (
+          <>
+            <ChevronDown size={14} />
+            {tabs.length}개 탭
+            {!!overflow.unsaved && (
+              <i
+                className="dot"
+                title={"화면 밖 미저장 탭 " + overflow.unsaved + "개"}
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <Search size={14} />
+            빠른 전환
+          </>
+        )}{" "}
+        <kbd>{shortcut("⌘ P")}</kbd>
       </button>
       {platform === "windows" && <WindowControls />}
     </header>

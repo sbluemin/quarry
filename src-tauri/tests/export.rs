@@ -80,6 +80,11 @@ async fn streamed_export_across_engines() -> Result<()> {
                         .all(|row| row["channel"] == "Web" && row["status"] == "paid")
                 );
                 assert_eq!(rows.last().unwrap()["id"], 1);
+                save(p, &password, sql("SELECT CAST('-9007199254740993.0300' AS DECIMAL(24,4)) AS amount, '-2+1' AS note"), "csv", &path, &report).await?;
+                assert_eq!(
+                    fs::read_to_string(&path)?.lines().nth(1),
+                    Some("\"-9007199254740993.0300\",\"'-2+1\"")
+                );
                 // 30 x 256, beyond both the 1,000 row UI maximum and a single buffer.
                 let n = save(
                     p,

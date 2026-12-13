@@ -1,4 +1,5 @@
 import { mongoFields } from "./mongoFields";
+import { buildChart, chartColumns, type ChartModel } from "./chart";
 import { useTabStrip, scrollTabs } from "./useTabStrip";
 import { shortcut, platform } from "./platform";
 import {
@@ -56,6 +57,7 @@ import {
   sql,
   type Edit,
   type GridData,
+  type ForeignKey,
   type Output,
   type Profile,
   type Request,
@@ -72,11 +74,8 @@ import {
   remapChart,
   type ChartSettings,
 } from "./resultState";
-import {
-  useResultLayouts,
-  useResultScroll,
-  type ResultPosition,
-} from "./resultLayout";
+import { useResultLayouts } from "./resultLayout";
+import { JsonResult } from "./JsonResult";
 import { ExportDialog } from "./ExportDialog";
 import "./results.css";
 import { PageFind, RunClock } from "./PageFind";
@@ -105,6 +104,7 @@ type Props = {
   edit: (v: Edit) => void;
   notify: (s: string) => void;
   openConsole: (t: Target, query?: string, limit?: number) => void;
+  openRelated: (t: Target, filter: string) => void;
   busy: (value: boolean) => void;
   configure: () => void;
   record: (s: Snippet) => void;
@@ -137,30 +137,12 @@ function ResultView({
     <Activity mode={visible ? "visible" : "hidden"}>{children()}</Activity>
   );
 }
-function JsonResult({
-  layout,
-  text,
-  notify,
-}: {
-  layout?: ResultPosition;
-  text: string;
-  notify: Props["notify"];
-}) {
-  const ref = useResultScroll<HTMLDivElement>(layout);
-  return (
-    <div className="jsonview" ref={ref}>
-      <IconBtn title="JSON 복사" onClick={() => copy(text, notify)}>
-        <Copy />
-      </IconBtn>
-      <pre>{text}</pre>
-    </div>
-  );
-}
-
 const empty: GridData = { columns: [], rows: [] };
+const noFormats: string[] = [];
 const pageSizes = [25, 50, 100, 250, 500, 1000];
 function structure(out: Output): GridData {
   if (out.rows.length) return out;
+  const keys = out.foreignKeys ?? [];
   return {
     columns: [
       "열 이름",
@@ -168,6 +150,7 @@ function structure(out: Output): GridData {
       "기본 키",
       "NULL 허용",
       "자동 생성",
+      ...(keys.length ? ["참조 대상"] : []),
     ].map((name) => ({ name, kind: "" })),
     rows: out.columns.map((c) => [
       c.name,
@@ -175,6 +158,19 @@ function structure(out: Output): GridData {
       c.primary ? "PK" : "",
       c.nullable ? "예" : "아니요",
       c.generated ? "예" : "아니요",
+      ...(keys.length
+        ? [
+            keys
+              .flatMap((key) =>
+                key.columns
+                  .filter((part) => part.source === c.name)
+                  .map((part) =>
+                    [key.schema, key.table, part.target].join("."),
+                  ),
+              )
+              .join(", "),
+          ]
+        : []),
     ]),
   };
 }
@@ -200,8 +196,23 @@ export function Workspace(props: Props) {
   const [view, setView] = useState<View>("grid");
   const describe = view === "structure";
   const [limit, setLimit] = useState(props.pageSize);
-  const [filter, setFilter] = useState("");
-  const [draft, setDraft] = useState("");
+  const [filter, setFilter] = useState(t.initialFilter ?? "");
+  const [draft, setDraft] = useState(t.initialFilter ?? "");
+  function follow(key: ForeignKey, condition: string) {
+    const ms = p.engine === "sqlserver";
+    props.openRelated(
+      {
+        id: p.id,
+        database: ms ? t.database : key.schema,
+        object: {
+          name: key.table,
+          kind: "table",
+          schema: ms ? key.schema : "",
+        },
+      },
+      condition,
+    );
+  }
   const [resumeFocus, setResumeFocus] = useState<"filter" | "grid">();
   const [sort, setSort] = useState("");
   const [desc, setDesc] = useState(false);
@@ -241,6 +252,8 @@ export function Workspace(props: Props) {
     }
   }, [saving]);
   const [sel, setSel] = useState<Selection>();
+  const [formats, setFormats] = useState<Record<number, string[]>>({});
+  const thousands = formats[resultIndex] ?? noFormats;
   const [inspect, setInspect] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [find, setFind] = useState(false);
@@ -305,14 +318,18 @@ export function Workspace(props: Props) {
   const ready = !!out && !job && !error;
   const metadata = isRedis && object ? out?.documents[0] : undefined;
   const kind = metadata ? String(metadata.type) : object?.kind;
+  const fields = useMemo(() => chartColumns(data, out?.documents), [data, out]);
   const chart = useMemo(() => {
     const previous = charts[resultIndex];
     return (
-      (previous &&
-        remapChart(previous.settings, previous.columns, data.columns)) ??
-      defaultChart(data.columns, isRedis && kind === "zset")
+      (previous && remapChart(previous.settings, previous.columns, fields)) ??
+      defaultChart(fields, isRedis && kind === "zset")
     );
-  }, [charts, resultIndex, data.columns, isRedis, kind]);
+  }, [charts, resultIndex, fields, isRedis, kind]);
+  const chartModel = useMemo(() => {
+    let result: ChartModel | undefined;
+    return () => (result ??= buildChart(data, fields, chart));
+  }, [data, fields, chart]);
   const priorPage =
     object &&
     !describe &&
@@ -399,7 +416,7 @@ export function Workspace(props: Props) {
   function rememberChart(settings: ChartSettings) {
     setCharts((all) => ({
       ...all,
-      [resultIndex]: { columns: data.columns, settings },
+      [resultIndex]: { columns: fields, settings },
     }));
   }
   function selectResult(index: number) {
@@ -468,13 +485,13 @@ export function Workspace(props: Props) {
     running.current = id;
     setJob(id);
     setError("");
+    const newFilter =
+      request.action === "browse" &&
+      lastPage.current &&
+      request.filter !== lastPage.current.filter;
     if (snapshot) {
       props.busy(true);
-    } else if (
-      request.action !== "browse" ||
-      !lastPage.current ||
-      request.filter === lastPage.current.filter
-    ) {
+    } else if (!newFilter) {
       // A changed filter keeps the last good page until the replacement
       // succeeds. Other changes can alter the shape, ordering or page.
       setOut(undefined);
@@ -483,7 +500,7 @@ export function Workspace(props: Props) {
       setInspect(false);
     }
     setMatch(undefined);
-    setFind(false);
+    if (request.action !== "browse" || newFilter) setFind(false);
     try {
       const result = await api.run(p.id, request, id);
       if (running.current !== id) return;
@@ -501,11 +518,12 @@ export function Workspace(props: Props) {
           activeResult &&
           remapChart(
             chart,
-            data.columns,
-            asGrid(activeResult, isMongo).columns,
+            fields,
+            chartColumns(asGrid(activeResult, isMongo), activeResult.documents),
           );
         setView(keepChart ? "chart" : "grid");
         resultViews.current.clear();
+        if (snapshot.query !== lastRun?.query) setFormats({});
         setResultIndex(keepChart ? resultIndex : 0);
         setLastRun({ ...snapshot, confirmed: request.confirmed });
         props.record({
@@ -1186,9 +1204,10 @@ export function Workspace(props: Props) {
             </span>
           </form>
         ))}
-      {find && canFind && (
+      {find && (
         <PageFind
           data={data}
+          pending={!!job}
           close={closeFind}
           onMatch={(hit) => {
             if (hit) setSel(hit);
@@ -1289,14 +1308,20 @@ export function Workspace(props: Props) {
           {progress}
           <ResultView visible={view === "json"}>
             {() => (
-              <JsonResult layout={layout?.json} text={json()} notify={notify} />
+              <JsonResult
+                layout={layout?.json}
+                text={json()}
+                row={sel?.row}
+                offset={pageOffset}
+                notify={notify}
+              />
             )}
           </ResultView>
           <ResultView visible={view === "chart"}>
             {() => (
               <Chart
                 layout={layout?.chart}
-                data={data}
+                model={chartModel()}
                 settings={chart}
                 update={rememberChart}
               />
@@ -1311,6 +1336,19 @@ export function Workspace(props: Props) {
                   searchMatch={searchMatch}
                   data={data}
                   engine={p.engine}
+                  foreignKeys={
+                    isSql && editingObject ? out.foreignKeys : undefined
+                  }
+                  follow={follow}
+                  thousands={describe ? noFormats : thousands}
+                  toggleThousands={(name) =>
+                    setFormats((prev) => ({
+                      ...prev,
+                      [resultIndex]: thousands.includes(name)
+                        ? thousands.filter((s) => s !== name)
+                        : [...thousands, name],
+                    }))
+                  }
                   edit={canEdit ? () => change("update") : undefined}
                   condition={draft.trim()}
                   filter={
@@ -1545,6 +1583,7 @@ export function Workspace(props: Props) {
           id={p.id}
           data={data}
           documents={isMongo && !describe ? out.documents : undefined}
+          chart={view === "chart" ? chartModel() : undefined}
           selection={view === "grid" || describe ? sel : undefined}
           stale={stale}
           request={

@@ -86,13 +86,29 @@ pub struct DbObject {
     pub kind: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ForeignKey {
+    pub name: String,
+    pub schema: String,
+    pub table: String,
+    pub columns: Vec<ColumnReference>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ColumnReference {
+    pub source: String,
+    pub target: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Output {
     pub objects: Vec<DbObject>, // databases/objects
     pub columns: Vec<Column>,   // describe/browse/execute
-    pub rows: Vec<Vec<Value>>,  // sql/redis
-    pub documents: Vec<Value>,  // mongo
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub foreign_keys: Vec<ForeignKey>,
+    pub rows: Vec<Vec<Value>>, // sql/redis
+    pub documents: Vec<Value>, // mongo
     // Editable query for this page. Excludes the driver's one-row lookahead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_query: Option<String>,

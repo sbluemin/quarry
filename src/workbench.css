@@ -81,6 +81,7 @@ main {
   gap: 3px;
 }
 .toolrow {
+  min-height: 41px;
   padding-block: 3px 8px;
 }
 .toolrow .segments {
@@ -90,6 +91,8 @@ main {
   gap: 5px;
 }
 .toolrow .segments button {
+  flex: none;
+  width: 72px;
   height: 27px;
   font-size: 12px;
   font-weight: 460;
@@ -541,17 +544,9 @@ main {
 .switcher footer kbd {
   margin-left: 8px;
 }
-@container (min-width:790px) {
-  .toolrow .segments button:not(.sel) span {
-    display: inline;
-  }
-}
 @container (max-width:789px) {
   .toolrow .segments button {
     padding-inline: 7px;
-  }
-  .toolrow .segments button:not(.sel) span {
-    display: none;
   }
   .toolrow {
     padding-inline: 10px;
@@ -571,6 +566,9 @@ main {
   }
 }
 @container (max-width:630px) {
+  .toolrow .segments button {
+    width: 30px;
+  }
   .worktop .mode-chip {
     display: none;
   }

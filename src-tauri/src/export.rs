@@ -108,7 +108,16 @@ fn csv_field(line: &mut String, text: &str, string: bool) {
     line.push('"');
 }
 
-fn csv_row<'a>(fields: impl Iterator<Item = &'a Value>) -> String {
+fn decimal_text(text: &str) -> bool {
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    match unsigned.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(unsigned),
+    }
+}
+
+fn csv_row<'a>(fields: impl Iterator<Item = &'a Value>, numeric: &[bool]) -> String {
     let mut line = String::from("\r\n");
     for (i, field) in fields.enumerate() {
         if i > 0 {
@@ -116,7 +125,13 @@ fn csv_row<'a>(fields: impl Iterator<Item = &'a Value>) -> String {
         }
         match field {
             Value::Null => {}
-            Value::String(s) => csv_field(&mut line, s, true),
+            // Exact SQL decimals and large integers are represented as
+            // strings. A leading minus in those columns is a numeric sign.
+            Value::String(s) => csv_field(
+                &mut line,
+                s,
+                numeric.get(i) != Some(&true) || !decimal_text(s),
+            ),
             other => csv_field(&mut line, &other.to_string(), false),
         }
     }
@@ -140,6 +155,7 @@ pub(crate) struct Writer<'a> {
     out: BufWriter<File>,
     json: bool,
     names: Vec<String>,
+    numeric: Vec<bool>,
     // Only MongoDB CSV needs a second pass. A private, unlinked spool retains
     // the exact cursor results while discovering fields in later documents.
     spool: Option<BufWriter<File>>,
@@ -175,6 +191,7 @@ impl<'a> Writer<'a> {
             out,
             json,
             names: Vec::new(),
+            numeric: Vec::new(),
             spool,
             seen: HashSet::new(),
             header_bytes: 0,
@@ -196,12 +213,12 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    pub(crate) async fn columns(&mut self, names: Vec<String>) -> Result<()> {
+    pub(crate) async fn columns(&mut self, columns: Vec<(String, bool)>) -> Result<()> {
         ensure!(
-            self.names.is_empty() && !names.is_empty(),
+            self.names.is_empty() && !columns.is_empty(),
             "하나의 조회 결과만 내보낼 수 있습니다."
         );
-        self.names = names;
+        (self.names, self.numeric) = columns.into_iter().unzip();
         // Name-based CSV readers also discard duplicated headers. Use the
         // same stable names as JSON, including collisions with an existing suffix.
         unique_names(&mut self.names);
@@ -229,7 +246,7 @@ impl<'a> Writer<'a> {
             self.json_record(&Value::Object(object)).await?;
         } else {
             self.out
-                .write_all(csv_row(values.iter()).as_bytes())
+                .write_all(csv_row(values.iter(), &self.numeric).as_bytes())
                 .await?;
         }
         self.recorded().await;
@@ -282,7 +299,7 @@ impl<'a> Writer<'a> {
             let mut lines = BufReader::new(source).lines();
             while let Some(line) = lines.next_line().await? {
                 let doc: Value = serde_json::from_str(&line)?;
-                let row = csv_row(self.names.iter().map(|name| &doc[name]));
+                let row = csv_row(self.names.iter().map(|name| &doc[name]), &[]);
                 self.out.write_all(row.as_bytes()).await?;
             }
         } else if self.json {
@@ -325,7 +342,11 @@ mod tests {
             let file = std::fs::File::create(&path)?;
             let mut writer = Writer::new(file, "json", dir.path(), false, &|_| {}).await?;
             writer
-                .columns(vec!["a".into(), "a".into(), "a_2".into()])
+                .columns(vec![
+                    ("a".into(), false),
+                    ("a".into(), false),
+                    ("a_2".into(), false),
+                ])
                 .await?;
             if n > 0 {
                 writer.row(vec![json!(1), json!(2), Value::Null]).await?;

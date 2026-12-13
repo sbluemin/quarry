@@ -120,6 +120,21 @@
 .tabstrip::-webkit-scrollbar {
   display: none;
 }
+.tabstrip[data-clip-left] {
+  --tab-start: transparent;
+}
+.tabstrip[data-clip-right] {
+  --tab-end: transparent;
+}
+.tabstrip:is([data-clip-left], [data-clip-right]) {
+  mask-image: linear-gradient(
+    to right,
+    var(--tab-start, black),
+    black 14px,
+    black calc(100% - 14px),
+    var(--tab-end, black)
+  );
+}
 .tab {
   flex: none;
   max-width: 290px;
@@ -153,7 +168,8 @@
   max-width: 105px;
   color: var(--muted);
 }
-.tab .dot {
+.tab .dot,
+.switch-trigger .dot {
   background: var(--warning);
   width: 7px;
   height: 7px;
@@ -229,8 +245,9 @@
     display: none;
   }
   .switch-trigger {
-    width: auto;
-    padding-inline: 8px;
+    width: 96px;
+    padding-inline: 6px;
+    gap: 5px;
   }
 }
 

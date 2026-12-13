@@ -242,23 +242,23 @@ test("페이지 찾기 · 대소문자와 셀 전체 일치 조합, 이전·다�
   const field = search.getByRole("textbox");
   const status = search.getByRole("status");
   await field.fill("quartz");
-  await expect(status).toHaveText("1 / 3");
+  await expect(status).toHaveText("현재 3행 · 1 / 3");
   const exact = button(search, "셀 전체 일치");
   const sensitive = button(search, "대소문자 구분");
   await sensitive.click();
-  await expect(status).toHaveText("1 / 2");
+  await expect(status).toHaveText("현재 3행 · 1 / 2");
   await expect(sensitive).toHaveAttribute("aria-pressed", "true");
   await exact.click();
-  await expect(status).toHaveText("1 / 1");
+  await expect(status).toHaveText("현재 3행 · 1 / 1");
   await expect(work.locator(".current-cell")).toHaveText("quartz");
   await sensitive.click();
-  await expect(status).toHaveText("1 / 2");
+  await expect(status).toHaveText("현재 3행 · 1 / 2");
   await field.press("Shift+Enter");
-  await expect(status).toHaveText("2 / 2");
+  await expect(status).toHaveText("현재 3행 · 2 / 2");
   await field.press("Enter");
   await expect(work.locator(".current-cell")).toHaveText("Quartz");
   await field.fill("qua");
-  await expect(status).toHaveText("일치하는 값 없음");
+  await expect(status).toHaveText("현재 3행에서 일치 없음");
   expect(
     await search.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThanOrEqual(1);

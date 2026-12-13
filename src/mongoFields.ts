@@ -24,7 +24,11 @@ export function mongoKind(value: unknown): string {
 
 // Dotted paths are hints, never additional grid columns. Bound both the
 // traversal and retained metadata; an array can be arbitrarily large.
-export function mongoFields(columns: Column[], documents: Doc[]) {
+export function mongoFields(
+  columns: Column[],
+  documents: Doc[],
+  throughArrays = true,
+) {
   const fields = new Map<string, Column>();
   const usable = (k: string) =>
     k && !k.startsWith("$") && !k.includes(".") && k.length <= 256;
@@ -36,6 +40,7 @@ export function mongoFields(columns: Column[], documents: Doc[]) {
   function collect(value: unknown, prefix: string, depth: number) {
     if (!value || typeof value !== "object" || depth > 6) return;
     if (Array.isArray(value)) {
+      if (!throughArrays) return;
       for (const item of value.slice(0, 12)) {
         if (--remaining < 0) return;
         collect(item, prefix, depth + 1);

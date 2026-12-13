@@ -175,6 +175,16 @@
 .chart label select {
   max-width: 170px;
 }
+.chart-caption {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+}
+.chart-caption small {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
 .chart .bar-chart > :is(header, .bar-line) {
   display: grid;
   grid-template-columns: minmax(78px, 18%) minmax(100px, 1fr) minmax(

@@ -40,7 +40,20 @@ pub(super) async fn export(
     let mut result = client.query_iter(query).await?;
     let columns = result.columns_ref().to_vec();
     writer
-        .columns(columns.iter().map(|c| c.name_str().into_owned()).collect())
+        .columns(
+            columns
+                .iter()
+                .map(|c| {
+                    (
+                        c.name_str().into_owned(),
+                        matches!(
+                            c.column_type(),
+                            MYSQL_TYPE_LONGLONG | MYSQL_TYPE_NEWDECIMAL | MYSQL_TYPE_DECIMAL
+                        ),
+                    )
+                })
+                .collect(),
+        )
         .await?;
     while let Some(row) = result.next().await? {
         let values = row
@@ -92,24 +105,58 @@ impl Session for Conn {
             .await?)
     }
 
-    async fn describe(&mut self, schema: &str, table: &str) -> Result<Vec<Column>> {
-        Ok(self
-            .exec_map(
-                "SELECT COLUMN_NAME, COLUMN_TYPE, COLUMN_KEY, IS_NULLABLE, EXTRA
-             FROM information_schema.COLUMNS
-             WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
-                (schema, table),
-                |(name, kind, key, nullable, extra): (String, String, String, String, String)| {
-                    Column {
-                        name,
-                        kind,
-                        primary: key == "PRI",
-                        nullable: nullable == "YES",
-                        generated: extra.contains("auto_increment") || extra.contains(" GENERATED"),
-                    }
+    async fn describe(&mut self, schema: &str, table: &str) -> Result<Description> {
+        type CatalogRow = (
+            String,
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            u64,
+        );
+        let rows: Vec<CatalogRow> = self.exec(
+            "SELECT c.COLUMN_NAME, c.COLUMN_TYPE, c.COLUMN_KEY, c.IS_NULLABLE, c.EXTRA,
+                k.CONSTRAINT_NAME, k.REFERENCED_TABLE_SCHEMA, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME,
+                CASE WHEN k.CONSTRAINT_NAME IS NULL THEN 0 ELSE (
+                  SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE parts
+                  WHERE parts.TABLE_SCHEMA=k.TABLE_SCHEMA AND parts.TABLE_NAME=k.TABLE_NAME
+                    AND parts.CONSTRAINT_NAME=k.CONSTRAINT_NAME
+                ) END
+             FROM information_schema.COLUMNS c
+             LEFT JOIN information_schema.KEY_COLUMN_USAGE k
+               ON k.TABLE_SCHEMA=c.TABLE_SCHEMA AND k.TABLE_NAME=c.TABLE_NAME
+               AND k.COLUMN_NAME=c.COLUMN_NAME AND k.REFERENCED_TABLE_NAME IS NOT NULL
+             WHERE c.TABLE_SCHEMA = ? AND c.TABLE_NAME = ? ORDER BY c.ORDINAL_POSITION",
+            (schema,table),
+        ).await?;
+        let mut description = Description::default();
+        for (name, kind, key, nullable, extra, constraint, schema, table, target, count) in rows {
+            let part = match (constraint, schema, table, target) {
+                (Some(name), Some(schema), Some(table), Some(target)) => Some(ReferencePart {
+                    name,
+                    schema,
+                    table,
+                    target,
+                    count,
+                }),
+                _ => None,
+            };
+            description.push(
+                Column {
+                    name,
+                    kind,
+                    primary: key == "PRI",
+                    nullable: nullable == "YES",
+                    generated: extra.contains("auto_increment") || extra.contains(" GENERATED"),
                 },
-            )
-            .await?)
+                part,
+            );
+        }
+        Ok(description)
     }
 
     async fn query(&mut self, sql: &str, limit: usize, read_console: bool) -> Result<Output> {

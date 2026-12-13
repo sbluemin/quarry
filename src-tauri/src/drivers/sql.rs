@@ -1,6 +1,8 @@
 //! SQL backends use a fresh session per operation. Only the console and the
 //! WHERE editor accept SQL text. Grid edits always use bound values.
-use crate::model::{Column, DbObject, Engine, Output, Profile, Request};
+use crate::model::{
+    Column, ColumnReference, DbObject, Engine, ForeignKey, Output, Profile, Request,
+};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 
@@ -72,7 +74,7 @@ async fn export_query<C: Session>(client: &mut C, r: &Request) -> Result<String>
     );
     let dialect = C::DIALECT;
     let schema = dialect.schema(&r.database, &r.schema);
-    let columns = client.describe(schema, &r.object).await?;
+    let columns = client.describe(schema, &r.object).await?.columns;
     ensure!(
         !columns.is_empty(),
         "테이블을 찾을 수 없거나 열람 권한이 없습니다."
@@ -81,12 +83,57 @@ async fn export_query<C: Session>(client: &mut C, r: &Request) -> Result<String>
     dialect.select(r, &table, &columns)
 }
 
+// The column catalog and its outgoing references arrive in a single result
+// ordered by column position. A column can participate in multiple keys.
+#[derive(Default)]
+struct Description {
+    columns: Vec<Column>,
+    keys: std::collections::BTreeMap<String, (u64, ForeignKey)>,
+}
+
+struct ReferencePart {
+    name: String,
+    schema: String,
+    table: String,
+    target: String,
+    count: u64,
+}
+
+impl Description {
+    fn push(&mut self, column: Column, part: Option<ReferencePart>) {
+        if let Some(part) = part {
+            let (_, key) = self.keys.entry(part.name.clone()).or_insert_with(|| {
+                (
+                    part.count,
+                    ForeignKey {
+                        name: part.name,
+                        schema: part.schema,
+                        table: part.table,
+                        columns: Vec::new(),
+                    },
+                )
+            });
+            key.columns.push(ColumnReference {
+                source: column.name.clone(),
+                target: part.target,
+            });
+        }
+        if self
+            .columns
+            .last()
+            .is_none_or(|last| last.name != column.name)
+        {
+            self.columns.push(column);
+        }
+    }
+}
+
 trait Session {
     const DIALECT: Dialect;
     async fn version(&mut self) -> Result<String>;
     async fn databases(&mut self) -> Result<Vec<DbObject>>;
     async fn objects(&mut self) -> Result<Vec<DbObject>>;
-    async fn describe(&mut self, schema: &str, table: &str) -> Result<Vec<Column>>;
+    async fn describe(&mut self, schema: &str, table: &str) -> Result<Description>;
     async fn query(&mut self, sql: &str, limit: usize, read_console: bool) -> Result<Output>;
     async fn change(&mut self, statement: Statement) -> Result<u64>;
 }
@@ -116,7 +163,7 @@ async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Re
             let dialect = C::DIALECT;
             let schema = dialect.schema(database, &r.schema);
             let table = format!("{}.{}", dialect.ident(schema), dialect.ident(&r.object));
-            let columns = client.describe(schema, &r.object).await?;
+            let Description { columns, keys } = client.describe(schema, &r.object).await?;
             ensure!(
                 !columns.is_empty(),
                 "테이블을 찾을 수 없거나 열람 권한이 없습니다."
@@ -140,6 +187,15 @@ async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Re
                     let stmt = dialect.change(r, &table, &columns)?;
                     out.affected = Some(client.change(stmt).await?);
                 }
+            }
+            // Missing permissions or hidden columns must never turn a
+            // composite reference into a partial predicate.
+            if !out.columns.is_empty() {
+                out.foreign_keys = keys
+                    .into_values()
+                    .filter(|(count, key)| *count == key.columns.len() as u64)
+                    .map(|(_, key)| key)
+                    .collect();
             }
         }
         _ => bail!("지원하지 않는 SQL 작업입니다."),

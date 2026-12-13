@@ -12,7 +12,7 @@ import {
 } from "./tabActions";
 import { SidebarResize } from "./SidebarResize";
 import { Titlebar } from "./Titlebar";
-import { Welcome } from "./Welcome";
+import { DemoGuide, Welcome } from "./Welcome";
 import { createRoot } from "react-dom/client";
 import {
   useEffect,
@@ -115,6 +115,7 @@ function App() {
   const [switching, setSwitching] = useState(false);
   const [mcp, setMcp] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [demoGuide, setDemoGuide] = useState(false);
   const [help, setHelp] = useState(false);
   const [revision, setRevision] = useState(0);
   const [refresh, setRefresh] = useState<{ key: string; seq: number }>({
@@ -143,13 +144,17 @@ function App() {
     setActive(t.uid);
     setFocus(t);
   }
-  function open(t: Target) {
-    const old = tabs.find((a) => a.object && objectKey(a) === objectKey(t));
+  function open(t: Target, initialFilter?: string) {
+    const old =
+      !initialFilter &&
+      tabs.find(
+        (a) => a.object && !a.initialFilter && objectKey(a) === objectKey(t),
+      );
     if (old) {
       select(old);
       return;
     }
-    const item = tabFor(t);
+    const item = { ...tabFor(t), initialFilter };
     setTabs((prev) => [...prev, item]);
     select(item);
   }
@@ -202,7 +207,7 @@ function App() {
     if (!item) return;
     setClosed(rest);
     if (!profile(item.id)) return;
-    if (item.object) return open(item);
+    if (item.object) return open(item, item.initialFilter);
     const bookmark = saved.find(
       (s) => item.bookmarkId && s.bookmarkId === item.bookmarkId,
     );
@@ -603,6 +608,7 @@ function App() {
               console={openConsole}
               connect={(engine) => setConnection(initialProfile(engine))}
               demo={demo}
+              prepareDemo={openDialog(setDemoGuide)}
               help={openDialog(setHelp)}
               browse={searchTree}
             />
@@ -625,6 +631,7 @@ function App() {
               edit={setEdit}
               notify={notify}
               openConsole={openConsole}
+              openRelated={open}
               configure={() => setConnection(c)}
               record={(s) => setHistory((prev) => [s, ...prev].slice(0, 100))}
               busy={(v) => setBusy((prev) => ({ ...prev, [t.uid]: v }))}
@@ -963,7 +970,13 @@ function App() {
               </button>
             </div>
             <div>
-              로컬 테스트 환경
+              개발용 데모
+              <button
+                className="plain demo-help"
+                onClick={openDialog(setDemoGuide)}
+              >
+                준비 방법
+              </button>
               <span className="spacer" />
               <button onClick={demo}>
                 <Boxes size={15} />
@@ -972,7 +985,8 @@ function App() {
             </div>
             <p>
               연결 정보는 이 기기에, 비밀번호는 {credentialStore}에 저장합니다.
-              데모는 로컬 컨테이너의 고정 개발 계정을 사용합니다.
+              데모는 소스 코드와 Docker가 필요하며 로컬 연결 6개를 추가하고
+              MySQL의 orders를 엽니다.
             </p>
           </section>
           <footer>
@@ -983,6 +997,7 @@ function App() {
         </Modal>
       )}
       {mcp && <McpDialog close={() => setMcp(false)} />}
+      {demoGuide && <DemoGuide close={() => setDemoGuide(false)} />}
       {help && <Guide close={() => setHelp(false)} />}
     </div>
   );
@@ -1042,9 +1057,9 @@ function Guide({ close }: { close: () => void }) {
           문서에서, Redis 키는 탐색기에서 불러온 목록에서 제안합니다.
         </p>
         <p>
-          SQL 결과가 여러 개면 결과 탭에서 전환하세요. 내보내기에서 선택한 행,
-          현재 페이지 또는 전체 결과를 저장할 수 있습니다. 전체 저장은 조회를
-          다시 실행합니다. 요청마다 새 세션을 사용하므로 여러 실행에 걸친
+          여러 셀을 선택하면 해당 영역만, 차트에서는 현재 페이지의 집계 결과를
+          기본으로 저장합니다. 내보내기에서 저장 범위를 바꿀 수 있습니다. 전체
+          결과는 다시 조회합니다. 요청마다 새 세션을 사용하므로 여러 실행에 걸친
           트랜잭션은 지원하지 않습니다.
         </p>
         <pre>

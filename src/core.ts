@@ -1,4 +1,5 @@
 import { mongoKind } from "./mongoFields";
+import { numeric } from "./grid-summary";
 import { invoke } from "@tauri-apps/api/core";
 export const engines = {
   mysql: ["MySQL", 3306, "#167da8"],
@@ -44,12 +45,19 @@ export function initialProfile(engine: Engine = "mysql"): Profile {
 export type DbObject = { name: string; schema: string; kind: string };
 export type Column = {
   name: string;
+  originalName?: string;
   kind: string;
   primary?: boolean;
   nullable?: boolean;
   generated?: boolean;
 };
 export type Doc = Record<string, unknown>;
+export type ForeignKey = {
+  name: string;
+  schema: string;
+  table: string;
+  columns: { source: string; target: string }[];
+};
 export type Action =
   | "test"
   | "databases"
@@ -78,6 +86,7 @@ export type Request = {
   confirmed?: boolean;
 };
 export interface Output {
+  foreignKeys?: ForeignKey[];
   extraResults?: Output[];
   objects: DbObject[];
   columns: Column[];
@@ -92,6 +101,7 @@ export interface Output {
 }
 export type Target = { id: string; database: string; object?: DbObject };
 export type Tab = Target & {
+  initialFilter?: string;
   uid: string;
   title: string;
   pinned?: boolean;
@@ -152,6 +162,7 @@ export function display(v: unknown): string {
       "$date",
       "$numberInt",
       "$numberLong",
+      "$numberInt",
       "$numberDecimal",
       "$numberDouble",
     ]) {
@@ -164,7 +175,18 @@ export function asGrid(
   out: Pick<Output, "columns" | "rows" | "documents">,
   documentMode: boolean,
 ): GridData {
-  if (!documentMode) return out;
+  if (!documentMode) {
+    // Assign names once, before a selection drops any preceding duplicate.
+    const names = exportNames(out.columns);
+    return {
+      columns: out.columns.map((column, i) =>
+        names[i] === column.name
+          ? column
+          : { ...column, originalName: column.name, name: names[i] },
+      ),
+      rows: out.rows,
+    };
+  }
   const fields = Array.from(
     new Set(out.documents.flatMap((d) => Object.keys(d))),
   );
@@ -199,18 +221,37 @@ export function records({ columns, rows }: GridData) {
     Object.fromEntries(names.map((name, i) => [name, row[i]])),
   );
 }
-export function csv({ columns, rows }: GridData) {
-  const field = (v: unknown) => {
+export function exactNumber(value: unknown, kind?: string) {
+  return (
+    typeof value === "number" ||
+    (!!kind &&
+      numeric(kind) &&
+      typeof value === "string" &&
+      /^-?\d+(?:\.\d+)?$/.test(value))
+  );
+}
+export function csv({ columns, rows, documentMode }: GridData) {
+  const field = (v: unknown, kind?: string) => {
     if (v == null) return "";
     let text = typeof v === "object" ? JSON.stringify(v) : String(v);
-    if (typeof v === "string" && /^([\s]*[=+@-]|[\t\r])/.test(text))
+    if (
+      typeof v === "string" &&
+      /^([\s]*[=+@-]|[\t\r])/.test(text) &&
+      !exactNumber(v, kind)
+    )
       text = "'" + text;
     return '"' + text.replaceAll('"', '""') + '"';
   };
   return (
     "\ufeff" +
     [exportNames(columns), ...rows]
-      .map((row) => row.map(field).join(","))
+      .map((row, i) =>
+        row
+          .map((value, j) =>
+            field(value, i && !documentMode ? columns[j]?.kind : undefined),
+          )
+          .join(","),
+      )
       .join("\r\n")
   );
 }
@@ -263,6 +304,7 @@ export function equality(
   engine: Engine,
   name: string,
   v: unknown,
+  numericColumn = false,
 ): string | null {
   if (redis(engine) || v === undefined) return null;
   if (engine === "mongodb") {
@@ -275,6 +317,8 @@ export function equality(
     ? "[" + name.replaceAll("]", "]]") + "]"
     : tick + name.replaceAll(tick, tick + tick) + tick;
   if (v === null) return ident + " IS NULL";
+  if (numericColumn && typeof v === "string" && /^-?\d+(?:\.\d+)?$/.test(v))
+    return ident + " = " + v;
   const literal = sqlLiteral(engine, v);
   return literal === null ? null : ident + " = " + literal;
 }

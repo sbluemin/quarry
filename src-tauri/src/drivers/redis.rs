@@ -172,7 +172,7 @@ pub(crate) async fn export(
         } else {
             expected = Some((kind.to_owned(), count));
             writer
-                .columns(page.columns.into_iter().map(|c| c.name).collect())
+                .columns(page.columns.into_iter().map(|c| (c.name, false)).collect())
                 .await?;
         }
         r.offset += page.rows.len();

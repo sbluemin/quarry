@@ -7,6 +7,19 @@ export const numeric = (kind: string) =>
 
 type Range = { top: number; bottom: number; left: number; right: number };
 
+// Insert separators in the integral part only. Parsing via Number would
+// destroy BIGINT digits, the sign of -0, or a fixed-scale decimal suffix.
+export function grouped(value: string) {
+  const parts = /^([+-]?)(\d{4,})((?:\.\d+)?(?:[eE][+-]?\d+)?)$/.exec(value);
+  if (!parts) return value;
+  const [, sign, digits, suffix] = parts;
+  const first = digits.length % 3 || 3;
+  let text = sign + digits.slice(0, first);
+  for (let i = first; i < digits.length; i += 3)
+    text += "," + digits.slice(i, i + 3);
+  return text + suffix;
+}
+
 // Work with the values the user actually sees. A phone number in a text
 // column must stay text, but DECIMAL and BIGINT arrive as strings by design.
 function decimal(value: unknown, numericColumn: boolean) {
@@ -112,6 +125,7 @@ export function chartTotals(
   metric: number,
   ascending: boolean,
   documentMode = false,
+  label?: number,
 ) {
   const values = rows.map((row) =>
     metric === -1
@@ -121,21 +135,28 @@ export function chartTotals(
   const scale = values.reduce((s, n) => Math.max(s, n?.scale ?? 0), 0);
   const groups = new Map<
     string,
-    { key: string; value: unknown; sum: bigint }
+    { key: string; value: unknown; label: unknown; sum: bigint }
   >();
   values.forEach((n, i) => {
     if (!n) return;
     const value = rows[i][group];
     const key = typeof value + ":" + JSON.stringify(value);
-    const entry = groups.get(key) ?? { key, value, sum: 0n };
+    const name = label == null ? undefined : rows[i][label];
+    const entry = groups.get(key) ?? { key, value, label: name, sum: 0n };
+    // A label is descriptive only. Never attribute a group to one of
+    // several conflicting names or merge two IDs that share a name.
+    if (
+      entry.label !== name &&
+      JSON.stringify(entry.label) !== JSON.stringify(name)
+    )
+      entry.label = undefined;
     entry.sum += n.units * 10n ** BigInt(scale - n.scale);
     groups.set(key, entry);
   });
-  const visible = Array.from(groups.values())
-    .sort((a, b) =>
-      a.sum === b.sum ? 0 : a.sum < b.sum === ascending ? -1 : 1,
-    )
-    .slice(0, 30);
+  const ordered = Array.from(groups.values()).sort((a, b) =>
+    a.sum === b.sum ? 0 : a.sum < b.sum === ascending ? -1 : 1,
+  );
+  const visible = ordered.slice(0, 30);
   const min = visible.reduce((a, b) => (a < b.sum ? a : b.sum), 0n);
   const max = visible.reduce((a, b) => (a > b.sum ? a : b.sum), 0n);
   const percent = (units: bigint) =>
@@ -145,9 +166,18 @@ export function chartTotals(
     zero: percent(-min),
     negative: min < 0n,
     positive: max > 0n,
-    bars: visible.map(({ key, value, sum }) => ({
+    // The display is limited to 30 bars. Export every group in the same
+    // order and at the same precision, without re-running the source query.
+    groups: () =>
+      ordered.map(({ value, label, sum }) => ({
+        value,
+        label,
+        total: fixed(sum, scale),
+      })),
+    bars: visible.map(({ key, value, label, sum }) => ({
       key,
       value,
+      label,
       total: fixed(sum, scale),
       width: percent(sum < 0n ? -sum : sum),
       sign: sum < 0n ? -1 : sum > 0n ? 1 : 0,

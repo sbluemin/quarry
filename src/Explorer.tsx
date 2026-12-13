@@ -639,6 +639,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
   const [note, setNote] = useState("");
   const [pattern, setPattern] = useState("");
   const [glob, setGlob] = useState("");
+  const pending = pattern !== glob;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const token = useRef(0);
@@ -765,8 +766,19 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
               <input
                 value={pattern}
                 onChange={(e) => setPattern(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === "Escape" && pending) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPattern(glob);
+                  }
+                }}
                 placeholder="SCAN 패턴  session:*"
                 aria-label="SCAN 패턴"
+                aria-description={
+                  pending ? "미적용 · Enter 적용 · Esc 복원" : undefined
+                }
                 spellCheck={false}
               />
               {(pattern || glob) && (
@@ -781,10 +793,15 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
                   <X />
                 </IconBtn>
               )}
-              <button aria-label="키 검색">
-                <Search size={13} />
+              <button aria-label="키 검색" title="키 검색 (Enter)">
+                {pending ? <CornerDownLeft size={13} /> : <Search size={13} />}
               </button>
             </form>
+          )}
+          {isRedis && pending && (
+            <small className="pattern-pending" role="status">
+              <span>미적용</span> Enter 적용 · Esc 복원
+            </small>
           )}
           <ErrorBox error={error} />
           {note && <small>{note}</small>}

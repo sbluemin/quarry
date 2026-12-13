@@ -1,0 +1,217 @@
+import { test, expect } from "./ui-fixture.mjs";
+
+const button = (root, name) => root.getByRole("button", { name, exact: true });
+const work = (page) => page.locator(".workspace:not([hidden])");
+const cell = (page, name) =>
+  work(page).getByRole("gridcell", { name, exact: true }).first();
+const count = (page) => work(page).locator(".result-count");
+async function open(page, bridge, engine = "mysql", object = "orders") {
+  const profiles = await bridge.invoke("add_demos");
+  await page.goto("/");
+  const tree = page.locator(".source-tree");
+  await button(tree, profiles.find((p) => p.engine === engine).name).click();
+  await tree.getByTitle(object, { exact: true }).click();
+  await expect(work(page).getByRole("gridcell").first()).toBeVisible();
+  return work(page);
+}
+async function filter(page, text) {
+  const input = work(page).getByLabel("필터 조건");
+  await input.fill(text);
+  await input.press("Enter");
+}
+async function byCell(page, value, action) {
+  await cell(page, value).click({ button: "right" });
+  await work(page)
+    .getByRole("menu")
+    .getByRole("button", { name: action })
+    .click();
+}
+async function snap(page, name) {
+  if (process.env.QUARRY_SNAPSHOTS)
+    await page.screenshot({
+      path: "/tmp/quarry-result-" + name + ".png",
+      animations: "disabled",
+    });
+}
+test("MySQL · 셀 필터 조합과 이전 페이지 복구", async ({ page, bridge }) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const w = await open(page, bridge);
+  await w.getByLabel("페이지 행 수").selectOption("500");
+  await expect(count(page)).toHaveText("256행");
+  await byCell(page, "paid", "이 값으로 필터");
+  await expect(count(page)).toHaveText("70행");
+  await cell(page, "Web").click({ button: "right" });
+  await snap(page, "menu");
+  await w
+    .getByRole("menu")
+    .getByRole("button", { name: /기존 조건에 추가/ })
+    .click();
+  await expect(count(page)).toHaveText("29행");
+  const input = w.getByLabel("필터 조건");
+  const condition = await input.innerText();
+  expect(condition).toContain("AND");
+  await w.getByLabel("페이지 행 수").selectOption("25");
+  await expect(count(page)).toHaveText("25행");
+  await button(w, "다음 페이지").click();
+  await expect(count(page)).toHaveText("4행");
+  const row = await w.getByRole("gridcell").first().innerText();
+  await filter(page, "status = 'paid' AND chanell = 'Web'");
+  await expect(w.getByRole("alert")).toContainText("chanell");
+  await expect(w.locator(".result-body")).toHaveAttribute("inert", "");
+  await expect(w.locator(".result-foot")).toContainText("26 – 29");
+  await expect(button(w, "행 추가")).toBeDisabled();
+  await expect(button(w, "내보내기")).toBeDisabled();
+  await snap(page, "recovery");
+  await button(w, "필터 수정").click();
+  await expect
+    .poll(() => page.evaluate(() => window.getSelection().toString()))
+    .toBe("chanell");
+  await input.press("Escape");
+  await expect(input).toHaveText(condition);
+  await expect(w.getByRole("alert")).toHaveCount(0);
+  await expect(w.getByRole("gridcell").first()).toHaveText(row);
+  await expect(button(w, "행 추가")).toBeEnabled();
+  // Check the column names in structure view without re-running a failed draft.
+  await filter(page, "misspelled_column = 1");
+  await expect(w.getByRole("alert")).toBeVisible();
+  await button(w, "구조").click();
+  await expect(w.getByRole("columnheader", { name: "열 이름" })).toBeVisible();
+  await button(w, "데이터").click();
+  await expect(w.getByRole("gridcell").first()).toHaveText(row);
+  await expect(input).toHaveText("misspelled_column = 1");
+  await input.press("Escape");
+  await expect(input).toHaveText(condition);
+  await byCell(page, "paid", "이 값으로 교체");
+  await expect(input).not.toContainText("channel");
+  await byCell(page, "Web", "이 값 제외");
+  await expect(input).toContainText("NOT");
+  await expect(cell(page, "Web")).not.toBeVisible();
+});
+test("MongoDB · 중첩 AND와 OR, JSON 오류에서 마지막 성공 결과 복원", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge, "mongodb");
+  await filter(page, '{"customer.city":"서울"}');
+  await expect(count(page)).toHaveText("34행");
+  await byCell(page, "paid", /기존 조건에 추가/);
+  await expect(count(page)).toHaveText("10행");
+  await filter(page, '{"status":"paid",}');
+  await expect(w.getByRole("alert")).toContainText("쉼표");
+  await button(w, "이전 조건 복원").click();
+  await expect(w.getByLabel("필터 조건")).toContainText("$and");
+  await byCell(page, "paid", /또는 이 값 포함/);
+  await expect(count(page)).toHaveText("48행");
+  await expect(w.getByLabel("필터 조건")).toContainText("$or");
+});
+test("MySQL · 페이지 이동과 콘솔 재실행 후 차트 집계·정렬 유지", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge);
+  await button(w, "차트").click();
+  await w.getByLabel("그룹").selectOption({ label: "channel" });
+  await w.getByLabel("집계").selectOption({ label: "total_krw 합계" });
+  await button(w, "높은 값순").click();
+  await button(w, "다음 페이지").click();
+  await expect(w.locator(".result-foot")).toContainText("101 – 200");
+  await expect(w.locator(".bar-chart header")).toContainText("total_krw 합계");
+  await expect(button(w, "낮은 값순")).toBeVisible();
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  const run = async (where) => {
+    await editor.press("ControlOrMeta+a");
+    await page.keyboard.insertText(
+      "SELECT channel, SUM(total_krw) AS revenue FROM orders " +
+        where +
+        " GROUP BY channel;",
+    );
+    await editor.press("ControlOrMeta+Enter");
+  };
+  await run("");
+  await expect(count(page)).toHaveText("3행");
+  await button(w, "차트").click();
+  await w.getByLabel("집계").selectOption({ label: "revenue 합계" });
+  await run("WHERE status='paid'");
+  await expect(w.locator(".bar-chart")).toContainText("2,777,900");
+  await expect(w.locator(".bar-chart header")).toContainText("revenue 합계");
+});
+test("Redis · 새로고침 전후 상품 순위 점수 보존", async ({ page, bridge }) => {
+  const w = await open(page, bridge, "redis", "leaderboard:products");
+  await button(w, "차트").click();
+  await expect(w.locator(".bar-chart")).toContainText("931");
+  await page.keyboard.press("ControlOrMeta+r");
+  await expect(w.locator(".bar-chart")).toContainText("score 합계");
+  await expect(w.locator(".bar-chart")).toContainText("931");
+});
+test("MySQL · 선택행과 전체 내보내기, 페이지와 필터 범위 구분", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge);
+  await cell(page, "Q-10001").click();
+  await page.keyboard.press("Shift+ArrowDown");
+  const dialog = page.getByRole("dialog");
+  async function save(scope, format) {
+    await button(w, "내보내기").click();
+    await dialog.getByLabel("저장 범위").selectOption(scope);
+    await snap(page, "export-" + scope);
+    await button(dialog, format + " 저장").click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await save("selection", "JSON");
+  expect(JSON.parse(bridge.exports[0].data).map((r) => r.order_no)).toEqual([
+    "Q-10001",
+    "Q-10002",
+  ]);
+  await save("all", "CSV");
+  await expect(page.getByText(/256행을 CSV/)).toBeVisible();
+  await filter(page, "channel='Web'");
+  await expect(w.getByText("적용됨")).toBeVisible();
+  await button(w, "다음 페이지").click();
+  await expect(count(page)).toHaveText("3행");
+  await save("all", "JSON");
+  await expect(page.getByText(/103행을 JSON/)).toBeVisible();
+});
+
+test("콘솔 · 단일 조회 전체 내보내기 및 취소, 수정한 명령은 재실행하지 않음", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge);
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText("SELECT order_no FROM orders ORDER BY id;");
+  await editor.press("ControlOrMeta+Enter");
+  await expect(count(page)).toContainText("100행");
+  const dialog = page.getByRole("dialog");
+  await button(w, "결과 내보내기").click();
+  const scope = dialog.getByLabel("저장 범위");
+  await scope.selectOption("all");
+  const invoke = bridge.invoke;
+  let task;
+  bridge.invoke = async (cmd, args) => {
+    if (cmd === "export_all")
+      return await new Promise((resolve) => {
+        task = { id: args.job, resolve };
+      });
+    if (cmd === "cancel" && args.job === task?.id) {
+      task.resolve(null);
+      return null;
+    }
+    return invoke(cmd, args);
+  };
+  await button(dialog, "CSV 저장").click();
+  await expect.poll(() => Boolean(task)).toBeTruthy();
+  await button(dialog, "내보내기 취소").click();
+  await expect(scope).toBeEnabled();
+  bridge.invoke = invoke;
+  await button(dialog, "CSV 저장").click();
+  await expect(page.getByText(/256행을 CSV/)).toBeVisible();
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText("SELECT 1;");
+  await button(w, "결과 내보내기").click();
+  await expect(scope).toBeVisible();
+  await expect(scope.locator('option[value="all"]')).toHaveCount(0);
+});

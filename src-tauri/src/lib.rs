@@ -1,4 +1,5 @@
 pub mod drivers;
+pub mod export;
 mod guard;
 pub mod mcp;
 pub mod model;
@@ -216,6 +217,52 @@ fn export_name_handles_windows_objects() {
 }
 
 #[tauri::command]
+async fn export_all(
+    webview: tauri::Webview,
+    id: String,
+    job: String,
+    request: Request,
+    name: String,
+    format: String,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
+) -> Api<Option<u64>> {
+    if !matches!(format.as_str(), "json" | "csv") {
+        return Err("지원하지 않는 파일 형식입니다.".into());
+    }
+    let (profile, password) = {
+        let store = webview.state::<Profiles>();
+        let store = locked(&store)?;
+        let p = store.find(&id).map_err(error)?;
+        (p.clone(), store.password(p).map_err(error)?)
+    };
+    let channel = progress.map(|id| id.channel_on(webview.clone()));
+    let report = |n| {
+        if let Some(channel) = &channel {
+            let _ = channel.send(n);
+        }
+    };
+    let jobs = webview.state::<Jobs>();
+    let (tx, rx) = oneshot::channel();
+    locked(&jobs)?.insert(job.clone(), tx);
+    let file = rfd::AsyncFileDialog::new()
+        .add_filter(format.to_uppercase(), &[&format])
+        .set_file_name(export_name(&name, &format, cfg!(windows)))
+        .save_file()
+        .await;
+    let result = if let Some(file) = file {
+        tokio::select! {
+            biased;
+            _ = rx => Ok(None),
+            rows = export::save(&profile, &password, request, &format, file.path(), &report) => rows.map(Some).map_err(error),
+        }
+    } else {
+        Ok(None)
+    };
+    locked(&jobs)?.remove(&job);
+    result
+}
+
+#[tauri::command]
 async fn export_file(name: String, format: String, data: String) -> Api<bool> {
     if !matches!(format.as_str(), "json" | "csv" | "sql" | "txt") {
         return Err("지원하지 않는 파일 형식입니다.".into());
@@ -367,6 +414,7 @@ pub fn launch() {
             test_profile,
             run,
             cancel,
+            export_all,
             export_file
         ])
         .build(tauri::generate_context!())

@@ -179,7 +179,41 @@ impl Fixture {
         let out = self
             .console("SELECT 1 AS value_a; SELECT 2 AS value_b;".into())
             .await?;
-        ensure!(out.rows == vec![vec![json!(1)]] && !out.message.is_empty());
+        ensure!(out.rows == vec![vec![json!(1)]] && out.columns[0].name == "value_a");
+        ensure!(out.extra_results.len() == 1 && out.message.is_empty());
+        let second = &out.extra_results[0];
+        ensure!(second.rows == vec![vec![json!(2)]] && second.columns[0].name == "value_b");
+        let batch = self
+            .call(Request {
+                confirmed: true,
+                limit: 1,
+                query: "SELECT 0 AS empty_col WHERE 1 = 0;
+                    SELECT 1 AS limited_col UNION ALL SELECT 2;
+                    SELECT 'a;b' AS text_col, NULL AS nullable_col;"
+                    .into(),
+                ..self.request("execute")
+            })
+            .await?;
+        ensure!(batch.rows.is_empty() && !batch.more && batch.columns[0].name == "empty_col");
+        ensure!(batch.extra_results.len() == 2);
+        let second = &batch.extra_results[0];
+        ensure!(second.rows.len() == 1 && second.more);
+        let third = &batch.extra_results[1];
+        ensure!(!third.more && third.rows == vec![vec![json!("a;b"), Value::Null]]);
+        let mixed = self
+            .console(format!(
+                "UPDATE {} SET note='batch'; SELECT 3 AS after_write; SELECT 4 AS last_col",
+                self.name
+            ))
+            .await?;
+        ensure!(mixed.rows == vec![vec![json!(3)]] && mixed.extra_results.len() == 1);
+        ensure!(mixed.extra_results[0].rows == vec![vec![json!(4)]]);
+        ensure!(mixed.affected == if is_ms { None } else { Some(2) });
+        let failed = self.console("SELECT 1; SELECT missing_col;".into()).await;
+        ensure!(
+            failed.is_err(),
+            "a later statement failed but the batch succeeded"
+        );
         if is_ms {
             let out = self
                 .console(

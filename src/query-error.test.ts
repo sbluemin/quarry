@@ -1,0 +1,73 @@
+import { expect, it } from "vitest";
+import { diagnostic, errorRange } from "./query-error";
+
+const maria = "ERROR 1054 (42S22): Unknown column 'total_amount' in 'SELECT'";
+const wrapped = "Server error: `" + maria + "': " + maria;
+const sqlServer =
+  "Token error: 'Invalid column name 'total_amount'.' on server local executing  on line 2 (code: 207, state: 1, class: 16)";
+const query = "SELECT channel,\n  SUM(total_amount) AS revenue FROM orders;";
+
+it("identifies schema errors without repeating driver wrappers", () => {
+  for (const raw of [wrapped, sqlServer]) {
+    const report = diagnostic(raw);
+    expect(report.summary).toBe("존재하지 않는 열입니다 · total_amount");
+    expect(report.identifier).toBe("total_amount");
+  }
+  expect(diagnostic(sqlServer).line).toBe(2);
+  expect(diagnostic("연결을 확인하세요.").summary).toBe("연결을 확인하세요.");
+});
+
+it("locates the failing identifier within the executed selection only", () => {
+  const source = query + "\n" + query;
+  const failed = { query, source, from: query.length + 1 };
+  const anchor = source.lastIndexOf("total_amount");
+  expect(errorRange(sqlServer, failed, source)).toEqual({
+    anchor,
+    head: anchor + "total_amount".length,
+  });
+  expect(errorRange(wrapped, failed, source + " ")).toBeUndefined();
+  expect(
+    errorRange("응답 대기를 취소했습니다.", failed, source),
+  ).toBeUndefined();
+});
+
+it("resolves short fields and filters with generated SQL line numbers", () => {
+  const query = "total_amount >= 42";
+  const raw = sqlServer.replace("total_amount", "o.total_amount");
+  expect(errorRange(raw, { query, source: query }, query)).toEqual({
+    anchor: 0,
+    head: 12,
+  });
+});
+
+it("maps byte offsets to code units for Korean and emoji in JSON", () => {
+  const source = '{"status":"김민서😀", }';
+  const start = source.indexOf("}");
+  const column = new TextEncoder().encode(source.slice(0, start)).length + 1;
+  const raw =
+    "JSON 문법을 확인하세요.: trailing comma at line 1 column " + column;
+  expect(diagnostic(raw).summary).toContain("쉼표");
+  const comma = source.indexOf(",");
+  expect(errorRange(raw, { query: source, source }, source)).toEqual({
+    anchor: comma,
+    head: comma + 1,
+  });
+});
+
+it("jumps to the first non-space on a known line when no token is available", () => {
+  const raw =
+    "ERROR 1064 (42000): You have an error in your SQL syntax near '' at line 2";
+  expect(errorRange(raw, { query, source: query }, query)).toEqual({
+    anchor: query.indexOf("SUM"),
+  });
+});
+
+it("skips same-named literal text and partial matches inside SQL tokens", () => {
+  const source = "SELECT 's', orders.s FROM orders";
+  const raw = "ERROR 1054 (42S22): Unknown column 's' in 'SELECT'";
+  const anchor = source.indexOf(".s") + 1;
+  expect(errorRange(raw, { query: source, source }, source)).toEqual({
+    anchor,
+    head: anchor + 1,
+  });
+});

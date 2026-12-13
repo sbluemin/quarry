@@ -1,0 +1,69 @@
+.result-tabs {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 3px 12px 5px;
+  gap: 4px;
+  flex: none;
+  background: var(--bg);
+}
+.result-tabs button {
+  background: transparent;
+  height: 27px;
+  padding: 0 9px;
+  font-size: 12px;
+  border: 0;
+  color: var(--muted);
+}
+.result-tabs button[aria-selected="true"] {
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+.result-tabs .ell {
+  max-width: 130px;
+  font-family: var(--mono);
+}
+.result-tabs small {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.export-body {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.export-body label,
+.export-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.export-body label select {
+  flex: 1;
+}
+.export-body small {
+  color: var(--muted);
+}
+.export-body pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--input);
+  max-height: 110px;
+  overflow: auto;
+  padding: 8px;
+}
+.export-body .error {
+  overflow-wrap: anywhere;
+}
+.workerror .actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.workerror .query-error {
+  min-width: min(240px, 42%);
+}
+.result-foot .stale {
+  flex: none;
+}

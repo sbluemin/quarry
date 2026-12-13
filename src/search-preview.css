@@ -1,0 +1,20 @@
+.cell-match {
+  display: inline-flex;
+  vertical-align: middle;
+  max-width: 100%;
+  line-height: 1.5;
+}
+.cell-match > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cell-match > mark {
+  flex: none;
+  max-width: 100%;
+}
+.cell-match mark,
+.snippet-open mark {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--chart-orange) 35%, var(--panel));
+  border-radius: 2px;
+}

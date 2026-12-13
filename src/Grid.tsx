@@ -42,6 +42,12 @@ import {
 import { IconBtn, Modal } from "./ui";
 import { numeric, summarize } from "./grid-summary";
 import { formatJson } from "./formatJson";
+import { CellMatch, type TextHit } from "./SearchPreview";
+import {
+  composeFilter,
+  type ChartSettings,
+  type FilterMode,
+} from "./resultState";
 
 import "./grid.css";
 
@@ -50,11 +56,16 @@ const ROW_HEIGHT = 30;
 const HEADER_HEIGHT = 33;
 
 type Point = { row: number; col: number };
-export type Selection = Point & { anchor?: Point; reveal?: boolean };
+export type Selection = Point & {
+  anchor?: Point;
+  reveal?: boolean;
+  match?: TextHit;
+};
 type Props = {
   engine: Engine;
   empty?: React.ReactNode;
   filter?: (condition: string) => void;
+  condition?: string;
   edit?: () => void;
   data: GridData;
   start: number;
@@ -62,7 +73,7 @@ type Props = {
   desc: boolean;
   onSort?: (name: string) => void;
   selection?: Selection;
-  searchMatch?: Point & { seq: number };
+  searchMatch?: Selection & { seq: number };
   select: (s: Selection) => void;
   inspect: () => void;
   notify: (s: string) => void;
@@ -166,10 +177,11 @@ const tones: Record<string, string> = {
   cancelled: "red",
   canceled: "red",
 };
-function Cell({ v, c }: { v: unknown; c: Column }) {
-  if (v == null)
-    return <span className="null">{v === null ? "NULL" : "—"}</span>;
+function Cell({ v, c, match }: { v: unknown; c: Column; match?: TextHit }) {
   const raw = display(v);
+  const hit = match && <CellMatch text={raw} hit={match} />;
+  if (v == null)
+    return <span className="null">{hit ?? (v === null ? "NULL" : "—")}</span>;
   if (
     /^(status|state)$/i.test(c.name) &&
     Object.hasOwn(tones, raw.toLowerCase())
@@ -177,7 +189,7 @@ function Cell({ v, c }: { v: unknown; c: Column }) {
     return (
       <span className={"pill " + tones[raw.toLowerCase()]}>
         <i />
-        {raw}
+        {hit ?? raw}
       </span>
     );
   return (
@@ -190,7 +202,7 @@ function Cell({ v, c }: { v: unknown; c: Column }) {
             : ""
       }
     >
-      {raw.slice(0, 600)}
+      {hit ?? raw.slice(0, 600)}
     </span>
   );
 }
@@ -353,6 +365,7 @@ export function Grid({
   empty,
   engine,
   filter,
+  condition = "",
   edit,
   data,
   selection,
@@ -373,6 +386,18 @@ export function Grid({
     selection && filter && !selection.anchor
       ? equality(engine, columns[selection.col]?.name ?? "", current)
       : null;
+  function cellFilter(mode: FilterMode) {
+    if (!predicate || !filter || !selection) return;
+    filter(
+      composeFilter(
+        engine,
+        condition,
+        predicate,
+        mode,
+        equality(engine, columns[selection.col].name, null),
+      ),
+    );
+  }
   function copyCells(headers = false) {
     if (!selection) return;
     const text =
@@ -386,7 +411,7 @@ export function Grid({
   function showMenu(x: number, y: number) {
     setMenu({
       x: Math.max(6, Math.min(window.innerWidth - 252, x)),
-      y: Math.max(6, Math.min(window.innerHeight - 249, y)),
+      y: Math.max(6, Math.min(window.innerHeight - (condition ? 342 : 280), y)),
     });
   }
   useEffect(() => {
@@ -846,7 +871,15 @@ export function Grid({
                     }}
                     title={display(value).slice(0, 700)}
                   >
-                    <Cell c={c} v={value} />
+                    <Cell
+                      c={c}
+                      v={value}
+                      match={
+                        searchMatch?.row === r && searchMatch.col === i
+                          ? searchMatch.match
+                          : undefined
+                      }
+                    />
                   </div>
                 );
               })}
@@ -914,12 +947,43 @@ export function Grid({
               : "행을 JSON으로 복사"}
           </button>
           {filter && !selection.anchor && (
-            <button
-              disabled={!predicate}
-              onClick={() => predicate && filter(predicate)}
-            >
-              <Filter size={14} />이 값으로 필터
-            </button>
+            <>
+              {condition && (
+                <>
+                  <button
+                    disabled={!predicate}
+                    onClick={() => cellFilter("and")}
+                  >
+                    <Filter size={14} />
+                    기존 조건에 추가
+                    <span className="spacer" />
+                    <kbd>AND</kbd>
+                  </button>
+                  <button
+                    disabled={!predicate}
+                    onClick={() => cellFilter("or")}
+                  >
+                    <Filter size={14} />
+                    또는 이 값 포함
+                    <span className="spacer" />
+                    <kbd>OR</kbd>
+                  </button>
+                </>
+              )}
+              <button
+                disabled={!predicate}
+                onClick={() => cellFilter("replace")}
+              >
+                <Filter size={14} />
+                {condition ? "이 값으로 교체" : "이 값으로 필터"}
+              </button>
+              <button
+                disabled={!predicate}
+                onClick={() => cellFilter("exclude")}
+              >
+                <X size={14} />이 값 제외
+              </button>
+            </>
           )}
           {!selection.anchor && (
             <button onClick={() => selectColumn(selection.col)}>
@@ -1225,17 +1289,17 @@ function FullValue({
     </Modal>
   );
 }
-export function Chart({ data }: { data: GridData }) {
+export function Chart({
+  data,
+  settings,
+  update,
+}: {
+  data: GridData;
+  settings: ChartSettings;
+  update: (settings: ChartSettings) => void;
+}) {
   const { columns, rows } = data;
-  const [group, setGroup] = useState(() =>
-    Math.max(
-      0,
-      columns.findIndex((c) =>
-        /^(status|category|city|state|type|channel)$/i.test(c.name),
-      ),
-    ),
-  );
-  const [metric, setMetric] = useState(-1);
+  const { group, metric, ascending } = settings;
   const groups = useMemo(() => {
     const values = new Map<string, { label: string; n: number }>();
     for (const row of rows) {
@@ -1249,8 +1313,8 @@ export function Chart({ data }: { data: GridData }) {
         value === undefined ? "(필드 없음)" : display(value) || "(비어 있음)";
       values.set(key, { label, n: (values.get(key)?.n ?? 0) + n });
     }
-    return [...values].sort((a, b) => b[1].n - a[1].n);
-  }, [rows, group, metric]);
+    return [...values].sort((a, b) => (ascending ? 1 : -1) * (a[1].n - b[1].n));
+  }, [rows, group, metric, ascending]);
   const bars = groups.slice(0, 30);
   const min = Math.min(0, ...bars.map(([, v]) => v.n));
   const max = Math.max(0, ...bars.map(([, v]) => v.n));
@@ -1263,7 +1327,10 @@ export function Chart({ data }: { data: GridData }) {
       <div>
         <label>
           그룹
-          <select value={group} onChange={(e) => setGroup(+e.target.value)}>
+          <select
+            value={group}
+            onChange={(e) => update({ ...settings, group: +e.target.value })}
+          >
             {columns.map((c, i) => (
               <option key={i} value={i}>
                 {c.name}
@@ -1273,7 +1340,10 @@ export function Chart({ data }: { data: GridData }) {
         </label>
         <label>
           집계
-          <select value={metric} onChange={(e) => setMetric(+e.target.value)}>
+          <select
+            value={metric}
+            onChange={(e) => update({ ...settings, metric: +e.target.value })}
+          >
             <option value={-1}>행 수</option>
             {columns.map(
               (c, i) =>
@@ -1285,11 +1355,19 @@ export function Chart({ data }: { data: GridData }) {
             )}
           </select>
         </label>
+        <button
+          className="plain"
+          onClick={() => update({ ...settings, ascending: !ascending })}
+        >
+          {ascending ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
+          {ascending ? "낮은 값순" : "높은 값순"}
+        </button>
         <span className="spacer" />
         <small>
           현재 페이지 {rows.length.toLocaleString()}행 ·{" "}
           {groups.length.toLocaleString()}개 그룹
-          {groups.length > 30 && " 중 상위 30개"}
+          {groups.length > 30 &&
+            (ascending ? " 중 하위 30개" : " 중 상위 30개")}
         </small>
       </div>
       <article className={"bar-chart" + (counts ? " counts" : "")}>

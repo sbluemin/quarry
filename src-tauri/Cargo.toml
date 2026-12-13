@@ -1,6 +1,6 @@
 [package]
 name = "dbtool"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [lib]
@@ -29,6 +29,7 @@ redis = { version="1.8", default-features=false, features= ["cluster-async", "to
 # Windows needs TaskDialog for the named "keep editing" and "discard" buttons.
 rfd = { version = "0.17", features = ["common-controls-v6"] }
 sqlparser = "0.64"
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"

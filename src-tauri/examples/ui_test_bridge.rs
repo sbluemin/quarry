@@ -58,8 +58,8 @@ fn accept(store: &mut Store, jobs: &mut Jobs, seq: u64, input: &Value) -> Result
             }
             Value::Null
         }
-        "run" | "test_profile" => {
-            let (p, request) = if cmd == "run" {
+        "run" | "test_profile" | "export_all" => {
+            let (p, request) = if cmd != "test_profile" {
                 (
                     demo(store, id)?,
                     serde_json::from_value(args["request"].clone())?,
@@ -87,10 +87,26 @@ fn accept(store: &mut Store, jobs: &mut Jobs, seq: u64, input: &Value) -> Result
             ensure!(!jobs.cancel.contains_key(&job), "Duplicate job");
             let (tx, rx) = oneshot::channel();
             jobs.cancel.insert(job.clone(), tx);
+            let export = (cmd == "export_all")
+                .then(|| args["format"].as_str().unwrap_or_default().to_string());
             jobs.tasks.spawn(async move {
-                let result = tokio::select! {
-                    _ = rx => Err(anyhow::anyhow!("응답 대기를 취소했습니다. 변경 명령은 서버에서 결과를 확인하세요.")),
-                    out = dispatch(&p, &secret, request) => out.map(|v| json!(v)),
+                let result = if let Some(format) = export {
+                    let write = async {
+                        // Never accept a filesystem path from the test page.
+                        let dir = tempfile::tempdir()?;
+                        let file = dir.path().join("test-export");
+                        let n = dbtool_lib::export::save(&p, &secret, request, &format, &file, &|_| {}).await?;
+                        Ok(json!(n))
+                    };
+                    tokio::select! {
+                        _ = rx => Ok(Value::Null),
+                        result = write => result,
+                    }
+                } else {
+                    tokio::select! {
+                        _ = rx => Err(anyhow::anyhow!("응답 대기를 취소했습니다. 변경 명령은 서버에서 결과를 확인하세요.")),
+                        out = dispatch(&p, &secret, request) => out.map(|v| json!(v)),
+                    }
                 };
                 (seq, job, result)
             });

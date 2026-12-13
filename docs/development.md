@@ -30,7 +30,7 @@ npm start
 
 Windows 설치 파일은 `src-tauri/target/release/bundle/nsis/`에, macOS 앱은 `src-tauri/target/release/bundle/macos/Quarry.app`에 생성됩니다. 기존 앱을 종료한 뒤 Finder에서 새 앱을 사용자 응용 프로그램 폴더로 복사할 수 있습니다. 로컬 임시 서명이며 Apple Developer ID 서명이나 공증은 포함되지 않습니다.
 
-UI 테스트는 테스트 프로세스와 Rust 예제를 표준 입출력으로 연결합니다. 테스트마다 임시 연결 목록을 사용하고 Docker 데모 주소만 허용합니다. 파일 내보내기는 생성된 내용을 메모리에서 검사합니다. 설치본에서도 macOS 저장 대화상자를 통해 주문 100행을 CSV로 저장한 뒤 행 수와 한글 값을 확인했습니다.
+UI 테스트는 테스트 프로세스와 Rust 예제를 표준 입출력으로 연결합니다. 테스트마다 임시 연결 목록을 사용하고 Docker 데모 주소만 허용합니다. 선택 행과 페이지 내보내기는 메모리에서 검사하고, 전체 내보내기는 Rust가 임시 디렉터리에 작성해 검증합니다. 설치본에서도 macOS 저장 대화상자를 통해 주문 100행을 CSV로 저장한 뒤 행 수와 한글 값을 확인했습니다.
 
 ## GitHub 릴리스
 
@@ -98,10 +98,13 @@ Microsoft의 [2026 Dark](https://github.com/microsoft/vscode/blob/main/extension
 ## 작업 영역 상태와 전환
 
 - 탭 순서를 바꿀 때 Workspace의 키는 바꾸지 않습니다. 일괄 닫기 대상은 `closableTabs`로 계산합니다. 닫은 탭은 메모리에 최대 10개만 두고 결과 데이터와 실행 요청은 보관하지 않습니다.
-- 콘솔은 실행 시점의 명령, 편집기 원문, 행 제한을 함께 보관합니다. 확인 후에도 같은 요청을 사용하고, 이전 결과를 보여 주는 동안 내보내기와 표 조작을 막습니다.
-- 표·JSON·차트는 처음 선택할 때 마운트하고 같은 응답에서 다시 볼 때 상태를 보존합니다. 새 응답이 오면 `outputId`가 변경되어 보기별 상태를 초기화합니다.
+- 콘솔은 실행 시점의 명령, 편집기 원문, 행 제한을 함께 보관합니다. 확인 후에도 같은 요청을 사용하고, 실행 대기 중에는 내보내기와 표 조작을 막습니다. SQL 결과 집합은 첫 응답과 같은 구조의 `extraResults` 배열로 확장합니다.
+- 표·JSON·차트는 처음 선택할 때 마운트하고 같은 응답에서 다시 볼 때 상태를 보존합니다. 새 응답은 `outputId`로 분리합니다. 결과별 차트 설정은 열 이름·타입·동일 이름의 등장 순서로 다시 연결합니다.
 - 애니메이션은 화면 단위로 적용합니다. 가상화한 행과 셀에는 적용하지 않습니다. 시스템의 `prefers-reduced-motion` 또는 앱의 `reduceMotion` 중 하나라도 켜지면 전환 효과를 끕니다.
 - `dev/navigation.e2e.mjs`는 탭 순서와 미저장 탭 보호, 복구, 복사, 시스템과 앱의 동작 줄이기를 검증합니다. `dev/workbench-panels.e2e.mjs`는 확대·복원, 실행 오류, 확인 대기 중 편집, 보기 전환, 셀 검색을 다룹니다.
+
+- 전체 내보내기는 `src/ExportDialog.tsx`와 `src-tauri/src/export.rs`가 처리합니다. SQL과 MongoDB는 한 번 연 커서에서 읽습니다. MongoDB CSV는 나중에 등장하는 필드를 반영하려고 임시 파일에 수집하므로 여유 공간이 필요합니다. 열 16,384개 또는 열 이름 합계 16 MiB를 넘으면 JSON을 사용하세요. Redis는 읽는 동안 키가 바뀌면 일관된 스냅샷을 보장하지 않습니다.
+- `dev/results.e2e.mjs`, `dev/multi-results.e2e.mjs`, `dev/search-feedback.e2e.mjs`에서 필터·검색·차트·다중 결과·저장 범위를 확인합니다. `src-tauri/tests/export.rs`에서 실제 파일과 취소 동작을 검사합니다.
 
 ## 회귀 테스트
 

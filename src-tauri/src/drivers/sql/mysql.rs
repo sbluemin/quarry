@@ -32,6 +32,33 @@ pub(super) async fn connect(
     Ok(Conn::new(opts).await?)
 }
 
+pub(super) async fn export(
+    client: &mut Conn,
+    query: &str,
+    writer: &mut crate::export::Writer<'_>,
+) -> Result<()> {
+    let mut result = client.query_iter(query).await?;
+    let columns = result.columns_ref().to_vec();
+    writer
+        .columns(columns.iter().map(|c| c.name_str().into_owned()).collect())
+        .await?;
+    while let Some(row) = result.next().await? {
+        let values = row
+            .unwrap()
+            .into_iter()
+            .zip(&columns)
+            .map(|(v, c)| value(v, c))
+            .collect::<Result<_>>()?;
+        writer.row(values).await?;
+    }
+    ensure!(
+        result.columns().is_none(),
+        "하나의 조회 결과만 내보낼 수 있습니다."
+    );
+    result.drop_result().await?;
+    Ok(())
+}
+
 impl Session for Conn {
     const DIALECT: Dialect = Dialect::Mysql;
 
@@ -93,50 +120,40 @@ impl Session for Conn {
                 .await?;
         }
         let mut result = self.query_iter(sql).await?;
-        let mut out = Output::default();
-        let mut size = 0;
-        loop {
-            let columns = result.columns_ref().to_vec();
-            let collect = !columns.is_empty() && out.columns.is_empty();
+        let mut sets = ResultSets::new(limit);
+        while let Some(columns) = result.columns() {
             if columns.is_empty() {
-                out.affected = Some(out.affected.unwrap_or_default() + result.affected_rows());
-            } else if collect {
-                out.columns = columns
-                    .iter()
-                    .map(|col| Column {
-                        name: col.name_str().into_owned(),
-                        kind: type_name(col),
-                        nullable: !col.flags().contains(ColumnFlags::NOT_NULL_FLAG),
-                        ..Default::default()
-                    })
-                    .collect();
+                *sets.affected.get_or_insert(0) += result.affected_rows();
             } else {
-                out.message = "첫 번째 결과만 표시합니다.".into();
+                sets.begin(
+                    columns
+                        .iter()
+                        .map(|col| Column {
+                            name: col.name_str().into_owned(),
+                            kind: type_name(col),
+                            nullable: !col.flags().contains(ColumnFlags::NOT_NULL_FLAG),
+                            ..Default::default()
+                        })
+                        .collect(),
+                )?;
             }
             while let Some(row) = result.next().await? {
-                if !collect {
-                    continue;
+                let kept = sets.row(|| {
+                    row.unwrap()
+                        .into_iter()
+                        .zip(columns.iter())
+                        .map(|(v, c)| value(v, c))
+                        .collect()
+                })?;
+                if !kept && read_console {
+                    return Ok(sets.finish());
                 }
-                if out.rows.len() >= limit {
-                    out.more = true;
-                    if read_console {
-                        return Ok(out);
-                    }
-                    continue;
-                }
-                let row = row
-                    .unwrap()
-                    .into_iter()
-                    .zip(&columns)
-                    .map(|(v, c)| value(v, c))
-                    .collect::<Result<_>>()?;
-                push_row(&mut out, row, &mut size)?;
-            }
-            if result.is_empty() && result.columns().is_none() {
-                break;
             }
         }
-        Ok(out)
+        // A failed later statement has no metadata but leaves a pending
+        // server error. Consume it before reporting that the batch succeeded.
+        result.drop_result().await?;
+        Ok(sets.finish())
     }
 
     async fn change(&mut self, statement: Statement) -> Result<u64> {

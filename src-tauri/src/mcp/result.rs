@@ -15,7 +15,10 @@ pub(super) fn compact(
     if let Some(n) = out.affected {
         data["affected"] = json!(n);
     }
-    if !out.message.is_empty() {
+    if !out.extra_results.is_empty() {
+        // The compact MCP response intentionally contains just one grid.
+        data["note"] = json!("Only the first result set is shown.");
+    } else if !out.message.is_empty() {
         data["note"] = Value::String(out.message);
     }
     if !out.cursor.is_empty() {
@@ -89,6 +92,24 @@ pub(super) fn compact(
 mod tests {
     use super::*;
     use crate::model::Column;
+
+    #[test]
+    fn extra_grids_do_not_expand_the_compact_response() {
+        let out = Output {
+            columns: vec![Column::default()],
+            rows: vec![vec![json!(1)]],
+            extra_results: vec![Output {
+                columns: vec![Column::default()],
+                rows: vec![vec![json!(2)]],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let data = compact(out, &Engine::Mysql, true, MAX_BYTES).unwrap();
+        assert_eq!(data["rows"], json!([[1]]));
+        assert!(data.get("extraResults").is_none());
+        assert!(data["note"].is_string());
+    }
 
     #[test]
     fn preserve_precision_and_name_unaliased_columns() {

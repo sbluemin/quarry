@@ -144,6 +144,53 @@ fn columns(names: &[&str]) -> Vec<Column> {
         .collect()
 }
 
+pub(crate) async fn export(
+    p: &Profile,
+    password: &str,
+    mut r: Request,
+    writer: &mut crate::export::Writer<'_>,
+) -> Result<()> {
+    ensure!(
+        r.action == "browse",
+        "Redis 전체 내보내기는 키의 데이터 탭에서 사용할 수 있습니다."
+    );
+    let session = Session::connect(p, password, &r.database).await?;
+    let mut expected = None;
+    loop {
+        let page = keys::browse(&session, &r).await?;
+        let metadata = &page.documents[0];
+        let kind = metadata["type"]
+            .as_str()
+            .context("키 유형을 확인할 수 없습니다.")?;
+        let size = metadata["size"]
+            .as_u64()
+            .context("키 크기를 확인할 수 없습니다.")?;
+        let count = if kind == "string" { 1 } else { size };
+        let changed = "내보내기 도중 키가 변경되었습니다. 다시 시도하세요.";
+        if let Some((ref initial, total)) = expected {
+            ensure!(initial == kind && total == count, changed);
+        } else {
+            expected = Some((kind.to_owned(), count));
+            writer
+                .columns(page.columns.into_iter().map(|c| c.name).collect())
+                .await?;
+        }
+        r.offset += page.rows.len();
+        ensure!(r.offset as u64 <= count, changed);
+        for row in page.rows {
+            writer.row(row).await?;
+        }
+        if !page.more {
+            ensure!(r.offset as u64 == count, changed);
+            return Ok(());
+        }
+        if !page.cursor.is_empty() {
+            ensure!(r.cursor != page.cursor, changed);
+            r.cursor = page.cursor;
+        }
+    }
+}
+
 pub async fn run(p: &Profile, password: &str, r: &Request) -> Result<Output> {
     let write = matches!(r.action.as_str(), "insert" | "update" | "delete")
         || (r.action == "execute" && !is_read_query(&r.query));

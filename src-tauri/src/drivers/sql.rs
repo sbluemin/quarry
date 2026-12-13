@@ -39,6 +39,48 @@ pub async fn run(p: &Profile, password: &str, r: &Request) -> Result<Output> {
     }
 }
 
+// Read a single cursor instead of replaying OFFSET pages. This also works
+// when a table has no unique key or the order contains duplicate values.
+pub(crate) async fn export(
+    p: &Profile,
+    password: &str,
+    r: &Request,
+    writer: &mut crate::export::Writer<'_>,
+) -> Result<()> {
+    match p.engine {
+        Engine::Mysql | Engine::Mariadb => {
+            let mut client = mysql::connect(p, password, &r.database, true).await?;
+            let query = export_query(&mut client, r).await?;
+            mysql::export(&mut client, &query, writer).await
+        }
+        Engine::Sqlserver => {
+            let mut client = sqlserver::connect(p, password, &r.database).await?;
+            let query = export_query(&mut client, r).await?;
+            sqlserver::export(&mut client, &query, writer).await
+        }
+        _ => bail!("SQL 연결이 아닙니다."),
+    }
+}
+
+async fn export_query<C: Session>(client: &mut C, r: &Request) -> Result<String> {
+    if r.action == "execute" {
+        return Ok(r.query.clone());
+    }
+    ensure!(
+        !r.database.is_empty() && !r.object.is_empty(),
+        "데이터베이스와 테이블을 선택하세요."
+    );
+    let dialect = C::DIALECT;
+    let schema = dialect.schema(&r.database, &r.schema);
+    let columns = client.describe(schema, &r.object).await?;
+    ensure!(
+        !columns.is_empty(),
+        "테이블을 찾을 수 없거나 열람 권한이 없습니다."
+    );
+    let table = format!("{}.{}", dialect.ident(schema), dialect.ident(&r.object));
+    dialect.select(r, &table, &columns)
+}
+
 trait Session {
     const DIALECT: Dialect;
     async fn version(&mut self) -> Result<String>;
@@ -72,11 +114,7 @@ async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Re
                 "데이터베이스와 테이블을 선택하세요."
             );
             let dialect = C::DIALECT;
-            let schema = match dialect {
-                Dialect::Mysql => database,
-                Dialect::SqlServer if r.schema.is_empty() => "dbo",
-                Dialect::SqlServer => &r.schema,
-            };
+            let schema = dialect.schema(database, &r.schema);
             let table = format!("{}.{}", dialect.ident(schema), dialect.ident(&r.object));
             let columns = client.describe(schema, &r.object).await?;
             ensure!(
@@ -116,6 +154,14 @@ fn column<'a>(cols: &'a [Column], name: &str) -> Result<&'a Column> {
 }
 
 impl Dialect {
+    fn schema<'a>(self, database: &'a str, schema: &'a str) -> &'a str {
+        match self {
+            Self::Mysql => database,
+            Self::SqlServer if schema.is_empty() => "dbo",
+            Self::SqlServer => schema,
+        }
+    }
+
     fn ident(self, raw: &str) -> String {
         match self {
             Self::Mysql => format!("`{}`", raw.replace('`', "``")),
@@ -131,7 +177,7 @@ impl Dialect {
             .join(", ")
     }
 
-    fn browse(self, r: &Request, table: &str, cols: &[Column], count: usize) -> Result<String> {
+    fn select(self, r: &Request, table: &str, cols: &[Column]) -> Result<String> {
         let fields = self.fields(cols);
         let mut sql = format!("SELECT {fields}\nFROM {table}");
         let filter = r.filter.trim();
@@ -159,6 +205,11 @@ impl Dialect {
         } else if self == Self::SqlServer {
             sql.push_str("\nORDER BY (SELECT NULL)");
         }
+        Ok(sql)
+    }
+
+    fn browse(self, r: &Request, table: &str, cols: &[Column], count: usize) -> Result<String> {
+        let mut sql = self.select(r, table, cols)?;
         let offset = r.offset;
         sql.push_str(&match self {
             Self::Mysql => format!("\nLIMIT {count} OFFSET {offset}"),
@@ -401,16 +452,87 @@ fn integer(n: i64) -> Value {
     }
 }
 
-fn push_row(out: &mut Output, row: Vec<Value>, size: &mut usize) -> Result<()> {
-    *size += row
-        .iter()
-        .map(|v| v.as_str().map_or(16, str::len))
-        .sum::<usize>();
-    ensure!(
-        *size <= 16 * 1024 * 1024,
-        "결과가 16 MB를 초과합니다. 조회할 열 또는 행을 줄이세요."
-    );
-    out.rows.push(row);
+const MAX_SETS: usize = 32;
+const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+// Use the server's result boundaries. SQL text can contain semicolons inside
+// literals, and even one procedure call can return several grids.
+struct ResultSets {
+    grids: Vec<Output>,
+    limit: usize,
+    remaining: usize,
+    affected: Option<u64>,
+    omitted: bool,
+}
+
+impl ResultSets {
+    fn new(limit: usize) -> Self {
+        Self {
+            grids: Vec::new(),
+            limit,
+            remaining: MAX_BYTES,
+            affected: None,
+            omitted: false,
+        }
+    }
+
+    fn begin(&mut self, columns: Vec<Column>) -> Result<()> {
+        if self.grids.len() == MAX_SETS {
+            self.omitted = true;
+            return Ok(());
+        }
+        // A SELECT with no rows still has metadata and deserves its own tab.
+        charge(&mut self.remaining, serde_json::to_vec(&columns)?.len())?;
+        self.grids.push(Output {
+            columns,
+            ..Default::default()
+        });
+        Ok(())
+    }
+
+    // Defer decoding discarded rows. Only single, guarded reads can safely
+    // stop here. A confirmed batch must still be drained for later results/errors.
+    fn row(&mut self, decode: impl FnOnce() -> Result<Vec<Value>>) -> Result<bool> {
+        if self.omitted {
+            return Ok(false);
+        }
+        let grid = self
+            .grids
+            .last_mut()
+            .context("결과의 열 정보를 찾을 수 없습니다.")?;
+        if grid.rows.len() >= self.limit {
+            grid.more = true;
+            return Ok(false);
+        }
+        let row = decode()?;
+        let bytes = row
+            .iter()
+            .map(|v| v.as_str().map_or(16, |s| s.len().max(16)))
+            .sum::<usize>();
+        charge(&mut self.remaining, bytes)?;
+        grid.rows.push(row);
+        Ok(true)
+    }
+
+    fn finish(mut self) -> Output {
+        let mut out = if self.grids.is_empty() {
+            Output::default()
+        } else {
+            self.grids.remove(0)
+        };
+        out.affected = self.affected;
+        out.extra_results = self.grids;
+        if self.omitted {
+            out.message = format!("처음 {MAX_SETS}개 결과만 표시합니다.");
+        }
+        out
+    }
+}
+
+fn charge(remaining: &mut usize, bytes: usize) -> Result<()> {
+    *remaining = remaining
+        .checked_sub(bytes)
+        .context("결과가 16 MB를 초과합니다. 조회할 열 또는 행을 줄이세요.")?;
     Ok(())
 }
 
@@ -418,6 +540,49 @@ fn push_row(out: &mut Output, row: Vec<Value>, size: &mut usize) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn grids_have_independent_limits_and_flat_wire_format() -> Result<()> {
+        let mut sets = ResultSets::new(1);
+        sets.begin(columns().to_vec())?;
+        assert!(sets.row(|| Ok(vec![json!(1), Value::Null]))?);
+        assert!(!sets.row(|| panic!("over-limit row was decoded"))?);
+        sets.begin(columns().to_vec())?;
+        assert!(sets.row(|| Ok(vec![json!(2), json!("ok")]))?);
+        let wire = serde_json::to_value(sets.finish())?;
+        assert_eq!(wire["more"], true);
+        let second = &wire["extraResults"][0];
+        assert_eq!(second["rows"], json!([[2, "ok"]]));
+        assert_eq!(second["more"], false);
+        assert!(second.get("extraResults").is_none());
+        assert!(
+            serde_json::to_value(Output::default())?
+                .get("extraResults")
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn limits_cover_the_whole_batch_including_empty_grids() -> Result<()> {
+        let mut sets = ResultSets::new(10);
+        for _ in 0..=MAX_SETS {
+            sets.begin(columns().to_vec())?;
+        }
+        assert!(!sets.row(|| panic!("omitted grid was decoded"))?);
+        let out = sets.finish();
+        assert_eq!(out.extra_results.len() + 1, MAX_SETS);
+        assert!(!out.message.is_empty());
+        assert!(out.extra_results.last().unwrap().rows.is_empty());
+
+        let mut sets = ResultSets::new(10);
+        sets.remaining = 2 * serde_json::to_vec(&columns())?.len() + 32;
+        sets.begin(columns().to_vec())?;
+        sets.row(|| Ok(vec![json!(1), json!("ok")]))?;
+        sets.begin(columns().to_vec())?;
+        assert!(sets.row(|| Ok(vec![json!(2), Value::Null])).is_err());
+        Ok(())
+    }
 
     fn columns() -> [Column; 2] {
         [

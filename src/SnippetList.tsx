@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { History, Bookmark, Trash2, X, Copy, Search } from "lucide-react";
 import { IconBtn, Brand, Confirm } from "./ui";
 import { shortcut } from "./platform";
+import { snippetPreview } from "./SearchPreview";
 import type { Profile, Snippet } from "./core";
 function timestamp(ms: number) {
   const d = new Date(ms);
@@ -146,12 +147,14 @@ export function SnippetList({
                 <b>
                   <Brand engine={p.engine} size={15} />
                   <span className="ell">
-                    {history ? timestamp(s.date) : s.label}
+                    {history
+                      ? timestamp(s.date)
+                      : snippetPreview(s.label, terms)}
                   </span>
                   {history && s.ms != null && <small>{s.ms} ms</small>}
                 </b>
-                <code>{s.query.trimStart().slice(0, 240)}</code>
-                <small>{db}</small>
+                <code>{snippetPreview(s.query.trimStart(), terms)}</code>
+                <small>{snippetPreview(db, terms)}</small>
               </button>
               <IconBtn
                 className="copy-snippet"

@@ -58,11 +58,11 @@ export function PageFind({
   useEffect(() => {
     const cell = matches[current],
       cols = data.columns.length;
-    onMatch(
-      cell != null
-        ? { row: Math.floor(cell / cols), col: cell % cols }
-        : undefined,
-    );
+    if (cell == null) return onMatch(undefined);
+    const row = Math.floor(cell / cols),
+      col = cell % cols;
+    const start = values[row][col].indexOf(query);
+    onMatch({ row, col, match: { start, end: start + query.length } });
   }, [matches, current, seq]);
   function step(by: number) {
     if (!n) return;

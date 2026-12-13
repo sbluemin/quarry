@@ -29,6 +29,33 @@ pub(super) async fn connect(p: &Profile, password: &str, database: &str) -> Resu
     Ok(Client::connect(cfg, socket.compat_write()).await?)
 }
 
+pub(super) async fn export(
+    client: &mut SqlClient,
+    query: &str,
+    writer: &mut crate::export::Writer<'_>,
+) -> Result<()> {
+    let mut stream = client.simple_query(query).await?;
+    while let Some(item) = stream.try_next().await? {
+        match item {
+            QueryItem::Metadata(meta) => {
+                writer
+                    .columns(meta.columns().iter().map(|c| c.name().to_owned()).collect())
+                    .await?;
+            }
+            QueryItem::Row(row) => {
+                writer
+                    .row(
+                        row.cells()
+                            .map(|(_, cell)| value(cell))
+                            .collect::<Result<_>>()?,
+                    )
+                    .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn string(row: &Row, index: usize) -> Result<String> {
     Ok(row
         .try_get::<&str, _>(index)?
@@ -137,16 +164,16 @@ impl Session for SqlClient {
     }
 
     async fn query(&mut self, sql: &str, limit: usize, read_console: bool) -> Result<Output> {
-        let mut out = Output::default();
-        let mut size = 0;
-        // A plain TDS query stream does not expose DONE counts. Request the
-        // last statement's count for common DML, preserving OUTPUT result sets.
+        let mut sets = ResultSets::new(limit);
+        // A plain TDS stream does not expose DONE counts. @@ROWCOUNT only
+        // describes the last statement, so never apply it to a mixed batch.
         let first = sql
             .split_whitespace()
             .next()
             .unwrap_or_default()
             .to_ascii_uppercase();
-        let dml = matches!(first.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE");
+        let dml = matches!(first.as_str(), "INSERT" | "UPDATE" | "DELETE" | "MERGE")
+            && crate::guard::single_sql(&Engine::Sqlserver, sql);
         let batch = if dml {
             format!("{sql}\n;SELECT @@ROWCOUNT AS [__quarry_affected]")
         } else {
@@ -163,41 +190,29 @@ impl Session for SqlClient {
                     if count {
                         continue;
                     }
-                    if meta.result_index() > 0 {
-                        out.message = "첫 번째 결과만 표시합니다.".into();
-                        continue;
-                    }
-                    out.columns = meta
-                        .columns()
-                        .iter()
-                        .map(|c| Column {
-                            name: c.name().into(),
-                            kind: type_name(c.column_type()),
-                            ..Default::default()
-                        })
-                        .collect();
+                    sets.begin(
+                        meta.columns()
+                            .iter()
+                            .map(|c| Column {
+                                name: c.name().into(),
+                                kind: type_name(c.column_type()),
+                                ..Default::default()
+                            })
+                            .collect(),
+                    )?;
                 }
                 QueryItem::Row(row) if count => {
-                    out.affected = row.try_get::<i32, _>(0)?.map(|n| n as u64);
+                    sets.affected = row.try_get::<i32, _>(0)?.map(|n| n as u64);
                 }
-                QueryItem::Row(row) if row.result_index() == 0 => {
-                    if out.rows.len() >= limit {
-                        out.more = true;
-                        if read_console {
-                            return Ok(out);
-                        }
-                        continue;
+                QueryItem::Row(row) => {
+                    let kept = sets.row(|| row.cells().map(|(_, cell)| value(cell)).collect())?;
+                    if !kept && read_console {
+                        return Ok(sets.finish());
                     }
-                    let row = row
-                        .cells()
-                        .map(|(_, cell)| value(cell))
-                        .collect::<Result<_>>()?;
-                    push_row(&mut out, row, &mut size)?;
                 }
-                _ => {}
             }
         }
-        Ok(out)
+        Ok(sets.finish())
     }
 
     async fn change(&mut self, statement: Statement) -> Result<u64> {

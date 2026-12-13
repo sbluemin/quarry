@@ -94,6 +94,16 @@
 .source-tree .glob .iconbtn svg {
   width: 13px;
 }
+.source-tree .objects > .pattern-pending {
+  padding: 0 6px 5px;
+  font-size: 11px;
+  color: var(--muted);
+  word-break: keep-all;
+}
+.source-tree .pattern-pending span {
+  color: var(--warning);
+  margin-right: 4px;
+}
 .source-tree .error {
   margin: 4px 0 8px;
   font-size: 12px;

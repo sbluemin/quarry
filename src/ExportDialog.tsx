@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from "react";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import {
+  api,
+  csv,
+  pretty,
+  records,
+  uid,
+  type Doc,
+  type GridData,
+  type Request,
+} from "./core";
+import { type Selection } from "./Grid";
+import { selectedRows } from "./resultState";
+import { ErrorBox, Modal, Spinner } from "./ui";
+
+type Props = {
+  name: string;
+  id: string;
+  data: GridData;
+  documents?: Doc[];
+  selection?: Selection;
+  request?: Request;
+  stale: boolean;
+  more: boolean;
+  busy: (v: boolean) => void;
+  close: () => void;
+  notify: (message: string) => void;
+};
+
+export function ExportDialog({
+  name,
+  id,
+  data,
+  documents,
+  selection,
+  request,
+  stale,
+  more,
+  busy,
+  close,
+  notify,
+}: Props) {
+  const selected = selectedRows(data, selection);
+  const [scope, setScope] = useState("page");
+  const [saving, setSaving] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+  const [progress, setProgress] = useState<number>();
+  const [error, setError] = useState("");
+  const job = useRef("");
+  useEffect(
+    () => () => {
+      if (job.current) void api.cancel(job.current).catch(() => {});
+    },
+    [],
+  );
+  async function cancel() {
+    if (!saving) return close();
+    if (!job.current || canceling) return;
+    setCanceling(true);
+    try {
+      await api.cancel(job.current);
+    } catch (e) {
+      setCanceling(false);
+      setError(String(e));
+    }
+  }
+  async function save(format: "csv" | "json") {
+    if (saving) return;
+    setError("");
+    setSaving(true);
+    setProgress(undefined);
+    busy(true);
+    let saved: number | null = null;
+    try {
+      if (scope === "all" && request) {
+        const token = uid();
+        job.current = token;
+        const progress = isTauri()
+          ? new Channel<number>((count) => {
+              if (job.current === token) setProgress(count);
+            })
+          : null;
+        saved = await invoke<number | null>("export_all", {
+          id,
+          job: token,
+          request,
+          name,
+          format,
+          progress,
+        });
+      } else {
+        const range = scope === "selection" ? selected : undefined;
+        const page = range
+          ? {
+              columns: data.columns,
+              rows: data.rows.slice(range.start, range.stop),
+            }
+          : data;
+        const contents =
+          format === "csv"
+            ? csv(page)
+            : pretty(
+                documents?.slice(range?.start, range?.stop) ?? records(page),
+              );
+        if (await api.export(name, format, contents)) saved = page.rows.length;
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      job.current = "";
+      busy(false);
+      setSaving(false);
+      setCanceling(false);
+    }
+    if (saved != null) {
+      notify(
+        saved.toLocaleString() +
+          "행을 " +
+          format.toUpperCase() +
+          "로 저장했습니다.",
+      );
+      close();
+    }
+  }
+  const full = scope === "all" && !!request;
+  return (
+    <Modal title="결과 내보내기" close={cancel}>
+      <section className="modalbody export-body">
+        <label>
+          저장 범위
+          <select
+            disabled={saving}
+            value={scope}
+            onChange={(e) => {
+              setScope(e.target.value);
+              setError("");
+            }}
+          >
+            <option value="page">
+              현재 페이지 · {data.rows.length.toLocaleString()}행
+            </option>
+            {selected && (
+              <option value="selection">
+                선택한 행 · {(selected.stop - selected.start).toLocaleString()}
+                행
+              </option>
+            )}
+            {request && (
+              <option value="all">
+                {request.filter ? "필터 결과 전체" : "전체 결과"}
+              </option>
+            )}
+          </select>
+        </label>
+        <p>
+          {stale && <strong>이전 실행 결과입니다. </strong>}
+          {full
+            ? request.action === "execute"
+              ? "조회문을 다시 실행합니다. 쿼리에 지정한 행 제한은 유지됩니다."
+              : "현재 적용된 조건과 정렬로 첫 행부터 다시 조회합니다."
+            : scope === "selection"
+              ? "선택에 포함된 행의 모든 열을 저장합니다."
+              : more
+                ? "현재 페이지에 표시된 행만 저장합니다."
+                : "화면에 불러온 데이터를 저장합니다."}
+        </p>
+        {full && (request.filter || request.query) && (
+          <pre>{request.filter || request.query}</pre>
+        )}
+        <small>
+          CSV에서 수식으로 인식될 수 있는 텍스트 앞에는 작은따옴표가 붙습니다.
+        </small>
+        <ErrorBox error={error} />
+      </section>
+      <footer>
+        {saving ? (
+          <>
+            <span className="export-progress" role="status">
+              <Spinner />
+              {canceling
+                ? "취소 중"
+                : progress == null
+                  ? "저장 준비 중"
+                  : progress.toLocaleString() + "행 처리 중"}
+            </span>
+            <span className="spacer" />
+            {full && (
+              <button disabled={canceling} onClick={cancel}>
+                내보내기 취소
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <button onClick={() => save("csv")}>CSV 저장</button>
+            <button className="primary" onClick={() => save("json")}>
+              JSON 저장
+            </button>
+          </>
+        )}
+      </footer>
+    </Modal>
+  );
+}

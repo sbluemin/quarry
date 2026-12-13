@@ -101,4 +101,7 @@ pub struct Output {
     pub cursor: String,
     pub message: String, // test version, result info
     pub elapsed_ms: u64,
+    // The first grid stays at the root for single-result clients.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extra_results: Vec<Output>,
 }

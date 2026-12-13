@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "dbtool"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -796,6 +796,7 @@ dependencies = [
  "sqlparser",
  "tauri",
  "tauri-build",
+ "tempfile",
  "tiberius",
  "tokio",
  "tokio-util",

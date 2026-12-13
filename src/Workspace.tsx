@@ -48,7 +48,6 @@ import {
   api,
   uid,
   asGrid,
-  csv,
   pretty,
   records,
   redis,
@@ -62,7 +61,16 @@ import {
   type Tab,
   type Target,
 } from "./core";
-import { Brand, Confirm, ErrorBox, IconBtn, Modal, Spinner } from "./ui";
+import { Brand, Confirm, IconBtn, Modal, Spinner } from "./ui";
+import { QueryError } from "./QueryError";
+import {
+  canExportCommand,
+  defaultChart,
+  remapChart,
+  type ChartSettings,
+} from "./resultState";
+import { ExportDialog } from "./ExportDialog";
+import "./results.css";
 import { PageFind, RunClock } from "./PageFind";
 import { createAssistCatalog, rememberFields } from "./assist/catalog";
 import { Editor, type EditorHandle } from "./Editor";
@@ -95,7 +103,13 @@ type Props = {
   bookmark: (s: Snippet) => boolean;
   refreshTree: () => void;
 };
-type QuerySnapshot = { query: string; source: string; limit: number };
+type QuerySnapshot = {
+  query: string;
+  source: string;
+  limit: number;
+  from?: number;
+  confirmed?: boolean;
+};
 type View = "grid" | "json" | "chart" | "structure";
 // Keep the scroll position, resized columns and chart choices for just this
 // result. Never mount the JSON or chart views until the user asks for them.
@@ -165,8 +179,19 @@ export function Workspace(props: Props) {
   const [pages, setPages] = useState([{ offset: 0, cursor: "" }]);
   const { offset, cursor } = pages.at(-1)!;
   const [rev, setRev] = useState(0);
-  const [out, setOut] = useState<Output>();
+  const [batch, setOut] = useState<Output>();
+  const [resultIndex, setResultIndex] = useState(0);
+  const out = resultIndex ? batch?.extraResults?.[resultIndex - 1] : batch;
+  const resultViews = useRef(
+    new Map<number, { view: View; selection?: Selection }>(),
+  );
+  const [charts, setCharts] = useState<
+    Record<number, { columns: GridData["columns"]; settings: ChartSettings }>
+  >({});
+  const lastPage = useRef<{ filter: string; pages: typeof pages } | null>(null);
+  const restoring = useRef(false);
   const [error, setError] = useState("");
+  const [failedRun, setFailedRun] = useState<QuerySnapshot>();
   const [job, setJob] = useState("");
   const [canceling, setCanceling] = useState("");
   const running = useRef("");
@@ -219,6 +244,23 @@ export function Workspace(props: Props) {
   const ready = !!out && !job && !error;
   const metadata = isRedis && object ? out?.documents[0] : undefined;
   const kind = metadata ? String(metadata.type) : object?.kind;
+  const chart = useMemo(() => {
+    const previous = charts[resultIndex];
+    return (
+      (previous &&
+        remapChart(previous.settings, previous.columns, data.columns)) ??
+      defaultChart(data.columns, isRedis && kind === "zset")
+    );
+  }, [charts, resultIndex, data.columns, isRedis, kind]);
+  const priorPage =
+    object &&
+    !describe &&
+    out &&
+    lastPage.current &&
+    lastPage.current.filter !== filter
+      ? lastPage.current
+      : null;
+  const pageOffset = priorPage?.pages.at(-1)?.offset ?? offset;
   const canWrite = !p.readOnly && !!object && kind !== "view" && !describe;
   const hasKey = isRedis || data.columns.some((c) => c.primary);
   const row = sel && data.rows[sel.row];
@@ -253,11 +295,13 @@ export function Workspace(props: Props) {
       ttl: metadata?.ttl as number | undefined,
     });
   }
-  const stale = !!(
-    lastRun &&
-    out &&
-    (lastRun.source !== text || lastRun.limit !== limit || error)
-  );
+  const stale =
+    !!priorPage ||
+    !!(
+      lastRun &&
+      out &&
+      (lastRun.source !== text || lastRun.limit !== limit || error)
+    );
   function findInPage() {
     setFind(true);
     requestAnimationFrame(() =>
@@ -275,13 +319,48 @@ export function Workspace(props: Props) {
     if (view === next) return;
     if (describe !== (next === "structure")) {
       // Structure rows and data rows have different column models.
+      if (priorPage) {
+        // Leave the failed expression in the editor as a draft. Returning
+        // from the schema should reload only the last successful page.
+        setFilter(priorPage.filter);
+        setPages(priorPage.pages);
+      }
       setSel(undefined);
       setOut(undefined);
+      lastPage.current = null;
       setInspect(false);
     }
     setMatch(undefined);
     setFind(false);
+    if (next === "chart") rememberChart(chart);
     setView(next);
+  }
+  function rememberChart(settings: ChartSettings) {
+    setCharts((all) => ({
+      ...all,
+      [resultIndex]: { columns: data.columns, settings },
+    }));
+  }
+  function selectResult(index: number) {
+    if (index === resultIndex || !batch || job) return;
+    resultViews.current.set(resultIndex, { view, selection: sel });
+    const previous = resultViews.current.get(index);
+    setResultIndex(index);
+    setSel(previous?.selection);
+    setView(previous?.view ?? "grid");
+    setInspect(false);
+    setFind(false);
+    setMatch(undefined);
+  }
+  function restoreFilter() {
+    if (priorPage && !job) {
+      // The displayed page already matches the last successful request.
+      restoring.current = true;
+      setFilter(priorPage.filter);
+      setDraft(priorPage.filter);
+      setPages(priorPage.pages);
+      setError("");
+    } else setDraft(filter);
   }
   function resetFilter() {
     setDraft("");
@@ -329,10 +408,15 @@ export function Workspace(props: Props) {
     setError("");
     if (snapshot) {
       props.busy(true);
-    } else {
-      // A browse may change the page, filter or shape. Never present the old
-      // page with new edit controls or with the next page's numbering.
+    } else if (
+      request.action !== "browse" ||
+      !lastPage.current ||
+      request.filter === lastPage.current.filter
+    ) {
+      // A changed filter keeps the last good page until the replacement
+      // succeeds. Other changes can alter the shape, ordering or page.
       setOut(undefined);
+      lastPage.current = null;
       setSel(undefined);
       setInspect(false);
     }
@@ -341,13 +425,27 @@ export function Workspace(props: Props) {
     try {
       const result = await api.run(p.id, request, id);
       if (running.current !== id) return;
+      if (request.action === "browse") lastPage.current = { filter, pages };
       setOut(result);
+      setSel(undefined);
+      setInspect(false);
       setOutputId((n) => n + 1);
       if (snapshot) {
-        setView("grid");
-        setSel(undefined);
-        setInspect(false);
-        setLastRun(snapshot);
+        const activeResult = resultIndex
+          ? result.extraResults?.[resultIndex - 1]
+          : result;
+        const keepChart =
+          view === "chart" &&
+          activeResult &&
+          remapChart(
+            chart,
+            data.columns,
+            asGrid(activeResult, isMongo).columns,
+          );
+        setView(keepChart ? "chart" : "grid");
+        resultViews.current.clear();
+        setResultIndex(keepChart ? resultIndex : 0);
+        setLastRun({ ...snapshot, confirmed: request.confirmed });
         props.record({
           id: p.id,
           database: t.database,
@@ -363,7 +461,10 @@ export function Workspace(props: Props) {
       if (running.current !== id) return;
       if (String(e) === "QUARRY_CONFIRM_REQUIRED" && snapshot)
         setConfirm(snapshot);
-      else setError(String(e));
+      else {
+        setFailedRun(snapshot);
+        setError(String(e));
+      }
     } finally {
       if (running.current === id) {
         if (snapshot) props.busy(false);
@@ -373,7 +474,12 @@ export function Workspace(props: Props) {
     }
   }
   function execute(query: string) {
-    submit({ query, source: text, limit });
+    submit({
+      query,
+      source: text,
+      limit,
+      from: editor.current?.selectionStart(),
+    });
   }
   // The editor remains usable during a request. Confirm exactly the text and
   // limit submitted, even if the editor has since moved to the next query.
@@ -395,6 +501,10 @@ export function Workspace(props: Props) {
   );
   useLayoutEffect(() => {
     if (!object) return;
+    if (restoring.current) {
+      restoring.current = false;
+      return;
+    }
     run({
       action: describe ? "describe" : "browse",
       database: t.database,
@@ -457,7 +567,8 @@ export function Workspace(props: Props) {
         reload();
       }
       if (e.key === "Escape" && !(e.target as HTMLElement).closest(".filter")) {
-        if (find) closeFind();
+        if (priorPage && error) restoreFilter();
+        else if (find) closeFind();
         else if (inspect && view === "grid" && sel) setInspect(false);
         else if (expanded) {
           e.preventDefault();
@@ -467,12 +578,22 @@ export function Workspace(props: Props) {
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [active, inspect, !!sel, find, ready, view, t.title, expanded]);
-  async function download(format: "csv" | "json" | "sql" | "txt") {
+  }, [
+    active,
+    inspect,
+    !!sel,
+    find,
+    ready,
+    view,
+    t.title,
+    expanded,
+    priorPage,
+    error,
+    job,
+  ]);
+  async function download(format: "sql" | "txt") {
     try {
-      const contents =
-        format === "csv" ? csv(data) : format === "json" ? json() : text;
-      const done = await api.export(t.title, format, contents);
+      const done = await api.export(t.title, format, text);
       if (done) {
         notify("파일을 저장했습니다.");
         setExporting(false);
@@ -664,7 +785,7 @@ export function Workspace(props: Props) {
           )}
           <IconBtn
             title="내보내기"
-            disabled={!out || !data.columns.length}
+            disabled={!ready || !data.columns.length}
             onClick={() => setExporting(true)}
           >
             <Download />
@@ -853,13 +974,62 @@ export function Workspace(props: Props) {
               </IconBtn>
             )}
           </div>
+          {!!batch?.extraResults?.length && (
+            <div className="result-tabs" role="tablist" aria-label="쿼리 결과">
+              {[batch, ...batch.extraResults].map((item, i) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={i}
+                  aria-controls={t.uid + "-result"}
+                  aria-selected={i === resultIndex}
+                  tabIndex={i === resultIndex ? 0 : -1}
+                  disabled={!!job}
+                  title={item.columns.map((c) => c.name).join(", ")}
+                  aria-label={"결과 " + (i + 1)}
+                  onClick={() => selectResult(i)}
+                  onKeyDown={(e) => {
+                    if (
+                      !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                        e.key,
+                      )
+                    )
+                      return;
+                    e.preventDefault();
+                    const tabs =
+                      e.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
+                        "button",
+                      );
+                    const next =
+                      e.key === "Home"
+                        ? 0
+                        : e.key === "End"
+                          ? tabs.length - 1
+                          : (i +
+                              tabs.length +
+                              (e.key === "ArrowRight" ? 1 : -1)) %
+                            tabs.length;
+                    tabs[next].focus();
+                    selectResult(next);
+                  }}
+                >
+                  결과 {i + 1}{" "}
+                  <span className="ell">{item.columns[0]?.name}</span>
+                  <small>
+                    {item.rows.length}
+                    {item.more ? "+" : ""}행
+                  </small>
+                </button>
+              ))}
+            </div>
+          )}
         </>
       )}
       {editingObject &&
         (isRedis ? (
           <div className="redismeta">
             <KeyDisplay message={out?.message ?? ""} />
-            {kind === "zset" && (
+            {kind === "zset" && view !== "chart" && (
               <button className="plain" onClick={() => sortOn("score")}>
                 {desc ? "높은 점수순" : "낮은 점수순"}
               </button>
@@ -896,7 +1066,7 @@ export function Workspace(props: Props) {
               run={applyFilter}
               filter={{
                 columns: data.columns,
-                cancel: () => setDraft(filter),
+                cancel: restoreFilter,
                 hint: isMongo
                   ? '{"status":"paid"}'
                   : "조건을 입력하세요  ·  " +
@@ -951,22 +1121,46 @@ export function Workspace(props: Props) {
       )}
       {error && (
         <div className="workerror">
-          <ErrorBox error={error} />
+          <QueryError error={error} />
           <div className="actions">
             {object ? (
-              <button onClick={reload}>다시 시도</button>
+              priorPage ? (
+                <button
+                  onClick={restoreFilter}
+                  title="마지막 성공 조건으로 복원 (Esc)"
+                >
+                  이전 조건 복원
+                </button>
+              ) : (
+                <button onClick={reload}>다시 시도</button>
+              )
             ) : (
               <button
-                onClick={() =>
-                  expanded ? setExpanded(false) : editor.current?.focus()
-                }
+                onClick={() => {
+                  setExpanded(false);
+                  requestAnimationFrame(() =>
+                    editor.current?.focusError(error, failedRun),
+                  );
+                }}
               >
                 <PenLine size={13} />
                 쿼리 수정
               </button>
             )}
-            {editingObject && filter && (
-              <button onClick={resetFilter}>필터 해제</button>
+            {editingObject && !isRedis && filter && (
+              <>
+                <button
+                  onClick={() =>
+                    editor.current?.focusError(error, {
+                      query: filter,
+                      source: filter,
+                    })
+                  }
+                >
+                  필터 수정
+                </button>
+                <button onClick={resetFilter}>필터 해제</button>
+              </>
             )}
             <button onClick={() => copy(error, notify)}>
               <Copy size={13} />
@@ -1002,9 +1196,16 @@ export function Workspace(props: Props) {
       ) : (
         <div
           className="result-body"
-          key={outputId}
+          key={outputId + "-" + resultIndex}
           aria-busy={!!job}
-          inert={!!job}
+          id={t.uid + "-result"}
+          inert={!!job || !!priorPage}
+          role={batch?.extraResults?.length ? "tabpanel" : undefined}
+          aria-label={
+            batch?.extraResults?.length
+              ? "결과 " + (resultIndex + 1)
+              : undefined
+          }
         >
           {progress}
           <ResultView visible={view === "json"}>
@@ -1018,7 +1219,9 @@ export function Workspace(props: Props) {
             )}
           </ResultView>
           <ResultView visible={view === "chart"}>
-            {() => <Chart data={data} />}
+            {() => (
+              <Chart data={data} settings={chart} update={rememberChart} />
+            )}
           </ResultView>
           <ResultView visible={view === "grid" || describe}>
             {() => (
@@ -1029,16 +1232,20 @@ export function Workspace(props: Props) {
                   data={data}
                   engine={p.engine}
                   edit={canEdit ? () => change("update") : undefined}
+                  condition={draft.trim()}
                   filter={
                     editingObject && !isRedis
                       ? (condition) => {
                           setDraft(condition);
-                          setFilter(condition);
-                          first();
+                          if (!pendingFilter) applyFilter(condition);
+                          else
+                            notify(
+                              "편집 중인 조건을 변경했습니다. Enter로 적용하세요.",
+                            );
                         }
                       : undefined
                   }
-                  start={describe ? 0 : offset}
+                  start={describe ? 0 : pageOffset}
                   sort={describe ? "" : sort}
                   desc={desc}
                   onSort={editingObject && !isRedis ? sortOn : undefined}
@@ -1052,7 +1259,7 @@ export function Workspace(props: Props) {
                     sel={sel}
                     select={setSel}
                     data={data}
-                    number={offset + sel.row + 1}
+                    number={pageOffset + sel.row + 1}
                     edit={canEdit ? () => change("update") : undefined}
                     remove={canRemove ? () => change("delete") : undefined}
                     close={() => setInspect(false)}
@@ -1065,30 +1272,43 @@ export function Workspace(props: Props) {
         </div>
       )}
       {out && (
-        <div className="result-foot" data-stale={stale} inert={!!job}>
+        <div
+          className="result-foot"
+          data-stale={stale}
+          inert={!!job || !!priorPage}
+        >
+          {priorPage && <span className="stale">이전 결과 · 읽기 전용</span>}
           <span className="result-count" aria-live="polite">
             <span className="dot" />
-            {out.affected != null && !count
+            {out.affected != null && !data.columns.length && !count
               ? "변경 " + out.affected.toLocaleString()
               : count.toLocaleString()}
             행{out.more && !object ? " · 결과 제한" : ""}
           </span>
+          {isSql &&
+            !object &&
+            batch?.affected != null &&
+            data.columns.length > 0 && (
+              <span>변경 {batch.affected.toLocaleString()}행</span>
+            )}
           <span className="sep" />
           <Clock3 size={13} />
-          {out.elapsedMs} ms
+          {batch?.elapsedMs} ms
           {sel && view === "grid" && (
             <>
               <span className="sep" />
               <SelectionSummary
                 data={data}
                 sel={sel}
-                start={describe ? 0 : offset}
+                start={describe ? 0 : pageOffset}
                 notify={notify}
               />
             </>
           )}
-          {!object && out.message && data.columns.length > 0 && (
-            <span className="ell">{out.message}</span>
+          {!object && batch?.message && data.columns.length > 0 && (
+            <span className="ell" title={batch.message}>
+              {batch.message}
+            </span>
           )}
           <span className="spacer" />
           {editingObject && (
@@ -1116,9 +1336,9 @@ export function Workspace(props: Props) {
               </IconBtn>
               <b>
                 {count
-                  ? (offset + 1).toLocaleString() +
+                  ? (pageOffset + 1).toLocaleString() +
                     " – " +
-                    (offset + count).toLocaleString()
+                    (pageOffset + count).toLocaleString()
                   : "0"}
               </b>
               <IconBtn
@@ -1235,23 +1455,47 @@ export function Workspace(props: Props) {
           </form>
         </Modal>
       )}
-      {exporting && (
-        <Modal title="결과 내보내기" close={() => setExporting(false)}>
-          <section className="modalbody">
-            <p>
-              {stale && <strong>이전 실행 결과입니다. </strong>}
-              현재 페이지의 {count}행만 파일로 저장합니다.{" "}
-              {out?.more && "이후 행은 포함되지 않습니다. "} CSV는 수식으로
-              해석될 수 있는 문자열 앞에 작은따옴표를 추가합니다.
-            </p>
-          </section>
-          <footer>
-            <button onClick={() => download("csv")}>CSV 저장</button>
-            <button className="primary" onClick={() => download("json")}>
-              JSON 저장
-            </button>
-          </footer>
-        </Modal>
+      {exporting && out && (
+        <ExportDialog
+          name={
+            batch?.extraResults?.length
+              ? t.title + "-" + (resultIndex + 1)
+              : t.title
+          }
+          id={p.id}
+          data={data}
+          documents={isMongo && !describe ? out.documents : undefined}
+          selection={view === "grid" || describe ? sel : undefined}
+          stale={stale}
+          more={out.more}
+          request={
+            editingObject
+              ? {
+                  action: "browse",
+                  database: t.database,
+                  schema: object.schema,
+                  object: object.name,
+                  filter,
+                  sort,
+                  desc,
+                }
+              : !object &&
+                  !stale &&
+                  !batch?.extraResults?.length &&
+                  lastRun &&
+                  !lastRun.confirmed &&
+                  canExportCommand(p.engine, lastRun.query)
+                ? {
+                    action: "execute",
+                    database: t.database,
+                    query: lastRun.query,
+                  }
+                : undefined
+          }
+          close={() => setExporting(false)}
+          busy={props.busy}
+          notify={notify}
+        />
       )}
     </section>
   );

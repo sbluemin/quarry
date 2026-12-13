@@ -77,6 +77,7 @@ export type Request = {
   confirmed?: boolean;
 };
 export interface Output {
+  extraResults?: Output[];
   objects: DbObject[];
   columns: Column[];
   rows: unknown[][];

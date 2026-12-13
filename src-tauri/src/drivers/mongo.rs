@@ -244,7 +244,7 @@ async fn indexes(db: &Database, collection: &str) -> Result<Output> {
     Ok(result)
 }
 
-async fn browse(collection: &Collection<Document>, r: &Request, limit: usize) -> Result<Output> {
+fn filter_sort(r: &Request) -> Result<(Document, Document)> {
     let filter = if r.filter.trim().is_empty() {
         Document::new()
     } else {
@@ -257,6 +257,49 @@ async fn browse(collection: &Collection<Document>, r: &Request, limit: usize) ->
     if !sort.contains_key("_id") {
         sort.insert("_id", 1);
     }
+    Ok((filter, sort))
+}
+
+pub(crate) async fn export(
+    p: &Profile,
+    password: &str,
+    r: &Request,
+    writer: &mut crate::export::Writer<'_>,
+) -> Result<()> {
+    ensure!(!r.database.is_empty(), "데이터베이스를 선택하세요.");
+    let db = connect(p, password)?.database(&r.database);
+    let mut cursor = if r.action == "browse" {
+        ensure!(!r.object.is_empty(), "컬렉션을 선택하세요.");
+        let (filter, sort) = filter_sort(r)?;
+        db.collection::<Document>(&r.object)
+            .find(filter)
+            .sort(sort)
+            .batch_size(256)
+            .await?
+    } else {
+        let mut command = parse(&r.query)?;
+        ensure!(
+            matches!(
+                command.keys().next().map(String::as_str),
+                Some("find" | "aggregate")
+            ) && command.get_bool("tailable") != Ok(true)
+                && command.get_bool("explain") != Ok(true)
+                && is_read(&command),
+            "MongoDB 전체 내보내기는 일반 find와 읽기 전용 aggregate만 지원합니다."
+        );
+        if command.contains_key("aggregate") && !command.contains_key("cursor") {
+            command.insert("cursor", doc! {});
+        }
+        db.run_cursor_command(command).await?
+    };
+    while let Some(doc) = cursor.try_next().await? {
+        writer.document(ejson(Bson::Document(doc))).await?;
+    }
+    Ok(())
+}
+
+async fn browse(collection: &Collection<Document>, r: &Request, limit: usize) -> Result<Output> {
+    let (filter, sort) = filter_sort(r)?;
     // Build the console text here so a 64-bit integer in a filter never
     // passes through JavaScript's floating-point JSON parser.
     let mut command = json!({

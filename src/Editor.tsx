@@ -34,10 +34,13 @@ import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { redis, type Column, type Engine } from "./core";
 import { formatJson } from "./formatJson";
+import { errorRange, type FailedQuery } from "./query-error";
 import "./editor.css";
 
 export type EditorHandle = {
   selection: () => string;
+  selectionStart: () => number;
+  focusError: (error: string, failed?: FailedQuery) => void;
   selectAll: () => void;
   selectStatement: () => boolean;
   format: () => Promise<void>;
@@ -328,6 +331,19 @@ export function Editor({
     api,
     () => ({
       selection: () => (editor.current ? selection(editor.current) : ""),
+      selectionStart: () => {
+        const range = editor.current?.state.selection.main;
+        return range && !range.empty ? range.from : 0;
+      },
+      focusError: (error, failed) => {
+        const v = editor.current;
+        if (!v) return;
+        closeCompletion(v);
+        const range =
+          failed && errorRange(error, failed, v.state.doc.toString());
+        if (range) v.dispatch({ selection: range, scrollIntoView: true });
+        v.focus();
+      },
       selectAll: () => {
         const v = editor.current;
         if (!v) return;

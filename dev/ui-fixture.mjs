@@ -96,6 +96,16 @@ function startBridge() {
 }
 
 export const test = base.extend({
+  readClipboard: async ({ browserName, context, page }, use) => {
+    // WebKit allows user-initiated writes and rejects a clipboard-write
+    // permission override. Chromium needs both permissions when overriding.
+    await context.grantPermissions(
+      browserName === "webkit"
+        ? ["clipboard-read"]
+        : ["clipboard-read", "clipboard-write"],
+    );
+    await use(() => page.evaluate(() => navigator.clipboard.readText()));
+  },
   bridge: [
     async ({}, use) => {
       const bridge = startBridge();

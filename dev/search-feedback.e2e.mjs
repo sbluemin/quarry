@@ -47,8 +47,7 @@ for (const engine of ["Local MariaDB", "Local SQL Server"]) {
   test(
     engine +
       " · unknown field explanation, original error and precise correction",
-    async ({ page, bridge, context }) => {
-      await context.grantPermissions(["clipboard-read"]);
+    async ({ page, bridge, readClipboard }) => {
       await orders(page, bridge, engine);
       const workspace = work(page);
       await button(workspace, "콘솔 열기").click();
@@ -67,9 +66,9 @@ for (const engine of ["Local MariaDB", "Local SQL Server"]) {
         /Unknown column|Invalid column name/,
       );
       await button(workspace, "오류 복사").click();
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-        await error.locator("details > div").textContent(),
-      );
+      await expect
+        .poll(readClipboard)
+        .toBe(await error.locator("details > div").textContent());
       await button(workspace, "쿼리 수정").click();
       await expect(editor).toBeFocused();
       await expect

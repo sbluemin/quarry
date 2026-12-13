@@ -71,9 +71,8 @@ test("탭 정렬과 고정 · 일괄 닫기에서 미저장 작업 보호 및 �
 
 test("방금 닫은 콘솔 복구와 검색·복사는 명령을 재실행하지 않음", async ({
   page,
-  context,
+  readClipboard,
 }) => {
-  await context.grantPermissions(["clipboard-read"]);
   const work = await orders(page);
   await button(work, "콘솔 열기").click();
   const editor = work.getByLabel("쿼리 편집기");
@@ -85,9 +84,7 @@ test("방금 닫은 콘솔 복구와 검색·복사는 명령을 재실행하지
   await input.press("ArrowDown");
   await expect(page.locator(".snippet-open")).toBeFocused();
   await button(page, "쿼리 복사").click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-    "orders",
-  );
+  await expect.poll(readClipboard).toContain("orders");
   await button(page, "콘솔 1 닫기").click();
   await button(page, "빠른 전환").click();
   const search = page.getByRole("combobox", { name: "탭, 쿼리 및 작업 찾기" });

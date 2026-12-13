@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { equality, type Column } from "./core";
 import {
   composeFilter,
+  sqlInList,
   defaultChart,
   remapChart,
   selectedRows,
@@ -74,5 +75,42 @@ describe("Result state", () => {
     );
     expect(canExportCommand("mongodb", '{"count":"x"}')).toBe(false);
     expect(canExportCommand("redisCluster", "GET value")).toBe(false);
+  });
+});
+
+describe("IN list copy", () => {
+  function column(kind: string, ...values: unknown[]) {
+    return { columns: [{ name: "id", kind }], rows: values.map((v) => [v]) };
+  }
+  it("retains numeric precision, quotes and zero-prefixed text and drops duplicates in order", () => {
+    expect(
+      sqlInList("mysql", column("bigint", 2, "9007199254740993", 2)),
+    ).toEqual({ text: "IN (2, 9007199254740993)", count: 2 });
+    expect(
+      sqlInList("mariadb", column("decimal(30,4)", "-2.0001", "0.3000"))?.text,
+    ).toBe("IN (-2.0001, 0.3000)");
+    expect(
+      sqlInList("sqlserver", column("nvarchar", "001", "O'Brien", "서울"))
+        ?.text,
+    ).toBe("IN (N'001', N'O''Brien', N'서울')");
+  });
+  it("does not offer a partial or ambiguous list", () => {
+    for (const value of [null, undefined, "a';", "a\\b", {}, ["x"]]) {
+      expect(sqlInList("mysql", column("text", "A", value))).toBeUndefined();
+    }
+    expect(sqlInList("mongodb", column("number", 1, 2))).toBeUndefined();
+    expect(
+      sqlInList("mysql", column("varbinary", "0x1", "0x2")),
+    ).toBeUndefined();
+    expect(sqlInList("mysql", column("int", 1))).toBeUndefined();
+    expect(
+      sqlInList(
+        "mysql",
+        column(
+          "text",
+          ...Array.from({ length: 30 }, (_, i) => "한".repeat(1000) + i),
+        ),
+      ),
+    ).toBeUndefined();
   });
 });

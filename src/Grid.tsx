@@ -18,6 +18,7 @@ import {
   ChevronDown,
   ChevronUp,
   Columns2,
+  List,
   Maximize2,
   Braces,
   CalendarDays,
@@ -45,6 +46,7 @@ import { formatJson } from "./formatJson";
 import { CellMatch, type TextHit } from "./SearchPreview";
 import {
   composeFilter,
+  sqlInList,
   type ChartSettings,
   type FilterMode,
 } from "./resultState";
@@ -408,12 +410,29 @@ export function Grid({
   }
 
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const inList = useMemo(
+    () =>
+      menu && selection?.anchor && selection.anchor.col === selection.col
+        ? sqlInList(engine, rangeData(data, selection))
+        : undefined,
+    [menu, data, selection, engine],
+  );
   function showMenu(x: number, y: number) {
-    setMenu({
-      x: Math.max(6, Math.min(window.innerWidth - 252, x)),
-      y: Math.max(6, Math.min(window.innerHeight - (condition ? 342 : 280), y)),
-    });
+    setMenu({ x, y });
   }
+  useLayoutEffect(() => {
+    const popup = menuRef.current;
+    if (!menu || !popup) return;
+    function place(start: number, size: number, available: number) {
+      const end = available - size - 6;
+      return Math.max(6, start <= end ? start : Math.min(start - size, end));
+    }
+    popup.style.left =
+      place(menu.x, popup.offsetWidth, window.innerWidth) + "px";
+    popup.style.top =
+      place(menu.y, popup.offsetHeight, window.innerHeight) + "px";
+  }, [menu]);
   useEffect(() => {
     if (!menu) return;
     const close = (e: Event) => {
@@ -891,7 +910,7 @@ export function Grid({
         <div
           className="cell-menu"
           role="menu"
-          style={{ left: menu.x, top: menu.y }}
+          ref={menuRef}
           onKeyDown={(e) => {
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key))
               return;
@@ -946,6 +965,18 @@ export function Grid({
               ? "선택 범위를 JSON으로 복사"
               : "행을 JSON으로 복사"}
           </button>
+          {inList && (
+            <button
+              onClick={() => copy(inList.text, notify)}
+              aria-label="IN 목록 복사"
+              title="다른 열 이름 뒤에 붙여넣을 수 있는 SQL 조건을 복사합니다."
+            >
+              <List size={14} />
+              IN 목록 복사
+              <span className="spacer" />
+              <small>{inList.count.toLocaleString()}개</small>
+            </button>
+          )}
           {filter && !selection.anchor && (
             <>
               {condition && (

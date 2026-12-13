@@ -354,3 +354,44 @@ test("행 상세 · 검색 조건 유지, 이전·다음 행 이동 및 긴 필�
   await full.getByRole("button", { name: "원문 복사" }).click();
   await expect.poll(() => page.evaluate(() => window.copied)).toBe(json);
 });
+
+test("단일 열에서만 SQL IN 목록 복사 · 고객 ID로 다른 표 조회", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { work, grid } = await openGrid(page);
+  const filter = work.getByLabel("필터 조건");
+  await filter.fill("status = 'paid' AND total_krw > 100000");
+  await filter.press("Enter");
+  await expect(work.locator(".result-count")).toHaveText("29행");
+  await grid.locator('[data-grid-row="0"][data-grid-col="7"]').click();
+  for (let i = 0; i < 6; i++) await grid.press("Shift+ArrowDown");
+  await grid.press("Shift+ArrowLeft");
+  await grid.press("Shift+F10");
+  const menu = work.getByRole("menu");
+  await expect(menu).toBeVisible();
+  const list = menu.getByRole("button", { name: "IN 목록 복사" });
+  await expect(list).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await grid.press("Shift+ArrowRight");
+  await grid.press("Shift+F10");
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(list).toContainText("7개");
+  await list.click();
+  const ids = await page.evaluate(() => window.copied);
+  expect(ids).toBe("IN (4, 18, 21, 22, 9, 30, 12)");
+  await page.locator(".tree").getByTitle("customers", { exact: true }).click();
+  await expect(work.getByRole("columnheader", { name: "tier" })).toBeVisible();
+  await filter.fill("id " + ids);
+  await filter.press("Enter");
+  await expect(work.locator(".result-count")).toHaveText("7행");
+  await expect(work.locator('[data-grid-col="0"]')).toHaveText([
+    "4",
+    "9",
+    "12",
+    "18",
+    "21",
+    "22",
+    "30",
+  ]);
+});

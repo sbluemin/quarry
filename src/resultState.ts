@@ -1,4 +1,10 @@
-import type { Column, Engine, GridData } from "./core";
+import {
+  sql,
+  sqlLiteral,
+  type Column,
+  type Engine,
+  type GridData,
+} from "./core";
 import { numeric } from "./grid-summary";
 
 export type FilterMode = "replace" | "and" | "or" | "exclude";
@@ -106,4 +112,31 @@ export function selectedRows(
     start: Math.min(end, selection.row),
     stop: Math.max(end, selection.row) + 1,
   };
+}
+
+// Copy a complete predicate suffix, so it can follow a different column
+// name in a second table. Never silently drop NULLs or unrepresentable cells.
+export function sqlInList(engine: Engine, { columns, rows }: GridData) {
+  if (!sql(engine) || columns.length !== 1 || rows.length < 2) return;
+  const { kind } = columns[0];
+  if (
+    /^(binary|varbinary|(?:tiny|medium|long)?blob|image|geometry|bit\b)/i.test(
+      kind,
+    )
+  )
+    return;
+  const number = numeric(kind);
+  const literals = new Set<string>();
+  for (const [v] of rows) {
+    // SQL DECIMAL and BIGINT may be lossless strings. Do not coerce text IDs.
+    const literal =
+      number && typeof v === "string" && /^-?\d+(?:\.\d+)?$/.test(v)
+        ? v
+        : sqlLiteral(engine, v);
+    if (literal === null) return;
+    literals.add(literal);
+  }
+  const text = "IN (" + [...literals].join(", ") + ")";
+  if (new TextEncoder().encode(text).length > 63000) return;
+  return { text, count: literals.size };
 }

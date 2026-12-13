@@ -266,13 +266,21 @@ export function equality(
     ? "[" + name.replaceAll("]", "]]") + "]"
     : tick + name.replaceAll(tick, tick + tick) + tick;
   if (v === null) return ident + " IS NULL";
-  if (typeof v === "number" && Number.isFinite(v)) return ident + " = " + v;
-  if (typeof v === "boolean") return ident + " = " + Number(v);
+  const literal = sqlLiteral(engine, v);
+  return literal === null ? null : ident + " = " + literal;
+}
+
+export function sqlLiteral(engine: Engine, v: unknown): string | null {
+  if (!sql(engine)) return null;
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  if (typeof v === "boolean") return String(Number(v));
   if (
     typeof v !== "string" ||
     /[\\\0\n\r;#]|--|\/\*/.test(v) ||
     v.length > 3000
   )
     return null;
-  return ident + " = " + (ms ? "N" : "") + "'" + v.replaceAll("'", "''") + "'";
+  return (
+    (engine === "sqlserver" ? "N" : "") + "'" + v.replaceAll("'", "''") + "'"
+  );
 }

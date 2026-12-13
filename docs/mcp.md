@@ -1,6 +1,6 @@
 # Quarry MCP
 
-[연결 가이드](../README.md#mcp로-ai-도구-연결하기) · [다크](mcp-dark.png) · [라이트](mcp-light.png)
+[연결 가이드](guide.ko.md#mcp로-ai-도구-연결하기) · [다크](mcp-dark.png) · [라이트](mcp-light.png)
 
 ## 동작 방식
 

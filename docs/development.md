@@ -1,5 +1,50 @@
 # Quarry 개발 메모
 
+## 개발과 검증
+
+Node.js 26과 npm, Rust stable을 사용합니다. 로컬 DB 통합 테스트는 Docker Desktop, 브라우저 회귀 테스트는 Google Chrome이 필요합니다. 앱을 빌드할 때는 데모 DB를 생략할 수 있습니다.
+
+- **Windows 11**에서는 Visual Studio Build Tools의 C++ 데스크톱 개발 도구, Windows 11 SDK, WebView2 Runtime을 준비합니다. ARM64에서는 MSVC ARM64와 C++ Clang Compiler for Windows도 설치하세요. Rustup에서 프로세서에 맞는 MSVC 툴체인을 사용합니다. PowerShell 실행 정책으로 `npm.ps1`이 차단되면 `npm.cmd`로 실행하세요.
+- **macOS**에서는 Xcode 명령줄 도구를 설치하세요. 별도 셸에서 Cargo를 직접 사용하려면 `source "$HOME/.cargo/env"`를 실행합니다.
+
+```sh
+npm ci
+npm run demo
+npm start
+```
+
+데모 환경은 Docker Compose 프로젝트 `quarry-dev`로 구동됩니다. 앱의 시작 화면 또는 환경 설정에서 **Docker 데모 연결 추가**를 선택하세요. DB 포트는 호스트의 127.0.0.1에만 게시합니다. 로컬 개발 전용 고정 계정과 인증 없는 Redis를 사용하므로 여기에 업무 데이터를 넣거나 포트를 외부로 전달하지 마세요. SQL Server는 `linux/amd64` 에뮬레이션과 Developer 에디션을 사용하며 Compose에 `ACCEPT_EULA=Y`가 설정되어 있습니다.
+
+| 명령 | 용도 |
+| --- | --- |
+| `docker compose ps` | 서비스 상태 확인 |
+| `npm run demo:stop` | 데이터 볼륨을 유지하고 컨테이너 중지 |
+| `docker compose up -d` | 저장된 데이터로 다시 시작 |
+| `npm run demo` | 시작 및 예제 데이터 준비. MongoDB의 데모 ID는 다시 채워집니다. |
+| `npm test` | 데이터 변환과 필터 단위 테스트 |
+| `npm run test:rust` | Rust 단위 테스트와 실제 DB·OS 자격 증명 통합 테스트 |
+| `npm run test:ui` | Chrome에서 UI와 Rust 드라이버를 연결해 시나리오 검증 |
+| `npm run package` | Windows NSIS 설치 파일 또는 macOS 앱 빌드 |
+| `npm run test:mcp` | 패키징한 앱과 공식 SDK의 연결 확인 (자동 협상, 최신 버전 고정, 구버전) |
+| `npm run demo:open` | 빌드한 앱으로 데모 연결을 추가하고 orders 열기 |
+
+Windows 설치 파일은 `src-tauri/target/release/bundle/nsis/`에, macOS 앱은 `src-tauri/target/release/bundle/macos/Quarry.app`에 생성됩니다. 기존 앱을 종료한 뒤 Finder에서 새 앱을 사용자 응용 프로그램 폴더로 복사할 수 있습니다. 로컬 임시 서명이며 Apple Developer ID 서명이나 공증은 포함되지 않습니다.
+
+UI 테스트는 테스트 프로세스와 Rust 예제를 표준 입출력으로 연결합니다. 테스트마다 임시 연결 목록을 사용하고 Docker 데모 주소만 허용합니다. 파일 내보내기는 생성된 내용을 메모리에서 검사합니다. 설치본에서도 macOS 저장 대화상자를 통해 주문 100행을 CSV로 저장한 뒤 행 수와 한글 값을 확인했습니다.
+
+## GitHub 릴리스
+
+[Quarry CI](https://github.com/sbluemin/quarry/actions/workflows/ci.yml)는 `main`에 대한 PR과 푸시에서 버전 일치, 프런트엔드 테스트와 빌드, Rust 포맷·Clippy·테스트, MCP 연결을 검사합니다. Docker와 OS 자격 증명 저장소가 필요한 테스트는 [로컬 회귀 테스트 절차](#회귀-테스트)를 따릅니다. `main` 푸시만으로 릴리스가 게시되지는 않습니다.
+
+1. `npm run release:version`으로 버전을 확인합니다. 다음 버전으로 올릴 때는 예를 들어 `npm run release:version -- 0.1.1`을 실행합니다. npm·Cargo·Tauri 설정과 잠금 파일이 함께 갱신됩니다.
+2. [첫 릴리스 안내](releases/v0.1.0.md)를 참고해 `docs/releases/v0.1.1.md`를 작성합니다. 변경을 `main`에 반영하고 CI 결과를 확인합니다.
+3. [Release Quarry](https://github.com/sbluemin/quarry/actions/workflows/release.yml)의 **Run workflow**에서 `main`을 선택합니다. `publish_tag`가 비어 있으면 빌드와 검증만 진행하며 결과물을 7일간 보관합니다. 정식 게시할 때는 앱 버전과 일치하는 태그를 입력합니다. CLI에서는 `gh workflow run release.yml --ref main -f publish_tag=v0.1.1`을 실행합니다.
+4. 워크플로는 macOS Apple Silicon 앱과 Windows x64·ARM64 설치 파일을 새로 빌드합니다. 압축을 해제하거나 설치한 뒤 버전, 아키텍처, MCP 통신과 macOS 서명을 확인합니다. 세 빌드와 체크섬 검증이 모두 통과하면 해당 커밋에 태그를 만들고 정식 릴리스를 게시합니다.
+
+기존 방식대로 `main`에 포함된 커밋의 `vX.Y.Z` 태그를 직접 푸시해도 같은 검증과 게시가 진행됩니다. 이미 게시한 버전은 덮어쓰지 말고 새 버전으로 올리세요.
+
+다운로드한 ZIP이나 설치 파일은 Windows PowerShell의 `Get-FileHash -Algorithm SHA256 파일명` 또는 macOS의 `shasum -a 256 파일명`으로 해시를 계산한 뒤 릴리스의 `SHA256SUMS`와 비교하세요.
+
 ## 구성
 
 | 경로 | 책임 |

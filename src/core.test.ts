@@ -18,11 +18,22 @@ describe("result fidelity", () => {
   };
   it("quotes CSV and neutralizes spreadsheet formulas without modifying numbers", () => {
     expect(csv(data)).toEqual(
-      '\ufeff"a","a","b"\r\n"a,b","\'=10/0","가\n""나"""\r\n,"123","-50"',
+      '\ufeff"a","a_2","b"\r\n"a,b","\'=10/0","가\n""나"""\r\n,"123","-50"',
     );
   });
   it("preserves duplicate column values in JSON", () => {
     expect(records(data)[0]).toEqual({ a: "a,b", a_2: "=10/0", b: '가\n"나"' });
+  });
+  it("uses identical CSV and JSON names even if a generated suffix collides", () => {
+    const joined = {
+      columns: ["id", "id", "id_2", "id"].map((name) => ({ name, kind: "" })),
+      rows: [[2, 8, 4, 12]],
+    };
+    const keys = Object.keys(records(joined)[0]);
+    expect(keys).toEqual(["id", "id_2", "id_2_2", "id_3"]);
+    expect(csv(joined).split("\r\n")[0]).toBe(
+      "\ufeff" + keys.map((k) => JSON.stringify(k)).join(","),
+    );
   });
   it("keeps EJSON precision and distinguishes absent fields from null", () => {
     const big = { $numberLong: "9223372036854775807" };

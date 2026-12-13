@@ -183,15 +183,18 @@ export function asGrid(
     ),
   };
 }
-export function records({ columns, rows }: GridData) {
+function exportNames(columns: Column[]) {
   const keys = new Set<string>();
-  const names = columns.map(({ name }) => {
+  return columns.map(({ name }) => {
     let key = name,
       i = 2;
     while (keys.has(key)) key = name + "_" + i++;
     keys.add(key);
     return key;
   });
+}
+export function records({ columns, rows }: GridData) {
+  const names = exportNames(columns);
   return rows.map((row) =>
     Object.fromEntries(names.map((name, i) => [name, row[i]])),
   );
@@ -206,7 +209,7 @@ export function csv({ columns, rows }: GridData) {
   };
   return (
     "\ufeff" +
-    [columns.map((c) => c.name), ...rows]
+    [exportNames(columns), ...rows]
       .map((row) => row.map(field).join(","))
       .join("\r\n")
   );

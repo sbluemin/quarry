@@ -104,6 +104,7 @@ Microsoft의 [2026 Dark](https://github.com/microsoft/vscode/blob/main/extension
 - `dev/navigation.e2e.mjs`는 탭 순서와 미저장 탭 보호, 복구, 복사, 시스템과 앱의 동작 줄이기를 검증합니다. `dev/workbench-panels.e2e.mjs`는 확대·복원, 실행 오류, 확인 대기 중 편집, 보기 전환, 셀 검색을 다룹니다.
 
 - 전체 내보내기는 `src/ExportDialog.tsx`와 `src-tauri/src/export.rs`가 처리합니다. SQL과 MongoDB는 한 번 연 커서에서 읽습니다. MongoDB CSV는 나중에 등장하는 필드를 반영하려고 임시 파일에 수집하므로 여유 공간이 필요합니다. 열 16,384개 또는 열 이름 합계 16 MiB를 넘으면 JSON을 사용하세요. Redis는 읽는 동안 키가 바뀌면 일관된 스냅샷을 보장하지 않습니다.
+- `dev/conflict.e2e.mjs`와 `dev/redis.e2e.mjs`는 편집 도중 별도 세션에서 값을 바꾸고, 충돌 검토 중 다시 바뀐 값과 TTL까지 확인합니다. `run`은 수정 충돌에만 `QUARRY_EDIT_CONFLICT`와 현재 값을 반환합니다. 일반 오류와 MCP 오류에는 이 값이 포함되지 않습니다.
 - `dev/results.e2e.mjs`, `dev/multi-results.e2e.mjs`, `dev/search-feedback.e2e.mjs`에서 필터·검색·차트·다중 결과·저장 범위를 확인합니다. `src-tauri/tests/export.rs`에서 실제 파일과 취소 동작을 검사합니다.
 
 ## 회귀 테스트

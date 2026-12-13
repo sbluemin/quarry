@@ -276,3 +276,67 @@ for (const [engine, condition] of [
     },
   );
 }
+
+test("MySQL · 미적용 필터와 실제 내보내기 조건 구분, JOIN의 중복 열 이름 보존", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const w = await open(page, bridge);
+  await w.getByLabel("페이지 행 수").selectOption("25");
+  const applied = "status = 'paid' AND total_krw > 100000";
+  await filter(page, applied);
+  await expect(w.getByText("적용됨")).toBeVisible();
+  await button(w, "다음 페이지").click();
+  await expect(count(page)).toHaveText("4행");
+  const draft = "status = 'refunded'";
+  await w.getByLabel("필터 조건").fill(draft);
+  const dialog = page.getByRole("dialog");
+  const scope = dialog.getByLabel("저장 범위");
+  await button(w, "내보내기").click();
+  await expect(dialog).toContainText("입력 중인 필터는 제외");
+  await expect(dialog.locator("pre")).toHaveText(applied);
+  await expect(dialog.locator(".query-keyword")).toHaveText("AND");
+  await expect(dialog.locator(".query-string")).toHaveText("'paid'");
+  await scope.selectOption("all");
+  await expect(dialog.locator("pre")).toHaveText(applied);
+  await button(dialog, "JSON 저장").click();
+  await expect(page.getByText(/29행을 JSON으로/)).toBeVisible();
+  await expect(w.getByLabel("필터 조건")).toHaveText(draft);
+  await button(w, "콘솔 열기").click();
+  const input = w.getByLabel("쿼리 편집기");
+  await input.press("ControlOrMeta+a");
+  const query =
+    "SELECT o.id, c.id, c.name, p.id, p.amount\nFROM orders o JOIN customers c ON c.id=o.customer_id JOIN payments p ON p.order_id=o.id ORDER BY o.id;";
+  await page.keyboard.insertText(query);
+  await input.press("ControlOrMeta+Enter");
+  await expect(
+    w.getByRole("gridcell", { name: "김민서" }).first(),
+  ).toBeVisible();
+  await button(w, "실행문 보기").click();
+  expect(await dialog.locator("pre").textContent()).toBe(query);
+  await expect(dialog.locator(".query-table")).toHaveText([
+    "orders",
+    "customers",
+    "payments",
+  ]);
+  await dialog.press("Escape");
+  await button(w, "결과 내보내기").click();
+  await scope.selectOption("all");
+  expect(await dialog.locator("pre").textContent()).toBe(query);
+  await expect(dialog).toContainText("이름이 같은 열");
+  await scope.selectOption("page");
+  await button(dialog, "CSV 저장").click();
+  await expect(dialog).toHaveCount(0);
+  const csv = bridge.exports.at(-1).data.split("\r\n");
+  expect(csv[0]).toBe('\ufeff"id","id_2","name","id_3","amount"');
+  expect(csv[2]).toBe('"2","8","윤지후","2","100000"');
+  await button(w, "결과 내보내기").click();
+  await button(dialog, "JSON 저장").click();
+  await expect(dialog).toHaveCount(0);
+  expect(JSON.parse(bridge.exports.at(-1).data)[1]).toMatchObject({
+    id: 2,
+    id_2: 8,
+    id_3: 2,
+  });
+});

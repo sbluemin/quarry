@@ -44,16 +44,21 @@
 .export-body label select {
   flex: 1;
 }
-.export-body small {
-  color: var(--muted);
+.export-body p:not(:first-child),
+.export-body > .query-preview {
+  margin-top: 0;
 }
-.export-body pre {
+.export-body strong {
+  font-weight: 550;
+  color: var(--text);
+}
+.export-body > .query-preview {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--input);
-  max-height: 110px;
+  max-height: min(160px, 28vh);
   overflow: auto;
-  padding: 8px;
+  padding: 10px 12px;
 }
 .export-body .error {
   overflow-wrap: anywhere;

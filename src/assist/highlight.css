@@ -1,5 +1,6 @@
 /* VS Code's 2026 scopes mapped to the query parser's semantic tokens. */
 .quarry-editor,
+.query-preview,
 .mcp-config,
 .theme-sample {
   --query-keyword: #cf222e;
@@ -12,6 +13,7 @@
   --query-comment: #6e7781;
 }
 .quarry-editor[data-theme="dark"],
+:root[data-theme="dark"] .query-preview,
 :root[data-theme="dark"] .mcp-config,
 .theme-sample[data-theme="dark"] {
   --query-keyword: #ff7b72;
@@ -24,30 +26,32 @@
   --query-comment: #8b949e;
 }
 
-.quarry-editor :is(.query-keyword, .query-operator, .query-type) {
+:is(.quarry-editor, .query-preview)
+  :is(.query-keyword, .query-operator, .query-type) {
   color: var(--query-keyword);
 }
-.quarry-editor :is(.query-table, .query-key) {
+:is(.quarry-editor, .query-preview) :is(.query-table, .query-key) {
   color: var(--query-entity);
 }
-.quarry-editor :is(.query-number, .query-alias, .query-option) {
+:is(.quarry-editor, .query-preview)
+  :is(.query-number, .query-alias, .query-option) {
   color: var(--query-constant);
 }
-.quarry-editor .query-name {
+:is(.quarry-editor, .query-preview) .query-name {
   color: var(--query-name);
 }
-.quarry-editor[data-engine="mongodb"] .query-name {
+:is(.quarry-editor, .query-preview)[data-engine="mongodb"] .query-name {
   color: var(--query-property);
 }
-.quarry-editor .query-string {
+:is(.quarry-editor, .query-preview) .query-string {
   color: var(--query-string);
 }
-.quarry-editor .query-function {
+:is(.quarry-editor, .query-preview) .query-function {
   color: var(--query-function);
 }
-.quarry-editor .query-punctuation {
+:is(.quarry-editor, .query-preview) .query-punctuation {
   color: var(--code-ink);
 }
-.quarry-editor .query-comment {
+:is(.quarry-editor, .query-preview) .query-comment {
   color: var(--query-comment);
 }

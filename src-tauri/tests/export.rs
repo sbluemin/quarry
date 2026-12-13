@@ -84,14 +84,19 @@ async fn streamed_export_across_engines() -> Result<()> {
                 let n = save(
                     p,
                     &password,
-                    sql("SELECT o.id, o.order_no, c.name FROM orders o CROSS JOIN customers c"),
+                    sql("SELECT o.id, c.id, o.order_no, c.name FROM orders o CROSS JOIN customers c"),
                     "csv",
                     &path,
                     &report,
                 )
                 .await?;
                 assert_eq!(n, 7680);
-                assert_eq!(fs::read_to_string(&path)?.lines().count(), 7681);
+                let data = fs::read_to_string(&path)?;
+                assert_eq!(data.lines().count(), 7681);
+                assert_eq!(
+                    data.lines().next(),
+                    Some("\u{feff}\"id\",\"id_2\",\"order_no\",\"name\"")
+                );
             }
             Engine::Mongodb => {
                 assert!(rows.iter().all(|row| row["status"] == "paid"));

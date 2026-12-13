@@ -64,6 +64,7 @@ import {
   type Target,
 } from "./core";
 import { Brand, Confirm, IconBtn, Modal, Spinner } from "./ui";
+import { QueryPreview } from "./QueryPreview";
 import { QueryError } from "./QueryError";
 import {
   canExportCommand,
@@ -1435,7 +1436,7 @@ export function Workspace(props: Props) {
             <p>
               {p.name} · {t.database} · 최대 {lastRun.limit}행
             </p>
-            <pre>{lastRun.query}</pre>
+            <QueryPreview engine={p.engine} text={lastRun.query} />
           </section>
           <footer>
             <button onClick={() => copy(lastRun.query, notify)}>
@@ -1466,7 +1467,7 @@ export function Workspace(props: Props) {
                 에서 아래 명령을 실행합니다. 데이터를 변경하거나 삭제할 수
                 있습니다.
               </p>
-              <pre>{confirm.query}</pre>
+              <QueryPreview engine={p.engine} text={confirm.query} />
             </>
           }
           onOk={() => {
@@ -1529,6 +1530,8 @@ export function Workspace(props: Props) {
       )}
       {exporting && out && (
         <ExportDialog
+          engine={p.engine}
+          pendingFilter={editingObject && pendingFilter}
           name={
             batch?.extraResults?.length
               ? t.title + "-" + (resultIndex + 1)
@@ -1539,7 +1542,6 @@ export function Workspace(props: Props) {
           documents={isMongo && !describe ? out.documents : undefined}
           selection={view === "grid" || describe ? sel : undefined}
           stale={stale}
-          more={out.more}
           request={
             editingObject
               ? {

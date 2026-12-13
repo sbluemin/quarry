@@ -7,10 +7,12 @@ import {
   records,
   uid,
   type Doc,
+  type Engine,
   type GridData,
   type Request,
 } from "./core";
 import { type Selection } from "./Grid";
+import { QueryPreview } from "./QueryPreview";
 import { selectedRows } from "./resultState";
 import { ErrorBox, Modal, Spinner } from "./ui";
 
@@ -22,7 +24,8 @@ type Props = {
   selection?: Selection;
   request?: Request;
   stale: boolean;
-  more: boolean;
+  engine: Engine;
+  pendingFilter: boolean;
   busy: (v: boolean) => void;
   close: () => void;
   notify: (message: string) => void;
@@ -36,7 +39,8 @@ export function ExportDialog({
   selection,
   request,
   stale,
-  more,
+  engine,
+  pendingFilter,
   busy,
   close,
   notify,
@@ -117,13 +121,20 @@ export function ExportDialog({
       notify(
         saved.toLocaleString() +
           "행을 " +
-          format.toUpperCase() +
-          "로 저장했습니다.",
+          (format === "csv" ? "CSV로" : "JSON으로") +
+          " 저장했습니다.",
       );
       close();
     }
   }
   const full = scope === "all" && !!request;
+  const duplicate =
+    new Set(data.columns.map((c) => c.name)).size < data.columns.length;
+  const preview = full
+    ? request.filter || request.query
+    : pendingFilter
+      ? request?.filter
+      : undefined;
   return (
     <Modal title="결과 내보내기" close={cancel}>
       <section className="modalbody export-body">
@@ -153,24 +164,29 @@ export function ExportDialog({
             )}
           </select>
         </label>
-        <p>
-          {stale && <strong>이전 실행 결과입니다. </strong>}
-          {full
-            ? request.action === "execute"
-              ? "조회문을 다시 실행합니다. 쿼리에 지정한 행 제한은 유지됩니다."
-              : "현재 적용된 조건과 정렬로 첫 행부터 다시 조회합니다."
-            : scope === "selection"
-              ? "선택에 포함된 행의 모든 열을 저장합니다."
-              : more
-                ? "현재 페이지에 표시된 행만 저장합니다."
-                : "화면에 불러온 데이터를 저장합니다."}
-        </p>
-        {full && (request.filter || request.query) && (
-          <pre>{request.filter || request.query}</pre>
+        {(stale || pendingFilter || full || scope === "selection") && (
+          <p>
+            {stale && <strong>이전 실행 결과입니다. </strong>}
+            {pendingFilter && <strong>입력 중인 필터는 제외됩니다. </strong>}
+            {full
+              ? request.action === "execute"
+                ? "쿼리의 행 제한을 유지하고 다시 조회합니다."
+                : "적용된 조건과 정렬로 처음부터 다시 조회합니다."
+              : scope === "selection"
+                ? "선택한 행의 모든 열을 저장합니다."
+                : preview
+                  ? "마지막으로 적용한 조건을 사용합니다."
+                  : null}
+          </p>
         )}
-        <small>
-          CSV에서 수식으로 인식될 수 있는 텍스트 앞에는 작은따옴표가 붙습니다.
-        </small>
+        {preview && (
+          <QueryPreview
+            engine={engine}
+            text={preview}
+            filter={request?.action === "browse"}
+          />
+        )}
+        {duplicate && <small>이름이 같은 열은 _2, _3을 붙여 구분합니다.</small>}
         <ErrorBox error={error} />
       </section>
       <footer>
@@ -193,7 +209,12 @@ export function ExportDialog({
           </>
         ) : (
           <>
-            <button onClick={() => save("csv")}>CSV 저장</button>
+            <button
+              title="수식으로 인식될 수 있는 텍스트 앞에 작은따옴표를 붙입니다."
+              onClick={() => save("csv")}
+            >
+              CSV 저장
+            </button>
             <button className="primary" onClick={() => save("json")}>
               JSON 저장
             </button>

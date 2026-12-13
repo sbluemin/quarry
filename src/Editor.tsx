@@ -24,12 +24,10 @@ import {
   selectAll,
   standardKeymap,
 } from "@codemirror/commands";
-import { json } from "@codemirror/lang-json";
-import { MariaSQL, MSSQL, MySQL, sql } from "@codemirror/lang-sql";
 import { bracketMatching } from "@codemirror/language";
 import { statementRange } from "./assist/statement";
 import { completion } from "./assist/completion";
-import { queryHighlight, redisLanguage } from "./assist/highlight";
+import { queryHighlight, languageFor } from "./assist/highlight";
 import type { AssistCatalog } from "./assist/types";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
@@ -67,15 +65,6 @@ type Props = {
   autoAssist: boolean;
   theme: string;
 };
-
-function languageFor(engine: Engine) {
-  if (redis(engine)) return redisLanguage;
-  if (engine === "mongodb") return json();
-  return sql({
-    dialect:
-      engine === "sqlserver" ? MSSQL : engine === "mariadb" ? MariaSQL : MySQL,
-  });
-}
 
 async function formatted(engine: Engine, raw: string) {
   if (engine === "mongodb") return formatJson(raw);

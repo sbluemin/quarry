@@ -202,9 +202,10 @@ impl<'a> Writer<'a> {
             "하나의 조회 결과만 내보낼 수 있습니다."
         );
         self.names = names;
-        if self.json {
-            unique_names(&mut self.names);
-        } else {
+        // Name-based CSV readers also discard duplicated headers. Use the
+        // same stable names as JSON, including collisions with an existing suffix.
+        unique_names(&mut self.names);
+        if !self.json {
             self.header().await?;
         }
         Ok(())

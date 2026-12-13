@@ -139,8 +139,8 @@
   flex: none;
   max-width: 290px;
   height: calc(100% - 7px);
-  padding: 0 7px 0 0;
-  gap: 4px;
+  padding: 0 5px 0 0;
+  gap: 2px;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   color: var(--muted);
 }
@@ -153,11 +153,23 @@
   min-width: 0;
   flex-shrink: 1;
   max-width: 250px;
-  gap: 7px;
+  justify-content: flex-start;
   font-size: 12.5px;
   font-weight: 440;
   color: inherit;
   height: 100%;
+}
+.tab-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  max-width: calc(100% - var(--title-inset, 0px));
+  translate: var(--title-inset, 0px) 0;
+}
+.tab-label:has(.tab-context) > span.ell {
+  flex-shrink: 0;
+  max-width: calc(100% - 52px);
 }
 .tab button:first-child:enabled:hover {
   background: transparent;
@@ -181,7 +193,7 @@
 .tab.active button:first-child {
   font-weight: 600;
 }
-.tab button:first-child > svg:first-child {
+.tab-label > svg:first-child {
   color: color-mix(
     in srgb,
     var(--connection-color, var(--accent)) 80%,

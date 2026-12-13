@@ -155,6 +155,13 @@ test("JOIN의 두 id를 구별하고 차트는 보이는 막대 수에 관계없
     expect(groups).toHaveLength(count);
     expect(new Set(groups.map((g) => g[key])).size).toBe(count);
     expect(groups[0]["total_krw 합계"]).toBe(maximum);
+    await button(work, "결과 내보내기").click();
+    await button(modal, "CSV 저장").click();
+    await expect(modal).toHaveCount(0);
+    const lines = bridge.exports.at(-1).data.trim().split(/\r?\n/);
+    expect(lines).toHaveLength(count + 1);
+    expect(lines[0]).toBe('"' + key + '","total_krw 합계"');
+    expect(lines[1]).toBe('"' + groups[0][key] + '","' + maximum + '"');
   }
   await button(work, "결과 내보내기").click();
   await scope.selectOption("page");
@@ -165,11 +172,22 @@ test("JOIN의 두 id를 구별하고 차트는 보이는 막대 수에 관계없
   expect(records[1]).toMatchObject({ id: 2, id_2: 8, total_krw: 100000 });
 });
 
-test("MariaDB에서 한 번 검색한 주문 번호와 옵션이 수동 페이지 전환에만 따라간다", async ({
+test("MariaDB에서 한 번 검색한 주문 번호와 옵션이 페이지를 넘기고 다른 탭에 다녀와도 유지된다", async ({
   page,
   bridge,
 }) => {
-  const work = await open(page, bridge, "Local MariaDB");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const work = await open(page, bridge);
+  const search = work.getByRole("search");
+  const field = search.getByRole("textbox");
+  await page.keyboard.press("ControlOrMeta+f");
+  await field.fill("Q-10010");
+  await expect(work.locator(".current-cell")).toHaveText("Q-10010");
+  const branch = source(page, "Local MariaDB");
+  await button(branch, "Local MariaDB").click();
+  await button(branch, "orders").click();
+  await expect(cell(work, "Q-10001")).toBeVisible();
+  await expect(search).toBeHidden();
   const invoke = bridge.invoke;
   const offsets = [];
   bridge.invoke = async (cmd, args) => {
@@ -178,8 +196,6 @@ test("MariaDB에서 한 번 검색한 주문 번호와 옵션이 수동 페이�
     return invoke(cmd, args);
   };
   await page.keyboard.press("ControlOrMeta+f");
-  const search = work.getByRole("search");
-  const field = search.getByRole("textbox");
   const status = search.getByRole("status");
   await field.fill("Q-10256");
   const options = ["대소문자 구분", "셀 전체 일치"];
@@ -191,6 +207,15 @@ test("MariaDB에서 한 번 검색한 주문 번호와 옵션이 수동 페이�
     await button(work, "다음 페이지").click();
   }
   await expect(status).toHaveText("현재 56행 · 1 / 1");
+  await expect(work.locator(".current-cell mark")).toHaveText("Q-10256");
+  await expect(work.locator(".current-cell")).toBeInViewport({ ratio: 0.95 });
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(field).toHaveValue("Q-10010");
+  await expect(work.locator(".current-cell")).toHaveText("Q-10010");
+  // Let the previous grid's pending scroll-end run while its tab is hidden.
+  await page.waitForTimeout(200);
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(field).toHaveValue("Q-10256");
   await expect(work.locator(".current-cell mark")).toHaveText("Q-10256");
   await expect(work.locator(".current-cell")).toBeInViewport({ ratio: 0.95 });
   await expect(work.locator(".result-foot")).toContainText("256행");
@@ -205,6 +230,27 @@ test("MariaDB에서 한 번 검색한 주문 번호와 옵션이 수동 페이�
   expect(offsets).toEqual([100, 200, 100]);
   await field.press("Escape");
   await expect(work.getByRole("grid")).toBeFocused();
+});
+
+test("탭을 마우스로 오가도 사용자가 직접 스크롤한 행을 그대로 표시한다", async ({
+  page,
+  bridge,
+}) => {
+  const work = await open(page, bridge);
+  await cell(work, "Q-10001").click();
+  await button(source(page, "Local MySQL"), "customers").click();
+  await expect(cell(work, "김민서")).toBeVisible();
+  const strip = page.locator(".tabstrip");
+  await button(strip, "orders").click();
+  const grid = work.getByRole("grid");
+  await grid.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(cell(work, "Q-10100")).toBeInViewport();
+  await button(strip, "customers").click();
+  await expect(cell(work, "김민서")).toBeVisible();
+  await page.waitForTimeout(200);
+  await button(strip, "orders").click();
+  await expect(cell(work, "Q-10100")).toBeInViewport();
+  await expect(work.locator(".result-foot")).toContainText("1행 · order_no");
 });
 
 for (const [name, target] of [
@@ -441,6 +487,17 @@ test("넘친 탭에서 미저장 콘솔로 이동하고 넓은 창에서는 탭 
   await expect(trigger).toContainText("5개 탭");
   await expect(trigger.locator(".dot")).toBeVisible();
   await expect(trigger).toHaveAttribute("title", /미저장 1개/);
+  const orders = page.locator(".tabstrip .tab").filter({ hasText: "orders" });
+  await expect(orders.locator(".tab-context")).toHaveText([
+    "Local MySQL",
+    "Local MongoDB",
+    "Local MariaDB",
+  ]);
+  const mongo = orders.nth(1).locator(".tab-label > span");
+  await expect(mongo).toBeInViewport({ ratio: 0.98 });
+  await expect
+    .poll(() => mongo.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
   await trigger.click();
   await page
     .getByRole("option", { name: /콘솔 1.*Local MySQL.*미저장/ })

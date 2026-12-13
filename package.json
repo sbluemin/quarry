@@ -11,7 +11,7 @@
     "package": "node dev/native.mjs package",
     "release:version": "node dev/release-version.mjs",
     "demo": "node dev/start.mjs",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"**/target/**\"",
     "test:mcp": "node dev/mcp-smoke.mjs",
     "test:ui": "playwright test",
     "test:rust": "node dev/native.mjs cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored",

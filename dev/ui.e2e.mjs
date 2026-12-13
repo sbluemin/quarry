@@ -25,13 +25,22 @@ test("시작 · 표 · 정렬 · 차트 · CSV 및 JSON 내보내기 · 연결 �
   await work.getByRole("button", { name: "차트", exact: true }).click();
   await expect(work.locator(".chart article")).toContainText("paid");
   await snap(page, "chart");
+  const scope = page.getByLabel("저장 범위");
+  await work.getByRole("button", { name: "내보내기", exact: true }).click();
+  await expect(scope).toHaveValue("chart");
+  await page.getByText("JSON 저장").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const groups = JSON.parse(bridge.exports.at(-1).data);
+  expect(groups.map((group) => group.status)).toContain("paid");
+  expect(groups.reduce((sum, group) => sum + group["행 수"], 0)).toBe(100);
   for (const format of ["csv", "json"]) {
     await work.getByRole("button", { name: "내보내기", exact: true }).click();
+    await scope.selectOption("page");
     await page.getByText(format.toUpperCase() + " 저장").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(bridge.exports.at(-1).data).toContain("order_no");
   }
-  const rows = JSON.parse(bridge.exports[1].data);
+  const rows = JSON.parse(bridge.exports.at(-1).data);
   expect(rows.length).toBe(100);
   expect(rows[0].total_krw).toBeLessThanOrEqual(rows[99].total_krw);
   await work.getByText("콘솔 열기").click();

@@ -32,7 +32,7 @@ import {
   Type,
   X,
 } from "lucide-react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
 import {
   display,
   exactNumber,
@@ -556,6 +556,36 @@ export function Grid({
     overscan: 12,
     paddingStart: HEADER_HEIGHT,
     scrollPaddingStart: HEADER_HEIGHT,
+    observeElementOffset(instance, report) {
+      const root = instance.scrollElement!;
+      let height = root.clientHeight;
+      let width = root.clientWidth;
+      let hidden = !height || !width;
+      // A debounced scroll-end can land while the workspace is display:none.
+      // Its zero scrollTop is temporary. Re-read the real offset on return
+      // even if the last scroll event itself arrived while the tab was hidden.
+      const stop = observeElementOffset(instance, (top, scrolling) => {
+        if (root.clientHeight) report(top, scrolling);
+      });
+      const observer = new ResizeObserver(() => {
+        if (!root.clientHeight || !root.clientWidth) {
+          hidden = true;
+          return;
+        }
+        keepVisible(root, height, width);
+        height = root.clientHeight;
+        width = root.clientWidth;
+        if (hidden) {
+          hidden = false;
+          report(root.scrollTop, false);
+        }
+      });
+      observer.observe(root);
+      return () => {
+        stop?.();
+        observer.disconnect();
+      };
+    },
   });
   function reveal({ row, col }: Point) {
     const root = scroller.current;
@@ -602,18 +632,6 @@ export function Grid({
       }
     },
   );
-  useLayoutEffect(() => {
-    const root = scroller.current!;
-    let height = root.clientHeight;
-    let width = root.clientWidth;
-    const observer = new ResizeObserver(() => {
-      keepVisible(root, height, width);
-      height = root.clientHeight;
-      width = root.clientWidth;
-    });
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, []);
   function selectPage() {
     if (!rows.length || !columns.length) return;
     scroller.current?.focus({ preventScroll: true });

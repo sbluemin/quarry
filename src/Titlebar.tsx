@@ -85,7 +85,7 @@ export function Titlebar({
   const [overflow, setOverflow] = useState({ hidden: 0, unsaved: 0 });
   useLayoutEffect(() => {
     const node = strip.current!;
-    const items = Array.from(node.children);
+    const items = Array.from(node.querySelectorAll<HTMLElement>(".tab"));
     function measure() {
       const bounds = node.getBoundingClientRect();
       node.toggleAttribute("data-clip-left", node.scrollLeft > 1);
@@ -95,8 +95,14 @@ export function Titlebar({
       );
       let hidden = 0,
         unsaved = 0;
-      for (const [i, tab] of items.entries()) {
-        const rect = tab.getBoundingClientRect();
+      const rects = items.map((item) => item.getBoundingClientRect());
+      for (const [i, rect] of rects.entries()) {
+        // Keep the start of the title readable in a partially visible tab.
+        // Move only its contents, leaving scroll and drag geometry intact.
+        const inset = bounds.left - rect.left;
+        if (inset > 1 && inset < rect.width)
+          items[i].style.setProperty("--title-inset", Math.ceil(inset) + "px");
+        else items[i].style.removeProperty("--title-inset");
         if (rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1)
           continue;
         hidden++;
@@ -201,6 +207,20 @@ export function Titlebar({
       actions.move(t, state.position);
     }
   }
+  function tabContext(t: Tab) {
+    const peers = tabs.filter((o) => o.uid !== t.uid && o.title === t.title);
+    if (!peers.length) return null;
+    const name = profile(t.id)?.name;
+    // Show only the part of the source that disambiguates these titles.
+    const context = peers.every(
+      (o) => o.id === t.id && o.database !== t.database,
+    )
+      ? t.database
+      : peers.every((o) => profile(o.id)?.name !== name)
+        ? name
+        : [name, t.database].filter(Boolean).join(" · ");
+    return <small className="tab-context ell">{context}</small>;
+  }
   return (
     <header className="titlebar" data-tauri-drag-region="deep">
       <div className="titlebar-brand">
@@ -269,15 +289,15 @@ export function Titlebar({
               aria-current={active === t.uid ? "page" : undefined}
               onClick={() => select(t)}
             >
-              <TabIcon t={t} p={profile(t.id)} />
-              <span className="ell">{t.title}</span>
-              {tabs.some((o) => o.uid !== t.uid && o.title === t.title) && (
-                <small className="tab-context ell">
-                  {profile(t.id)?.name} · {t.database}
-                </small>
-              )}
-              {busy[t.uid] && <Spinner />}
-              {dirty[t.uid] && <i title="저장하지 않은 변경" className="dot" />}
+              <span className="tab-label">
+                <TabIcon t={t} p={profile(t.id)} />
+                <span className="ell">{t.title}</span>
+                {tabContext(t)}
+                {busy[t.uid] && <Spinner />}
+                {dirty[t.uid] && (
+                  <i title="저장하지 않은 변경" className="dot" />
+                )}
+              </span>
             </button>
             {t.pinned ? (
               <IconBtn

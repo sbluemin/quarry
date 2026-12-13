@@ -9,6 +9,10 @@ import { delimiter, join } from "node:path";
 
 export { expect } from "@playwright/test";
 
+// On macOS, WebKit uses Option+Tab to include buttons in keyboard navigation.
+export const buttonTab = (browserName) =>
+  process.platform === "darwin" && browserName === "webkit" ? "Alt+Tab" : "Tab";
+
 function startBridge() {
   const child = spawn(
     "cargo",

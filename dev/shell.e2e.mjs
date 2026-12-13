@@ -151,7 +151,12 @@ test("상단과 왼쪽 셸 · 반투명 설정 복원, 테마 전환 및 불투�
 
 test("시스템의 투명도 줄이기를 켜고 끄면 선택한 창 배경이 복원됨", async ({
   page,
+  browserName,
 }) => {
+  test.skip(
+    browserName !== "chromium",
+    "OS transparency emulation requires CDP",
+  );
   await openOrders(page);
   const protocol = await page.context().newCDPSession(page);
   for (const value of ["reduce", "no-preference"]) {

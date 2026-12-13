@@ -1,5 +1,5 @@
 import { shortcut } from "./platform";
-import { useRef, useState } from "react";
+import { useRef, useState, type MouseEventHandler } from "react";
 import {
   ChevronRight,
   Keyboard,
@@ -19,7 +19,7 @@ type Props = {
   connect: (engine?: Engine) => void;
   console: (target: Target) => void;
   demo: () => void;
-  help: () => void;
+  help: MouseEventHandler<HTMLButtonElement>;
   browse: () => void;
 };
 

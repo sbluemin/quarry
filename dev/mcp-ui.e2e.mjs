@@ -136,6 +136,7 @@ test("MCP setup opens from settings and quick switch, with manual copy fallback"
   await expect(settings).toBeVisible();
   await expect(settings.getByRole("button", { name })).toBeFocused();
   await page.keyboard.press("Escape");
+  await expect(button(page, "환경 설정")).toBeFocused();
   await page.keyboard.press("Control+p");
   await page
     .getByRole("combobox", { name: "탭, 쿼리 및 작업 찾기" })

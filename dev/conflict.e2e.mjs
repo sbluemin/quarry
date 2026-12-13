@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { test, expect } from "./ui-fixture.mjs";
+import { test, expect, buttonTab } from "./ui-fixture.mjs";
 
 const button = (root, name) =>
   root.getByRole("button", { name, exact: typeof name === "string" });
@@ -137,6 +137,7 @@ test("MongoDB · 겹치는 필드만 선택하고 다른 사용자의 추가·�
 test("MariaDB · 작은 창에서 다중 충돌을 한눈에 비교하고 같은 값은 다시 쓰지 않음", async ({
   page,
   bridge,
+  browserName,
 }) => {
   const p = (await bridge.invoke("add_demos")).find(
     (p) => p.engine === "mariadb",
@@ -179,7 +180,8 @@ test("MariaDB · 작은 창에서 다중 충돌을 한눈에 비교하고 같은
           el.scrollWidth <= el.clientWidth,
       ),
     ).toBe(true);
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(buttonTab(browserName));
+    await expect(button(dlg, /내 입력 아이스 티/)).toBeFocused();
     await page.keyboard.press("Space");
     await button(dlg, /현재 DB 14200/).click();
     await expect(button(dlg, "편집에 반영")).toBeDisabled();

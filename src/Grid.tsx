@@ -428,6 +428,17 @@ export function Grid({
   function showMenu(x: number, y: number) {
     setMenu({ x, y });
   }
+  function closeMenu() {
+    setMenu(null);
+    scroller.current?.focus({ preventScroll: true });
+  }
+  function copyShortcut(e: React.KeyboardEvent) {
+    if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "c") return false;
+    e.preventDefault();
+    copyCells(e.shiftKey);
+    if (menu) closeMenu();
+    return true;
+  }
   useLayoutEffect(() => {
     const popup = menuRef.current;
     if (!menu || !popup) return;
@@ -443,13 +454,12 @@ export function Grid({
   useEffect(() => {
     if (!menu) return;
     const close = (e: Event) => {
-      if (!(e.target as Element)?.closest?.(".cell-menu")) setMenu(null);
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(null);
     };
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        setMenu(null);
-        scroller.current?.focus({ preventScroll: true });
+        closeMenu();
       }
     };
     window.addEventListener("pointerdown", close, true);
@@ -646,12 +656,7 @@ export function Grid({
       selectPage();
       return;
     }
-    if (!selection) return;
-    if (mod && e.key.toLowerCase() === "c") {
-      e.preventDefault();
-      copyCells(e.shiftKey);
-      return;
-    }
+    if (!selection || copyShortcut(e)) return;
     if (e.key === " " && e.shiftKey) {
       e.preventDefault();
       select(extend({ row, col: 0 }, { row, col: columns.length - 1 }));
@@ -722,7 +727,7 @@ export function Grid({
     reveal(next);
   }
 
-  return (
+  const grid = (
     <div
       role="grid"
       aria-label="결과 표"
@@ -929,12 +934,25 @@ export function Grid({
           );
         })}
       </div>
+      {!rows.length && (
+        <div className="empty-grid">{empty ?? "표시할 데이터가 없습니다."}</div>
+      )}
+    </div>
+  );
+  // WebKit may focus the nearest focusable ancestor on mouse down. As a
+  // grid child the menu closed on focusin before the button received click.
+  return (
+    <>
+      {grid}
       {menu && selection && (
         <div
           className="cell-menu"
           role="menu"
+          aria-label="셀 작업"
+          tabIndex={-1}
           ref={menuRef}
           onKeyDown={(e) => {
+            if (copyShortcut(e)) return;
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key))
               return;
             e.preventDefault();
@@ -955,23 +973,21 @@ export function Grid({
                     items.length;
             items[i]?.focus();
           }}
-          onClick={() => {
-            setMenu(null);
-            scroller.current?.focus({ preventScroll: true });
-          }}
+          onClick={closeMenu}
         >
-          <button autoFocus onClick={() => copyCells()}>
+          <button role="menuitem" autoFocus onClick={() => copyCells()}>
             <Copy size={14} />
             {selection.anchor ? "선택 범위 복사" : "값 복사"}
             <span className="spacer" />
             <kbd>{shortcut("⌘ C")}</kbd>
           </button>
-          <button onClick={() => copyCells(true)}>
+          <button role="menuitem" onClick={() => copyCells(true)}>
             <Table2 size={14} />열 이름 포함 복사
             <span className="spacer" />
             <kbd>{shortcut("⇧ ⌘ C")}</kbd>
           </button>
           <button
+            role="menuitem"
             onClick={() =>
               copy(
                 pretty(
@@ -990,6 +1006,7 @@ export function Grid({
           </button>
           {inList && (
             <button
+              role="menuitem"
               onClick={() => copy(inList.text, notify)}
               aria-label="IN 목록 복사"
               title="다른 열 이름 뒤에 붙여넣을 수 있는 SQL 조건을 복사합니다."
@@ -1005,6 +1022,7 @@ export function Grid({
               {condition && (
                 <>
                   <button
+                    role="menuitem"
                     disabled={!predicate}
                     onClick={() => cellFilter("and")}
                   >
@@ -1014,6 +1032,7 @@ export function Grid({
                     <kbd>AND</kbd>
                   </button>
                   <button
+                    role="menuitem"
                     disabled={!predicate}
                     onClick={() => cellFilter("or")}
                   >
@@ -1025,6 +1044,7 @@ export function Grid({
                 </>
               )}
               <button
+                role="menuitem"
                 disabled={!predicate}
                 onClick={() => cellFilter("replace")}
               >
@@ -1032,6 +1052,7 @@ export function Grid({
                 {condition ? "이 값으로 교체" : "이 값으로 필터"}
               </button>
               <button
+                role="menuitem"
                 disabled={!predicate}
                 onClick={() => cellFilter("exclude")}
               >
@@ -1040,25 +1061,22 @@ export function Grid({
             </>
           )}
           {!selection.anchor && (
-            <button onClick={() => selectColumn(selection.col)}>
+            <button role="menuitem" onClick={() => selectColumn(selection.col)}>
               <Columns2 size={14} />이 열 선택
             </button>
           )}
-          <button onClick={inspect}>
+          <button role="menuitem" onClick={inspect}>
             <PanelRight size={14} />행 상세 보기
           </button>
           {edit && (
-            <button onClick={edit}>
+            <button role="menuitem" onClick={edit}>
               <Pencil size={14} />
               선택 항목 편집
             </button>
           )}
         </div>
       )}
-      {!rows.length && (
-        <div className="empty-grid">{empty ?? "표시할 데이터가 없습니다."}</div>
-      )}
-    </div>
+    </>
   );
 }
 function formattedValue(value: unknown) {

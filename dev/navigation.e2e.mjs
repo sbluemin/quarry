@@ -73,7 +73,7 @@ test("방금 닫은 콘솔 복구와 검색·복사는 명령을 재실행하지
   page,
   context,
 }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(["clipboard-read"]);
   const work = await orders(page);
   await button(work, "콘솔 열기").click();
   const editor = work.getByLabel("쿼리 편집기");

@@ -48,7 +48,7 @@ for (const engine of ["Local MariaDB", "Local SQL Server"]) {
     engine +
       " · unknown field explanation, original error and precise correction",
     async ({ page, bridge, context }) => {
-      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await context.grantPermissions(["clipboard-read"]);
       await orders(page, bridge, engine);
       const workspace = work(page);
       await button(workspace, "콘솔 열기").click();

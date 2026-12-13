@@ -31,37 +31,37 @@
   );
   color: var(--ink);
 }
-.grid .cell-menu {
+.result-body .cell-menu {
   width: 246px;
   max-height: calc(100vh - 12px);
   overflow-y: auto;
 }
-.grid .cell-menu button {
+.result-body .cell-menu button {
   background: transparent;
 }
-.grid .cell-menu button:enabled:hover {
+.result-body .cell-menu button:enabled:hover {
   background: var(--hover);
 }
-.grid .cell-menu button:focus-visible {
+.result-body .cell-menu button:focus-visible {
   background: var(--soft);
   color: var(--ink);
   outline: none;
 }
-.grid .cell-menu small {
+.result-body .cell-menu small {
   color: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 @media (forced-colors: active) {
-  .grid .cell-menu button:focus-visible {
+  .result-body .cell-menu button:focus-visible {
     outline: 2px solid Highlight;
   }
 }
-.grid .cell-menu kbd {
+.result-body .cell-menu kbd {
   white-space: nowrap;
   font-size: 10.5px;
 }
-.grid .cell-menu button svg {
+.result-body .cell-menu button svg {
   flex: none;
 }
 .grid .empty-grid {

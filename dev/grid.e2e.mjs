@@ -297,9 +297,43 @@ test("선택 범위 통계 · 숫자 개수와 합계 복사, 현재 페이지�
   const menu = page.getByRole("menu");
   await expect(menu).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press("End");
-  await expect(menu.getByRole("button").last()).toBeFocused();
+  await expect(menu.getByRole("menuitem").last()).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(grid).toBeFocused();
+});
+
+test("셀 메뉴 · 마우스로 복사, 행 상세 열기와 필터 적용", async ({ page }) => {
+  const { work, grid } = await openGrid(page);
+  const menu = work.getByRole("menu", { name: "셀 작업" });
+  const first = grid.getByRole("gridcell", { name: "Q-10001" });
+  await first.click({ button: "right" });
+  // On WebKit the grid can take focus between mousedown and click if the menu
+  // is a descendant of the grid, dismissing it without executing the action.
+  await expect(grid.getByRole("menu")).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: /값 복사/ }).click();
+  await expect.poll(() => page.evaluate(() => window.copied)).toBe("Q-10001");
+  await expect(grid).toBeFocused();
+  for (const [key, expected] of [
+    ["ControlOrMeta+Shift+c", "order_no\nQ-10001"],
+    ["ControlOrMeta+c", "Q-10001"],
+  ]) {
+    await grid.press("Shift+F10");
+    await expect(menu.getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press(key);
+    await expect.poll(() => page.evaluate(() => window.copied)).toBe(expected);
+    await expect(menu).toHaveCount(0);
+    await expect(grid).toBeFocused();
+  }
+  await first.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "행 상세 보기" }).click();
+  const detail = work.locator(".inspector");
+  await expect(detail).toContainText("Q-10001");
+  await detail.getByRole("button", { name: "상세 닫기" }).click();
+  await first.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "이 값으로 필터" }).click();
+  await expect(work.locator(".result-count")).toHaveText("1행");
+  await expect(first).toBeVisible();
+  await expect(menu).toHaveCount(0);
 });
 
 test("행 상세 · 검색 조건 유지, 이전·다음 행 이동 및 긴 필드의 원문 복사", async ({
@@ -381,7 +415,7 @@ test("단일 열에서만 SQL IN 목록 복사 · 고객 ID로 다른 표 조회
   await grid.press("Shift+F10");
   const menu = work.getByRole("menu");
   await expect(menu).toBeVisible();
-  const list = menu.getByRole("button", { name: "IN 목록 복사" });
+  const list = menu.getByRole("menuitem", { name: "IN 목록 복사" });
   await expect(list).toHaveCount(0);
   await page.keyboard.press("Escape");
   await grid.press("Shift+ArrowRight");

@@ -23,7 +23,7 @@ async function byCell(page, value, action) {
   await cell(page, value).click({ button: "right" });
   await work(page)
     .getByRole("menu")
-    .getByRole("button", { name: action })
+    .getByRole("menuitem", { name: action })
     .click();
 }
 async function snap(page, name) {
@@ -44,7 +44,7 @@ test("MySQL · 셀 필터 조합과 이전 페이지 복구", async ({ page, bri
   await snap(page, "menu");
   await w
     .getByRole("menu")
-    .getByRole("button", { name: /기존 조건에 추가/ })
+    .getByRole("menuitem", { name: /기존 조건에 추가/ })
     .click();
   await expect(count(page)).toHaveText("29행");
   const input = w.getByLabel("필터 조건");

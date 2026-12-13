@@ -14,7 +14,13 @@ import { SidebarResize } from "./SidebarResize";
 import { Titlebar } from "./Titlebar";
 import { Welcome } from "./Welcome";
 import { createRoot } from "react-dom/client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import {
   Database,
   History,
@@ -64,6 +70,14 @@ import "./shell.css";
 import "./motion.css";
 
 type Panel = "tree" | "saved" | "history";
+
+// WebKit doesn't focus a button on click. Give the native dialog a return
+// target even when the user opens a guide with a mouse and closes it with Esc.
+const openDialog =
+  (show: (open: boolean) => void) => (event: MouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
+    show(true);
+  };
 
 const objectKey = (t: Target) =>
   JSON.stringify([t.id, t.database, t.object?.schema, t.object?.name]);
@@ -517,14 +531,14 @@ function App() {
         <IconBtn
           title="MCP 연결 가이드"
           className={mcp ? "on" : ""}
-          onClick={() => setMcp(true)}
+          onClick={openDialog(setMcp)}
         >
           <McpIcon />
         </IconBtn>
-        <IconBtn title="사용 가이드" onClick={() => setHelp(true)}>
+        <IconBtn title="사용 가이드" onClick={openDialog(setHelp)}>
           <CircleHelp />
         </IconBtn>
-        <IconBtn title="환경 설정" onClick={() => setSettings(true)}>
+        <IconBtn title="환경 설정" onClick={openDialog(setSettings)}>
           <Settings2 />
         </IconBtn>
       </nav>
@@ -589,7 +603,7 @@ function App() {
               console={openConsole}
               connect={(engine) => setConnection(initialProfile(engine))}
               demo={demo}
-              help={() => setHelp(true)}
+              help={openDialog(setHelp)}
               browse={searchTree}
             />
           )
@@ -943,7 +957,7 @@ function App() {
             <div>
               AI 도구 연동
               <span className="spacer" />
-              <button onClick={() => setMcp(true)}>
+              <button onClick={openDialog(setMcp)}>
                 <McpIcon />
                 MCP 연결 가이드
               </button>

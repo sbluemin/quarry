@@ -1,4 +1,4 @@
-import { test, expect } from "./ui-fixture.mjs";
+import { test, expect, buttonTab } from "./ui-fixture.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 
@@ -43,6 +43,7 @@ function checkEdges(name, active, idle) {
 for (const theme of ["dark", "light"]) {
   test(`${theme} · 탭과 탐색기, 도구 모음 및 열 선택을 강조 띠 없이 표시`, async ({
     page,
+    browserName,
   }) => {
     await page.goto("/");
     if (theme === "dark") await button(page, "다크 테마로 전환").click();
@@ -60,8 +61,8 @@ for (const theme of ["dark", "light"]) {
     // Return to orders using just the keyboard, then move the active cell.
     const orders = button(page.locator(".tabstrip"), "orders");
     await orders.focus();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press(buttonTab(browserName));
+    await page.keyboard.press("Shift+" + buttonTab(browserName));
     await expect(orders).toBeFocused();
     await expect(orders).toHaveCSS("outline-style", "solid");
     await page.keyboard.press("Enter");

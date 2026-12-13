@@ -901,7 +901,17 @@ export function Grid({
                       select({ row: r, col: i });
                       inspect();
                     }}
-                    title={display(value).slice(0, 700)}
+                    onPointerEnter={(e) => {
+                      // Only measure the hovered cell, after layout and any
+                      // manual resizing. A tooltip should reveal hidden text.
+                      const cell = e.currentTarget;
+                      if (!e.buttons && cell.scrollWidth > cell.clientWidth)
+                        cell.title = display(value).slice(0, 700);
+                      else cell.removeAttribute("title");
+                    }}
+                    onPointerLeave={(e) =>
+                      e.currentTarget.removeAttribute("title")
+                    }
                   >
                     <Cell
                       c={c}

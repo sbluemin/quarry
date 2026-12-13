@@ -66,6 +66,17 @@ test("customers · 내용 기준 열 너비, 창 크기 독립성, 드래그 후
   await expect.poll(widths).toEqual(resized);
   await handle.dblclick();
   await expect.poll(widths).toEqual(compact);
+  await email.hover();
+  await expect(email).not.toHaveAttribute("title");
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 - 90, y + height / 2, { steps: 5 });
+  await page.mouse.up();
+  await email.hover();
+  await expect(email).toHaveAttribute("title", "shopper10@example.com");
+  await handle.dblclick();
+  await email.hover();
+  await expect(email).not.toHaveAttribute("title");
 });
 
 test("표 너비 · 사각 범위와 행 선택 · 복사 · 행 상세 검색", async ({

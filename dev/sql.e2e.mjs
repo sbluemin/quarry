@@ -103,7 +103,15 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
 
         await button(page.locator(".tabstrip"), "products").click();
         await work.getByRole("button", { name: /데이터 새로고침/ }).click();
-        await cell(work, "52").click();
+        // The generated product ID can itself be 52. Check stock on this
+        // specific SKU before selecting the row for deletion.
+        const row = work.getByRole("row").filter({ has: cell(page, sku) });
+        await expect(row).toBeVisible();
+        const columns = await work.getByRole("columnheader").allTextContents();
+        expect(columns).toContain("stock");
+        const stock = row.getByRole("gridcell").nth(columns.indexOf("stock"));
+        await expect(stock).toHaveText("52");
+        await cell(work, sku).click();
         await button(work, "선택 항목 삭제").click();
         const remove = page.getByRole("dialog", { name: "행 삭제" });
         await button(remove, "행 삭제").click();

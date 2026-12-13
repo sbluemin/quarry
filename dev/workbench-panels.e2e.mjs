@@ -33,7 +33,7 @@ test("콘솔 높이 조절 · 결과 확대, 찾기 종료 후 선택 영역과 
   const grid = work.getByRole("grid");
   const before = await height(grid);
   await editor.press("ControlOrMeta+a");
-  await expect(work.getByText("실행 · 선택 영역")).toBeVisible();
+  await expect(work.getByText("선택 실행")).toBeVisible();
   for (const selector of [".results-bar", ".console-actions"]) {
     expect(
       await work
@@ -54,7 +54,7 @@ test("콘솔 높이 조절 · 결과 확대, 찾기 종료 후 선택 영역과 
   await expect(button(work, "편집기 복원")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(editor).toBeFocused();
-  await expect(work.getByText("실행 · 선택 영역")).toBeVisible();
+  await expect(work.getByText("선택 실행")).toBeVisible();
   await expect.poll(() => height(grid)).toBe(before);
   await expect(work.locator(".current-cell")).toBeInViewport({ ratio: 0.99 });
   await expect.poll(() => height(pane)).toBe(auto + 16);

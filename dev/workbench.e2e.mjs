@@ -130,7 +130,7 @@ test("최소 창 · 시작부터 좁은 표와 쿼리, 오류 복구", async ({ 
     ).toBeLessThanOrEqual(1);
   }
   await button(work, "콘솔 열기").click();
-  await work.getByRole("button", { name: /^실행/ }).click();
+  await work.getByRole("button", { name: /^전체 실행/ }).click();
   await expect(work.locator(".result-count")).toHaveText("100행");
   await snap(page, "small-editor");
 });
@@ -164,7 +164,7 @@ test("SQL 편집기 · 따옴표 속 세미콜론 구별 및 명시적 선택 �
   expect(runs).toEqual(["SELECT 'a;b' AS literal;"]);
   await editor.locator(".cm-line").nth(2).click();
   await editor.press("ControlOrMeta+Shift+l");
-  await expect(work.getByText("실행 · 선택 영역")).toBeVisible();
+  await expect(work.getByText("선택 실행")).toBeVisible();
   await editor.press("ControlOrMeta+Enter");
   await expect.poll(() => runs.at(-1)).toBe("SELECT 3;");
   await expect(
@@ -232,3 +232,55 @@ for (const engine of [
     },
   );
 }
+
+test("SQL 문장 선택 · 끝 공백과 줄 끝 주석, 도구 위치와 실제 실행 범위", async ({
+  page,
+  bridge,
+}) => {
+  const calls = [];
+  const invoke = bridge.invoke;
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      calls.push(args.request.query);
+    return invoke(cmd, args);
+  };
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await dark(page);
+  await page.getByText("로컬 Docker 데모 열기").click();
+  const work = active(page);
+  await button(work, "콘솔 열기").click();
+  const input = work.getByLabel("쿼리 편집기");
+  const first = "SELECT 'first;line' AS marker;";
+  const second = "SELECT COUNT(*) AS total FROM orders;";
+  const fill = async (text) => {
+    await input.press("ControlOrMeta+a");
+    await page.keyboard.insertText(text);
+  };
+  await fill(first + " -- 앞 문장\n" + second + "\n\n ");
+  const assist = button(work, "쿼리 어시스트");
+  await expect(work.getByText("전체 실행")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const x = (await assist.boundingBox()).x;
+  await input.press("ControlOrMeta+Shift+l");
+  await expect(work.getByText("선택 실행")).toBeVisible();
+  expect(Math.abs((await assist.boundingBox()).x - x)).toBeLessThan(1);
+  expect(calls).toEqual([]);
+  await input.press("ControlOrMeta+Enter");
+  await expect(
+    work.getByRole("gridcell", { name: "256", exact: true }),
+  ).toBeVisible();
+  expect(calls).toEqual([second]);
+  await fill(first + " -- 앞 문장\n" + second);
+  await input.press("ArrowUp");
+  await input.press("End");
+  await button(work, "현재 문장 선택").click();
+  await work.getByRole("button", { name: /^선택 실행/ }).click();
+  await expect(
+    work.getByRole("gridcell", { name: "first;line" }),
+  ).toBeVisible();
+  expect(calls).toEqual([second, first]);
+  await fill("-- 메모만 있는 콘솔");
+  await input.press("ControlOrMeta+Shift+l");
+  await expect(page.getByText(/SQL 문장을 찾지 못했습니다/)).toBeVisible();
+  expect(calls).toHaveLength(2);
+});

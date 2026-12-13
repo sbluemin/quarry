@@ -26,7 +26,8 @@ import {
 } from "@codemirror/commands";
 import { json } from "@codemirror/lang-json";
 import { MariaSQL, MSSQL, MySQL, sql } from "@codemirror/lang-sql";
-import { bracketMatching, ensureSyntaxTree } from "@codemirror/language";
+import { bracketMatching } from "@codemirror/language";
+import { statementRange } from "./assist/statement";
 import { completion } from "./assist/completion";
 import { queryHighlight, redisLanguage } from "./assist/highlight";
 import type { AssistCatalog } from "./assist/types";
@@ -42,7 +43,7 @@ export type EditorHandle = {
   selectionStart: () => number;
   focusError: (error: string, failed?: FailedQuery) => void;
   selectAll: () => void;
-  selectStatement: () => boolean;
+  selectStatement: () => void;
   format: () => Promise<void>;
   focus: () => void;
   focusEnd: () => void;
@@ -53,6 +54,7 @@ type Props = {
   engine: Engine;
   value: string;
   onChange: (text: string) => void;
+  onStatementMiss?: () => void;
   selectionChanged?: (selected: boolean) => void;
   filter?: {
     columns: Column[];
@@ -100,22 +102,15 @@ function selection(view: EditorView) {
 
 // This action only highlights text. A separate, deliberate run always goes
 // through the existing read-only and confirmation checks.
-function selectStatement(view: EditorView) {
-  const { state } = view;
-  const at = state.selection.main.head;
-  const tree = ensureSyntaxTree(state, state.doc.length, 40);
-  if (!tree) return false;
-  for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
-    if (node.name !== "Statement" || node.to < at) continue;
-    if (node.from > at && state.sliceDoc(at, node.from).trim()) break;
-    view.dispatch({
-      selection: { anchor: node.from, head: node.to },
-      scrollIntoView: true,
-    });
+function selectStatement(view: EditorView, miss?: () => void) {
+  if (view.composing) return false;
+  closeCompletion(view);
+  const selection = statementRange(view.state);
+  if (selection) {
+    view.dispatch({ selection, scrollIntoView: true });
     view.focus();
-    return true;
-  }
-  return false;
+  } else miss?.();
+  return true;
 }
 
 const external = Annotation.define<boolean>();
@@ -152,6 +147,7 @@ export function Editor({
   value,
   onChange,
   selectionChanged,
+  onStatementMiss,
   filter,
   run,
   api,
@@ -178,10 +174,10 @@ export function Editor({
     return startCompletion(v);
   }
   const cancel = filter?.cancel;
-  const callbacks = useRef({ run, onChange, cancel });
+  const callbacks = useRef({ run, onChange, cancel, onStatementMiss });
   useLayoutEffect(() => {
-    callbacks.current = { run, onChange, cancel };
-  }, [run, onChange, cancel]);
+    callbacks.current = { run, onChange, cancel, onStatementMiss };
+  }, [run, onChange, cancel, onStatementMiss]);
 
   useLayoutEffect(() => {
     function submit(v: EditorView) {
@@ -246,7 +242,16 @@ export function Editor({
                 keymap.of([
                   ...(redis(engine) || engine === "mongodb"
                     ? []
-                    : [{ key: "Mod-Shift-l", run: selectStatement }]),
+                    : [
+                        {
+                          key: "Mod-Shift-l",
+                          run: (v: EditorView) =>
+                            selectStatement(
+                              v,
+                              callbacks.current.onStatementMiss,
+                            ),
+                        },
+                      ]),
                   indentWithTab,
                 ]),
               ),
@@ -373,8 +378,10 @@ export function Editor({
       assist: () => {
         if (editor.current) showAssist(editor.current);
       },
-      selectStatement: () =>
-        !!editor.current && selectStatement(editor.current),
+      selectStatement: () => {
+        if (editor.current)
+          selectStatement(editor.current, callbacks.current.onStatementMiss);
+      },
       format: async () => {
         const v = editor.current;
         if (!v) return;

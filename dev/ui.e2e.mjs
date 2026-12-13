@@ -35,7 +35,7 @@ test("시작 · 표 · 정렬 · 차트 · CSV 및 JSON 내보내기 · 연결 �
   expect(rows.length).toBe(100);
   expect(rows[0].total_krw).toBeLessThanOrEqual(rows[99].total_krw);
   await work.getByText("콘솔 열기").click();
-  await work.getByRole("button", { name: /^실행/ }).click();
+  await work.getByRole("button", { name: /^전체 실행/ }).click();
   await expect(work.locator(".result-count")).toContainText("100행");
   await snap(page, "editor");
   await work.getByRole("button", { name: /쿼리 저장/ }).click();

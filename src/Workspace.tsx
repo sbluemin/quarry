@@ -874,7 +874,11 @@ export function Workspace(props: Props) {
                     onClick={() => execute(editor.current?.selection() || text)}
                   >
                     <Play size={13} fill="currentColor" />
-                    {hasSelection ? "실행 · 선택 영역" : "실행"}{" "}
+                    {hasSelection
+                      ? "선택 실행"
+                      : isSql
+                        ? "전체 실행"
+                        : "실행"}{" "}
                     <kbd>{shortcut("⌘ ↵")}</kbd>
                   </button>
                 )}
@@ -899,12 +903,7 @@ export function Workspace(props: Props) {
                     title={shortcut("커서가 있는 SQL 문장 선택 (⇧⌘L)")}
                     aria-label="현재 문장 선택"
                     disabled={!text.trim()}
-                    onClick={() => {
-                      if (!editor.current?.selectStatement())
-                        notify(
-                          "SQL 문장 안에 커서를 두거나 실행할 부분을 직접 선택하세요.",
-                        );
-                    }}
+                    onClick={() => editor.current?.selectStatement()}
                   >
                     <TextSelect size={15} />
                     <span>문장 선택</span>
@@ -962,6 +961,11 @@ export function Workspace(props: Props) {
                 props.dirty(value !== savedText.current);
               }}
               selectionChanged={setHasSelection}
+              onStatementMiss={() =>
+                notify(
+                  "SQL 문장을 찾지 못했습니다. 실행할 부분을 직접 선택하세요.",
+                )
+              }
               run={execute}
               api={editor}
               catalog={catalog}

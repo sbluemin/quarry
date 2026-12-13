@@ -13,7 +13,7 @@ npm run demo
 npm start
 ```
 
-데모 환경은 Docker Compose 프로젝트 `quarry-dev`로 구동됩니다. 앱의 시작 화면 또는 환경 설정에서 **Docker 데모 연결 추가**를 선택하세요. DB 포트는 호스트의 127.0.0.1에만 게시합니다. 로컬 개발 전용 고정 계정과 인증 없는 Redis를 사용하므로 여기에 업무 데이터를 넣거나 포트를 외부로 전달하지 마세요. SQL Server는 `linux/amd64` 에뮬레이션과 Developer 에디션을 사용하며 Compose에 `ACCEPT_EULA=Y`가 설정되어 있습니다.
+데모 환경은 Docker Compose 프로젝트 `quarry-dev`로 구동됩니다. 앱의 시작 화면에서 **로컬 Docker 데모 열기**를 누르거나 환경 설정에서 **Docker 데모 연결 추가**를 선택하세요. DB 포트는 호스트의 127.0.0.1에만 게시합니다. 로컬 개발 전용 고정 계정과 인증 없는 Redis를 사용하므로 여기에 업무 데이터를 넣거나 포트를 외부로 전달하지 마세요. SQL Server는 `linux/amd64` 에뮬레이션과 Developer 에디션을 사용하며 Compose에 `ACCEPT_EULA=Y`가 설정되어 있습니다.
 
 | 명령 | 용도 |
 | --- | --- |
@@ -106,6 +106,7 @@ Microsoft의 [2026 Dark](https://github.com/microsoft/vscode/blob/main/extension
 - 전체 내보내기는 `src/ExportDialog.tsx`와 `src-tauri/src/export.rs`가 처리합니다. SQL과 MongoDB는 한 번 연 커서에서 읽습니다. MongoDB CSV는 나중에 등장하는 필드를 반영하려고 임시 파일에 수집하므로 여유 공간이 필요합니다. 열 16,384개 또는 열 이름 합계 16 MiB를 넘으면 JSON을 사용하세요. Redis는 읽는 동안 키가 바뀌면 일관된 스냅샷을 보장하지 않습니다.
 - `dev/conflict.e2e.mjs`와 `dev/redis.e2e.mjs`는 편집 도중 별도 세션에서 값을 바꾸고, 충돌 검토 중 다시 바뀐 값과 TTL까지 확인합니다. `run`은 수정 충돌에만 `QUARRY_EDIT_CONFLICT`와 현재 값을 반환합니다. 일반 오류와 MCP 오류에는 이 값이 포함되지 않습니다.
 - `dev/results.e2e.mjs`, `dev/multi-results.e2e.mjs`, `dev/search-feedback.e2e.mjs`에서 필터·검색·차트·다중 결과·저장 범위를 확인합니다. `src-tauri/tests/export.rs`에서 실제 파일과 취소 동작을 검사합니다.
+- `dev/workflow-review.e2e.mjs`는 선택 영역과 집계 파일의 열·값, 페이지별 검색, 외래 키 이동, 중첩 문서와 숫자 표시를 확인합니다. 탭 전환 검사는 첫 프레임에서 마지막 행이 보이는지도 확인합니다. 숨겨진 표의 크기와 스크롤 위치는 일시적으로 0이 되므로 이때의 측정값은 저장하지 않습니다.
 
 ## 회귀 테스트
 

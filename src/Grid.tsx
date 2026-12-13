@@ -1,5 +1,7 @@
+import { shortcut } from "./platform";
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -13,6 +15,10 @@ import {
   PanelRight,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  Columns2,
+  Maximize2,
   Braces,
   CalendarDays,
   Copy,
@@ -33,7 +39,9 @@ import {
   type GridData,
   type Column,
 } from "./core";
-import { IconBtn } from "./ui";
+import { IconBtn, Modal } from "./ui";
+import { numeric, summarize } from "./grid-summary";
+import { formatJson } from "./formatJson";
 
 import "./grid.css";
 
@@ -42,7 +50,7 @@ const ROW_HEIGHT = 30;
 const HEADER_HEIGHT = 33;
 
 type Point = { row: number; col: number };
-export type Selection = Point & { anchor?: Point };
+export type Selection = Point & { anchor?: Point; reveal?: boolean };
 type Props = {
   engine: Engine;
   empty?: React.ReactNode;
@@ -59,10 +67,6 @@ type Props = {
   inspect: () => void;
   notify: (s: string) => void;
 };
-const numeric = (kind: string) =>
-  /^(tinyint|smallint|integer|int|bigint|double|float|decimal|numeric|money|number|real|mediumint|int[248]|intn)/i.test(
-    kind,
-  );
 // Measure the full page, including rows outside the virtual viewport. Stop
 // once a column reaches the preview limit for long text and documents.
 function widthsFor({ columns, rows }: GridData, sort: string) {
@@ -198,6 +202,153 @@ export async function copy(v: string, notify: Props["notify"]) {
     notify("복사하지 못했습니다. 텍스트를 선택해 복사하세요.");
   }
 }
+
+function grouped(value: string) {
+  const [whole, fraction] = value.split(".");
+  if (whole.length < 4) return value;
+  const text = BigInt(whole).toLocaleString("ko-KR");
+  return fraction ? text + "." + fraction : text;
+}
+
+export function SelectionSummary({
+  data,
+  sel,
+  start,
+  notify,
+}: {
+  data: GridData;
+  sel: Selection;
+  start: number;
+  notify: Props["notify"];
+}) {
+  if (!data.rows[sel.row] || !data.columns[sel.col]) return null;
+  if (!sel.anchor)
+    return (
+      <span className="ell">
+        {start + sel.row + 1}행 · {data.columns[sel.col]?.name}
+      </span>
+    );
+  if (!data.rows[sel.anchor.row] || !data.columns[sel.anchor.col]) return null;
+  return <RangeSummary data={data} sel={sel} notify={notify} />;
+}
+
+function RangeSummary({
+  data,
+  sel,
+  notify,
+}: {
+  data: GridData;
+  sel: Selection;
+  notify: Props["notify"];
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const { top, bottom, left, right } = bounds(sel);
+  const rows = bottom - top + 1;
+  const cols = right - left + 1;
+  const size = rows * cols;
+  // Wait for wide selections to settle while the pointer moves.
+  const [settled, setSettled] = useState<Selection>();
+  useEffect(() => {
+    if (size < 1000) return;
+    const timer = window.setTimeout(() => setSettled(sel), 90);
+    return () => clearTimeout(timer);
+  }, [size, sel]);
+  const ready = open || size < 1000 || settled === sel;
+  const summary = useMemo(
+    () => (ready ? summarize(data, bounds(sel)) : null),
+    [ready, data, sel],
+  );
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener("pointerdown", dismiss, true);
+    window.addEventListener("focusin", dismiss);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss, true);
+      window.removeEventListener("focusin", dismiss);
+      window.removeEventListener("keydown", escape, true);
+    };
+  }, [open]);
+  const stats = summary?.stats;
+  function item(name: string, value: string, rounded = false) {
+    return (
+      <button
+        className="plain"
+        aria-label={name + " 복사"}
+        title={value}
+        onClick={() => {
+          void copy(value, notify);
+          setOpen(false);
+          trigger.current?.focus({ preventScroll: true });
+        }}
+      >
+        {name}
+        <strong>
+          {rounded && "≈ "}
+          {grouped(value)}
+        </strong>
+        <Copy size={13} />
+      </button>
+    );
+  }
+  return (
+    <div ref={root} className="range-summary">
+      <button
+        className="plain range-trigger"
+        ref={trigger}
+        title="선택 범위 통계"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span>
+          {rows}행 × {cols}열 선택
+        </span>
+        {stats && <strong>합계 {grouped(stats.sum)}</strong>}
+        <ChevronUp size={13} />
+      </button>
+      {open && summary && (
+        <div className="range-stats" role="group" aria-label="선택 범위 통계">
+          <small>
+            {rows}행 × {cols}열 · {size.toLocaleString("ko-KR")}셀
+          </small>
+          {item("숫자 개수", String(summary.count))}
+          {summary.nulls > 0 && item("NULL", String(summary.nulls))}
+          {summary.missing > 0 && item("필드 없음", String(summary.missing))}
+          {stats && (
+            <>
+              {item("합계", stats.sum)}
+              {item("평균", stats.average, stats.rounded)}
+              {item("최솟값", stats.min)}
+              {item("최댓값", stats.max)}
+            </>
+          )}
+          <button
+            className="plain copy-range"
+            onClick={() => {
+              void copy(tsv(rangeData(data, sel)), notify);
+              setOpen(false);
+              trigger.current?.focus({ preventScroll: true });
+            }}
+          >
+            <Table2 size={14} />
+            선택 범위 복사
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 export function Grid({
   empty,
   engine,
@@ -234,8 +385,8 @@ export function Grid({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   function showMenu(x: number, y: number) {
     setMenu({
-      x: Math.min(window.innerWidth - 230, x),
-      y: Math.min(window.innerHeight - 210, y),
+      x: Math.max(6, Math.min(window.innerWidth - 252, x)),
+      y: Math.max(6, Math.min(window.innerHeight - 249, y)),
     });
   }
   useEffect(() => {
@@ -251,9 +402,11 @@ export function Grid({
       }
     };
     window.addEventListener("pointerdown", close, true);
+    window.addEventListener("focusin", close);
     window.addEventListener("keydown", esc, true);
     return () => {
       window.removeEventListener("pointerdown", close, true);
+      window.removeEventListener("focusin", close);
       window.removeEventListener("keydown", esc, true);
     };
   }, [menu]);
@@ -303,6 +456,57 @@ export function Grid({
   useLayoutEffect(() => {
     if (searchMatch) reveal(searchMatch);
   }, [searchMatch?.row, searchMatch?.col, searchMatch?.seq]);
+  useLayoutEffect(() => {
+    if (selection?.reveal) reveal(selection);
+  }, [selection]);
+  // Keep a visible selection in view as the editor or inspector grows.
+  // Do not jump back to an old selection after the user has scrolled away.
+  const keepVisible = useEffectEvent(
+    (root: HTMLDivElement, oldHeight: number, oldWidth: number) => {
+      if (!selection || !root.clientHeight || !root.clientWidth) return;
+      const { row, col } = selection;
+      if (root.clientHeight < oldHeight) {
+        const top = HEADER_HEIGHT + row * ROW_HEIGHT - root.scrollTop;
+        if (top >= HEADER_HEIGHT && top < oldHeight)
+          root.scrollTop += Math.max(0, top + ROW_HEIGHT - root.clientHeight);
+      }
+      if (root.clientWidth < oldWidth) {
+        const left =
+          widths.slice(0, col + 1).reduce((a, b) => a + b, 0) - root.scrollLeft;
+        if (left >= indexWidth && left < oldWidth)
+          root.scrollLeft += Math.min(
+            left - indexWidth,
+            Math.max(0, left + widths[col + 1] - root.clientWidth),
+          );
+      }
+    },
+  );
+  useLayoutEffect(() => {
+    const root = scroller.current!;
+    let height = root.clientHeight;
+    let width = root.clientWidth;
+    const observer = new ResizeObserver(() => {
+      keepVisible(root, height, width);
+      height = root.clientHeight;
+      width = root.clientWidth;
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
+  function selectPage() {
+    if (!rows.length || !columns.length) return;
+    scroller.current?.focus({ preventScroll: true });
+    select(
+      extend(
+        { row: 0, col: 0 },
+        { row: rows.length - 1, col: columns.length - 1 },
+      ),
+    );
+  }
+  function selectColumn(col: number) {
+    scroller.current?.focus({ preventScroll: true });
+    select(extend({ row: 0, col }, { row: rows.length - 1, col }));
+  }
   function resize(e: React.PointerEvent, i: number) {
     e.stopPropagation();
     e.preventDefault();
@@ -382,12 +586,7 @@ export function Grid({
     const { row, col } = selection ?? { row: 0, col: 0 };
     if (mod && e.key.toLowerCase() === "a") {
       e.preventDefault();
-      select(
-        extend(
-          { row: 0, col: 0 },
-          { row: rows.length - 1, col: columns.length - 1 },
-        ),
-      );
+      selectPage();
       return;
     }
     if (!selection) return;
@@ -402,7 +601,9 @@ export function Grid({
       return;
     }
     if (e.key === "Escape" && selection.anchor) {
+      e.preventDefault();
       select({ row, col });
+      reveal({ row, col });
       return;
     }
     if (e.key === "Enter") {
@@ -507,7 +708,16 @@ export function Grid({
         }}
       >
         <div className="g-row g-head" role="row" aria-rowindex={1}>
-          <div className="g-index">#</div>
+          <div className="g-index">
+            <button
+              aria-label="현재 페이지 전체 선택"
+              title={shortcut("현재 페이지 전체 선택 (⌘A)")}
+              disabled={!rows.length}
+              onClick={selectPage}
+            >
+              #
+            </button>
+          </div>
           {columns.map((c, i) => {
             const Icon = c.primary
               ? KeyRound
@@ -537,9 +747,25 @@ export function Grid({
                 ]
                   .filter(Boolean)
                   .join(" ")}
-                title={c.name + " · " + c.kind + (c.primary ? " · PK" : "")}
+                title={
+                  c.name +
+                  " · " +
+                  c.kind +
+                  (c.primary ? " · PK" : "") +
+                  (rows.length
+                    ? onSort
+                      ? " · Shift+클릭으로 열 선택"
+                      : " · 열 선택"
+                    : "")
+                }
               >
-                <button disabled={!onSort} onClick={() => onSort?.(c.name)}>
+                <button
+                  disabled={!onSort && !rows.length}
+                  onClick={(e) => {
+                    if (rows.length && (e.shiftKey || !onSort)) selectColumn(i);
+                    else onSort?.(c.name);
+                  }}
+                >
                   <Icon size={13} className={c.primary ? "primary-key" : ""} />
                   <span className="ell">{c.name}</span>
                   {sort === c.name &&
@@ -633,6 +859,27 @@ export function Grid({
           className="cell-menu"
           role="menu"
           style={{ left: menu.x, top: menu.y }}
+          onKeyDown={(e) => {
+            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key))
+              return;
+            e.preventDefault();
+            const items = Array.from(
+              e.currentTarget.querySelectorAll<HTMLButtonElement>(
+                "button:enabled",
+              ),
+            );
+            const index = items.indexOf(
+              document.activeElement as HTMLButtonElement,
+            );
+            const i =
+              e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? items.length - 1
+                  : (index + (e.key === "ArrowUp" ? -1 : 1) + items.length) %
+                    items.length;
+            items[i]?.focus();
+          }}
           onClick={() => {
             setMenu(null);
             scroller.current?.focus({ preventScroll: true });
@@ -642,12 +889,12 @@ export function Grid({
             <Copy size={14} />
             {selection.anchor ? "선택 범위 복사" : "값 복사"}
             <span className="spacer" />
-            <kbd>⌘ C</kbd>
+            <kbd>{shortcut("⌘ C")}</kbd>
           </button>
           <button onClick={() => copyCells(true)}>
             <Table2 size={14} />열 이름 포함 복사
             <span className="spacer" />
-            <kbd>⇧ ⌘ C</kbd>
+            <kbd>{shortcut("⇧ ⌘ C")}</kbd>
           </button>
           <button
             onClick={() =>
@@ -674,6 +921,11 @@ export function Grid({
               <Filter size={14} />이 값으로 필터
             </button>
           )}
+          {!selection.anchor && (
+            <button onClick={() => selectColumn(selection.col)}>
+              <Columns2 size={14} />이 열 선택
+            </button>
+          )}
           <button onClick={inspect}>
             <PanelRight size={14} />행 상세 보기
           </button>
@@ -691,9 +943,66 @@ export function Grid({
     </div>
   );
 }
+function formattedValue(value: unknown) {
+  if (value && typeof value === "object") return pretty(value);
+  if (typeof value === "string" && /^\s*[\[{]/.test(value)) {
+    try {
+      return formatJson(value);
+    } catch {
+      // Text columns can also start with a bracket.
+    }
+  }
+}
+
+// A search hit can be beyond the visible preview. Keep context around the
+// match and only build the full formatted document when the user opens it.
+function previewFor(value: unknown, filter: string) {
+  const raw = display(value);
+  const prettyText = raw.length <= 240 ? formattedValue(value) : undefined;
+  const text =
+    prettyText && (!filter || prettyText.toLowerCase().includes(filter))
+      ? prettyText
+      : raw;
+  const match = filter ? text.toLowerCase().indexOf(filter) : -1;
+  let from = text.length <= 240 ? 0 : Math.max(0, match - 80);
+  let snippet = text
+    .slice(from, from + 240)
+    .split("\n", 8)
+    .join("\n");
+  if (match >= from + snippet.length) {
+    from = match;
+    snippet = text
+      .slice(from, from + 240)
+      .split("\n", 8)
+      .join("\n");
+  }
+  const more = from + snippet.length < text.length;
+  return {
+    expandable: !!prettyText || from > 0 || more,
+    content: (
+      <>
+        {from > 0 && "…"}
+        {match < 0 ? (
+          snippet
+        ) : (
+          <>
+            {snippet.slice(0, match - from)}
+            <mark>
+              {snippet.slice(match - from, match - from + filter.length)}
+            </mark>
+            {snippet.slice(match - from + filter.length)}
+          </>
+        )}
+        {more && "…"}
+      </>
+    ),
+  };
+}
+
 export function Inspector({
   data,
   sel,
+  select,
   close,
   edit,
   remove,
@@ -702,6 +1011,7 @@ export function Inspector({
 }: {
   data: GridData;
   sel: Selection;
+  select: Props["select"];
   close: () => void;
   edit?: () => void;
   remove?: () => void;
@@ -710,6 +1020,8 @@ export function Inspector({
 }) {
   const row = data.rows[sel.row];
   const [term, setTerm] = useState("");
+  const [expanded, setExpanded] = useState<number>();
+  const input = useRef<HTMLInputElement>(null);
   const filter = term.trim().toLowerCase();
   const highlighted = useRef<HTMLElement>(null);
   const fields = useMemo(
@@ -738,7 +1050,27 @@ export function Inspector({
   return (
     <section className="inspector" aria-label="행 상세">
       <div>
-        <strong>행 상세 · {number}</strong>
+        <strong className="ell" title={"행 상세 · " + number}>
+          행 상세 · {number}
+        </strong>
+        <IconBtn
+          title="이전 행"
+          disabled={sel.row === 0}
+          onClick={() =>
+            select({ row: sel.row - 1, col: sel.col, reveal: true })
+          }
+        >
+          <ChevronUp />
+        </IconBtn>
+        <IconBtn
+          title="다음 행"
+          disabled={sel.row === data.rows.length - 1}
+          onClick={() =>
+            select({ row: sel.row + 1, col: sel.col, reveal: true })
+          }
+        >
+          <ChevronDown />
+        </IconBtn>
         <span className="spacer" />
         {edit && (
           <IconBtn title="행 편집" onClick={edit}>
@@ -757,6 +1089,7 @@ export function Inspector({
       <label className="inspect-search">
         <Search size={14} />
         <input
+          ref={input}
           type="text"
           aria-label="필드명 또는 값 찾기"
           placeholder="필드명 또는 값 찾기"
@@ -775,7 +1108,13 @@ export function Inspector({
           {data.columns.length}
         </small>
         {term && (
-          <IconBtn title="필드 검색 지우기" onClick={() => setTerm("")}>
+          <IconBtn
+            title="필드 검색 지우기"
+            onClick={() => {
+              setTerm("");
+              input.current?.focus();
+            }}
+          >
             <X />
           </IconBtn>
         )}
@@ -783,13 +1122,7 @@ export function Inspector({
       <article>
         {!fields.length && <p>일치하는 필드가 없습니다.</p>}
         {fields.map(({ c, i, value }) => {
-          let text =
-            value && typeof value === "object" ? pretty(value) : display(value);
-          if (typeof value === "string" && /^[\[{]/.test(value)) {
-            try {
-              text = pretty(JSON.parse(value));
-            } catch {}
-          }
+          const preview = previewFor(value, filter);
           return (
             <section
               key={i}
@@ -797,9 +1130,19 @@ export function Inspector({
               ref={i === sel.col ? highlighted : undefined}
             >
               <div>
-                <b>{c.name}</b>
+                <b className="ell" title={c.name}>
+                  {c.name}
+                </b>
                 <small title={c.kind}>{c.kind}</small>
                 <span className="spacer" />
+                {preview.expandable && (
+                  <IconBtn
+                    title={c.name + " 전체 보기"}
+                    onClick={() => setExpanded(i)}
+                  >
+                    <Maximize2 />
+                  </IconBtn>
+                )}
                 <IconBtn
                   title={c.name + " 복사"}
                   onClick={() => copy(display(value), notify)}
@@ -812,13 +1155,74 @@ export function Inspector({
                   ? "필드 없음"
                   : value === ""
                     ? "빈 문자열"
-                    : text}
+                    : preview.content}
               </pre>
             </section>
           );
         })}
       </article>
+      {expanded !== undefined && (
+        <FullValue
+          name={data.columns[expanded].name}
+          value={row[expanded]}
+          close={() => setExpanded(undefined)}
+          notify={notify}
+        />
+      )}
     </section>
+  );
+}
+
+function FullValue({
+  name,
+  value,
+  close,
+  notify,
+}: {
+  name: string;
+  value: unknown;
+  close: () => void;
+  notify: Props["notify"];
+}) {
+  const raw =
+    typeof value === "object" ? JSON.stringify(value) : display(value);
+  const formatted = useMemo(() => formattedValue(value), [value]);
+  const [format, setFormat] = useState(typeof value === "object");
+  const [wrap, setWrap] = useState(true);
+  return (
+    <Modal title="필드 전체 보기" close={close} wide>
+      <section className="full-value">
+        <div>
+          <strong className="ell" title={name}>
+            {name}
+          </strong>
+          <span className="spacer" />
+          {formatted && (
+            <button
+              className="plain"
+              aria-pressed={format}
+              onClick={() => setFormat(!format)}
+            >
+              JSON 정렬
+            </button>
+          )}
+          <button
+            className="plain"
+            aria-pressed={wrap}
+            onClick={() => setWrap(!wrap)}
+          >
+            줄 바꿈
+          </button>
+          <button className="plain" onClick={() => copy(raw, notify)}>
+            <Copy size={14} />
+            원문 복사
+          </button>
+        </div>
+        <pre tabIndex={0} style={{ whiteSpace: wrap ? "pre-wrap" : "pre" }}>
+          {format && formatted ? formatted : raw}
+        </pre>
+      </section>
+    </Modal>
   );
 }
 export function Chart({ data }: { data: GridData }) {

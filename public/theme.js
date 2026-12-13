@@ -6,3 +6,9 @@ try {
 } catch {
   // A missing or unreadable preference falls back to the default light theme.
 }
+try {
+  if (JSON.parse(localStorage.getItem("reduceMotion")) === true)
+    document.documentElement.dataset.motion = "reduced";
+} catch {
+  // CSS follows the system preference by default.
+}

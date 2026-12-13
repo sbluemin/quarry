@@ -11,12 +11,22 @@ use sqlparser::{
     parser::Parser,
 };
 
-fn sql_read(engine: &Engine, sql: &str) -> bool {
-    let dialect: &dyn Dialect = if *engine == Engine::Sqlserver {
+fn dialect(engine: &Engine) -> &'static dyn Dialect {
+    if *engine == Engine::Sqlserver {
         &MsSqlDialect {}
     } else {
         &MySqlDialect {}
-    };
+    }
+}
+
+pub(crate) fn single_sql(engine: &Engine, sql: &str) -> bool {
+    !sql.contains("/*!")
+        && !sql.to_ascii_uppercase().contains("/*M!")
+        && Parser::parse_sql(dialect(engine), sql).is_ok_and(|batch| batch.len() == 1)
+}
+
+fn sql_read(engine: &Engine, sql: &str) -> bool {
+    let dialect = dialect(engine);
     if sql.contains("/*!") || sql.to_ascii_uppercase().contains("/*M!") {
         return false;
     }

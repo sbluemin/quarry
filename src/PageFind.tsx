@@ -1,5 +1,13 @@
+import { shortcut } from "./platform";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  CaseSensitive,
+  Equal,
+  Search,
+  X,
+} from "lucide-react";
 import { display, type GridData } from "./core";
 import { IconBtn } from "./ui";
 import type { Selection } from "./Grid";
@@ -17,18 +25,31 @@ export function PageFind({
   const [index, setIndex] = useState(0);
   const [seq, setSeq] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const query = text.toLowerCase();
+  const [sensitive, setSensitive] = useState(false);
+  const [exact, setExact] = useState(false);
+  const query = sensitive ? text : text.toLowerCase();
+  const searching = !!query;
+  // Cache only while searching this page. Stringifying every nested document
+  // on every keypress makes a large MongoDB page noticeably slower to edit.
+  const values = useMemo(() => {
+    if (!searching) return [];
+    return data.rows.map((row) =>
+      row.map((value) => {
+        const cell = display(value);
+        return sensitive ? cell : cell.toLowerCase();
+      }),
+    );
+  }, [data, sensitive, searching]);
   const matches = useMemo(() => {
     const hits: number[] = [];
-    if (query)
-      data.rows.forEach((row, r) =>
-        row.forEach((v, c) => {
-          if (display(v).toLowerCase().includes(query))
-            hits.push(r * data.columns.length + c);
-        }),
-      );
+    values.forEach((row, r) =>
+      row.forEach((cell, c) => {
+        if (exact ? cell === query : cell.includes(query))
+          hits.push(r * data.columns.length + c);
+      }),
+    );
     return hits;
-  }, [data, query]);
+  }, [values, data.columns.length, query, exact]);
   const n = matches.length;
   const current = Math.min(index, n - 1);
   useEffect(() => {
@@ -73,6 +94,30 @@ export function PageFind({
           }
         }}
       />
+      <IconBtn
+        title="대소문자 구분"
+        aria-pressed={sensitive}
+        className={sensitive ? "on" : ""}
+        onClick={() => {
+          setSensitive(!sensitive);
+          setIndex(0);
+          input.current?.focus();
+        }}
+      >
+        <CaseSensitive />
+      </IconBtn>
+      <IconBtn
+        title="셀 전체 일치"
+        aria-pressed={exact}
+        className={exact ? "on" : ""}
+        onClick={() => {
+          setExact(!exact);
+          setIndex(0);
+          input.current?.focus();
+        }}
+      >
+        <Equal />
+      </IconBtn>
       <span role="status">
         {!text
           ? data.rows.length.toLocaleString() + "행"
@@ -81,13 +126,17 @@ export function PageFind({
             : "일치하는 값 없음"}
       </span>
       <IconBtn
-        title="이전 일치 항목 (⇧↵)"
+        title={shortcut("이전 일치 항목 (⇧↵)")}
         disabled={!n}
         onClick={() => step(-1)}
       >
         <ArrowUp />
       </IconBtn>
-      <IconBtn title="다음 일치 항목 (↵)" disabled={!n} onClick={() => step(1)}>
+      <IconBtn
+        title={shortcut("다음 일치 항목 (↵)")}
+        disabled={!n}
+        onClick={() => step(1)}
+      >
         <ArrowDown />
       </IconBtn>
       <IconBtn title="찾기 닫기 (Esc)" onClick={close}>

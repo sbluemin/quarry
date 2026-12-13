@@ -11,7 +11,13 @@ import {
 } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { AssistCatalog } from "./types";
-import { mongoAssist, redisAssist, redisKeyType, redisOptions } from "./nosql";
+import {
+  mongoAssist,
+  mongoFilterAssist,
+  redisAssist,
+  redisKeyType,
+  redisOptions,
+} from "./nosql";
 
 const weird = '따 옴"표\\키\n\x01';
 const catalog: AssistCatalog = {
@@ -199,6 +205,61 @@ describe("MongoDB JSON completion", () => {
         )
       ).labels,
     ).toContain("$sum");
+  });
+});
+
+describe("MongoDB collection filters", () => {
+  const filter = mongoFilterAssist([
+    { name: "status", kind: "string" },
+    { name: "total", kind: "number" },
+    { name: "${x}", kind: "number" },
+  ]);
+
+  it("starts a filter at the value, preserving literal field names and JSON pairs", async () => {
+    for (const marked of ["|", "sta|", '"sta|"', "{|}", '{"sta|"}']) {
+      const result = await complete(filter, marked, marked === "|");
+      expect(result.labels).not.toContain("find");
+      expect(result.apply("status")).toBe('{"status": }');
+      const { state } = result;
+      expect(
+        state.update(state.replaceSelection('"paid"')).state.doc.toString(),
+      ).toBe('{"status": "paid"}');
+    }
+    expect((await complete(filter, "|", true)).apply("${x}")).toBe(
+      '{"${x}": }',
+    );
+  });
+
+  it("distinguishes predicates and field operators without changing existing values", async () => {
+    const nested = await complete(filter, '{"$or":[{"sta|"}]}');
+    expect(nested.apply("status")).toBe('{"$or":[{"status": }]}');
+    const operand = await complete(
+      filter,
+      '{"total":{"$g|t": 9223372036854775807}}',
+    );
+    expect(operand.labels).not.toContain("status");
+    expect(operand.apply("$gte")).toBe(
+      '{"total":{"$gte": 9223372036854775807}}',
+    );
+    const list = await complete(filter, '{"status":{$i|}}');
+    expect(list.apply("$in")).toBe('{"status":{"$in": []}}');
+    expect(list.state.sliceDoc(list.state.selection.main.head)).toBe("]}}");
+    expect((await complete(filter, "$o|")).apply("$or")).toBe('{"$or": [{}]}');
+    expect(
+      (await complete(filter, '{"status":"paid", |}')).labels,
+    ).not.toContain("status");
+  });
+
+  it("stays quiet for values and complete documents", async () => {
+    for (const marked of [
+      "|",
+      "{}|",
+      '{"status":"pa|"}',
+      '{"total": 4|}',
+      '{"total":{"$gt": 4}} |',
+    ]) {
+      expect((await complete(filter, marked)).labels).toEqual([]);
+    }
   });
 });
 

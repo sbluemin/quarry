@@ -1,5 +1,6 @@
 /* VS Code's 2026 scopes mapped to the query parser's semantic tokens. */
 .quarry-editor,
+.mcp-config,
 .theme-sample {
   --query-keyword: #cf222e;
   --query-string: #0a3069;
@@ -11,6 +12,7 @@
   --query-comment: #6e7781;
 }
 .quarry-editor[data-theme="dark"],
+:root[data-theme="dark"] .mcp-config,
 .theme-sample[data-theme="dark"] {
   --query-keyword: #ff7b72;
   --query-string: #a5d6ff;

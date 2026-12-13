@@ -6,7 +6,8 @@
 | --- | --- |
 | `src-tauri/src/model.rs`, `src/core.ts` | 연결, 요청, 결과의 직렬화 계약. Rust의 snake_case는 IPC에서 camelCase로 변환됩니다. |
 | `src-tauri/src/lib.rs` | Tauri 명령, 요청별 취소 핸들, 시간 제한, 드라이버 분기, 네이티브 저장 대화상자 |
-| `src-tauri/src/store.rs` | 앱 데이터 디렉터리의 연결 목록과 macOS Keychain. 사용자 비밀번호는 프로필 직렬화에서 분리합니다. |
+| `src-tauri/src/store.rs` | 앱 데이터 디렉터리의 연결 목록과 macOS 키체인 또는 Windows 자격 증명 관리자. 사용자 비밀번호는 프로필 직렬화에서 분리합니다. |
+| `src-tauri/src/mcp/`, `src/McpDialog.tsx` | [MCP](mcp.md) 표준 입출력, 연결 및 구조 탐색, 쿼리 실행과 연동 가이드 |
 | `src-tauri/src/guard.rs` | 요청 한도, 읽기 전용 검사, 명령 확인. 판별이 불가능한 명령은 확인 대상으로 분류합니다. |
 | `src-tauri/src/drivers/sql.rs` | MySQL·MariaDB·SQL Server의 공통 동작과 방언별 식별자, 바인딩, 원본 비교 |
 | `src-tauri/src/drivers/sql/` | mysql_async와 tiberius의 연결, 메타데이터, 타입 변환, 트랜잭션 |
@@ -15,7 +16,10 @@
 | `src/main.tsx`, `src/Explorer.tsx` | 앱 상태, 탐색 트리, 탭, 실행 기록과 저장한 쿼리 |
 | `src/themes.css`, `src/assist/highlight.css`, `src/editor.css` | Modern 2026 테마의 공통 색상, 쿼리 구문 강조, 편집기와 자동 완성 |
 | `src/Titlebar.tsx`, `src/shell.css`, `src-tauri/tauri.conf.json` | 창 제어 영역, 탭과 사이드바 배치, 반투명 배경 |
-| `src/Switcher.tsx`, `src/PageFind.tsx` | 열린 탭과 저장 쿼리 검색, 페이지 내 셀 찾기 |
+| `src/TabMenu.tsx`, `src/tabActions.ts` | 탭 정렬, 고정, 일괄 닫기 보호 |
+| `src/ConsolePane.tsx`, `src/SidebarResize.tsx`, `src/motion.css` | 패널 크기 조절과 화면 전환, 동작 줄이기 |
+| `src/grid-summary.ts`, `src/formatJson.ts` | 선택 범위 수치 집계와 숫자 원문을 유지하는 JSON 정렬 |
+| `src/Switcher.tsx`, `src/SnippetList.tsx`, `src/PageFind.tsx` | 열린 탭과 저장 쿼리 검색, 페이지 내 셀 찾기 |
 | `src/Workspace.tsx`, `src/Editor.tsx` | 탭별 작업, CodeMirror, 선택 실행, 자동 완성, 정렬 |
 | `src/assist/` | 연결과 DB별 메타데이터, SQL 별칭과 템플릿, MongoDB·Redis 제안, 구문 강조 |
 | `src/Grid.tsx`, `src/EditDialog.tsx` | 가상 스크롤 표, 셀 작업, 상세 보기, 그룹별 차트, 변경 폼 |
@@ -25,23 +29,34 @@
 
 Microsoft의 [2026 Dark](https://github.com/microsoft/vscode/blob/main/extensions/theme-defaults/themes/2026-dark.json)와 [2026 Light](https://github.com/microsoft/vscode/blob/main/extensions/theme-defaults/themes/2026-light.json) 색상, [VS Code의 2026 UI 개편](https://code.visualstudio.com/blogs/2026/10/15/modern-ui)에서 소개한 연결형 탭과 조밀한 화면 구성을 기준으로 삼았습니다. 설정값은 기존 `dark`와 `light`를 그대로 사용합니다. 기본 배경과 편집기 구문 색상은 공식 테마를 따르고, 데이터 표의 줄무늬, 상태 배지와 셀 선택은 데이터베이스 작업에 맞게 구성했습니다. 설정 미리보기는 편집기와 같은 색상 변수를 사용합니다.
 
-- 창 배경색을 비교할 때는 불투명으로 설정합니다. 반투명 창은 macOS가 합성하는 배경에 따라 보이는 색이 달라집니다.
+- 창 배경색을 비교할 때는 불투명으로 설정합니다. 반투명 창은 운영체제가 합성하는 배경에 따라 보이는 색이 달라집니다.
 - `src/Grid.tsx`의 `ROW_HEIGHT`와 `HEADER_HEIGHT`는 가상 스크롤과 CSS에서 함께 사용합니다. 높이를 바꾸면 키보드 이동, 범위 선택, 고정 머리글을 함께 확인합니다.
 
 ## 변경 시 지켜야 할 동작
 
 - macOS는 Tauri의 Overlay 제목 표시줄과 Sidebar 효과를 사용합니다. 기본 창 버튼을 위해 왼쪽 94px을 비웁니다. 44px 높이의 제목 표시줄에서 창 버튼과 로고의 중심은 위에서 22pt입니다. `tao` 0.38은 버튼 높이에 `trafficLightPosition.y`를 더해 제목 표시줄 높이를 정합니다. 이 Mac의 버튼 높이는 14pt, 하단 여백은 9pt이므로 y를 24로 설정했습니다. 창 뒤가 비치려면 문서 루트의 배경은 비워 두고 작업 영역에만 불투명 배경을 칠해야 합니다. 투명도 줄이기는 해당 미디어 기능을 모르는 WebKit에서도 기본 배경이 표시되도록 `@media (prefers-reduced-transparency: reduce)`에서 적용합니다.
+- Windows는 `src-tauri/tauri.windows.conf.json`에서 기본 프레임을 제거하고 Acrylic을 사용합니다. 화면 작업 영역보다 창이 클 때는 최대화해서 표시합니다. Windows의 종료 확인창은 `rfd`의 `common-controls-v6` 기능이 있어야 사용자 지정 버튼을 구분합니다.
+- `src/platform.ts`에서 단축키와 자격 증명 저장소 이름을 선택합니다. Windows에서는 `Ctrl+Enter`와 `Ctrl+Shift+L` 등 표시 문구와 실제 동작을 함께 확인하세요.
 - 활성 상태는 배경색과 글자 굵기로 구분합니다. 한쪽 가장자리에 강조선을 넣지 않습니다. 키보드로 이동할 때는 포커스를 받은 컨트롤 전체에 얇은 윤곽선을 표시합니다.
 - `public/theme.js`가 첫 화면을 그리기 전에 기존 다크 설정을 복원합니다. 설치본은 Tauri가 `index.html`의 `#startup-theme`에 부여한 스타일 nonce를 CodeMirror에도 전달합니다. 이를 변경할 때는 설치본에서 줄 번호와 SQL 본문 정렬, 하단 상태 표시줄을 확인하세요.
 
 - 콘솔은 탐색기에서 읽은 현재 프로필과 DB의 객체 목록을 공유합니다. SQL은 해당 목록에 있는 객체에만 `describe`를 사용하고, 탐색기를 새로고침하면 새 객체로 교체됩니다. MongoDB는 프로필별 최대 64개 컬렉션에서 각각 최대 256개 필드의 이름과 자료형을 메모리에만 보관합니다. Redis는 탐색기에서 SCAN으로 가져온 범위에 한정합니다.
-- `dev/assist.e2e.mjs`는 실제 DB에서 SQL JOIN 별칭과 자료형, 스니펫 이동, 작은 창의 수동 호출, MongoDB 문서 필드, 두 Redis 구성의 HSCAN을 확인합니다. `QUARRY_SNAPSHOTS=1 npx playwright test dev/assist.e2e.mjs`로 화면을 /tmp에 저장할 수 있습니다.
+- 표 필터는 콘솔과 같은 CodeMirror 편집기를 한 줄로 사용합니다. `WHERE`와 `FILTER`의 제안은 해당 탭에서 불러온 열 정보로만 만듭니다. `dev/filter-assist.e2e.mjs`는 제안 중 DB 요청이 없는지, 제안 선택과 필터 적용이 분리되는지, 긴 조건과 탭 전환 후에도 편집 상태가 유지되는지 확인합니다.
+- `dev/assist.e2e.mjs`는 실제 DB에서 SQL JOIN 별칭과 자료형, 열 정보 응답이 늦을 때의 연속 입력, 스니펫 이동, 작은 창의 수동 호출, MongoDB 문서 필드, 두 Redis 구성의 HSCAN을 확인합니다. `QUARRY_SNAPSHOTS=1 npx playwright test assist.e2e.mjs`로 필터와 콘솔 화면을 /tmp에 저장할 수 있습니다.
 - 드라이버는 개별 요청의 수명 안에서만 세션을 사용합니다. 세션 풀을 도입한다면 트랜잭션, 읽기 전용 모드, 선택 DB와 인증 정보가 다른 탭에 전달되지 않도록 초기화가 필요합니다.
 - UI에서 전달하는 연결 ID로 Rust가 프로필과 비밀번호를 가져옵니다. 연결 테스트에서 저장된 비밀번호를 재사용하기 전에 대상 호스트, 계정, TLS 설정이 동일한지 검사합니다.
 - 콘솔 변경 확인이 필요한 경우 Rust에서 `QUARRY_CONFIRM_REQUIRED`를 반환합니다. UI는 확인받은 쿼리 문자열로만 다시 요청합니다. 읽기 전용인 경우 확인 여부와 무관하게 거부합니다.
 - 구조화된 SQL 변경 요청은 `key`에 복합 키 전체, `original`에 조회했던 원본 행, `data`에 바뀐 열만 전달합니다. MongoDB는 `key.original`에 원본 문서를 보냅니다. Redis는 키 타입과 존재 여부를 확인하며 원본 값의 동시 변경 검사는 제공하지 않습니다.
 - Redis Cluster의 키 목록 커서는 노드 위치와 SCAN 커서로 구성됩니다. Docker Desktop에서 호스트와 클러스터가 같은 주소로 노드를 찾도록 세 노드가 하나의 네트워크 네임스페이스를 공유합니다. 데모에는 복제 노드가 없습니다.
 - 재현 가능한 빌드를 위해 `package-lock.json`과 `src-tauri/Cargo.lock`을 함께 관리합니다. 외부 배포 전에는 정식 서명·공증, 라이선스 고지, 키체인 접근 및 배포 환경별 TLS 검증을 별도로 진행하세요.
+
+## 작업 영역 상태와 전환
+
+- 탭 순서를 바꿀 때 Workspace의 키는 바꾸지 않습니다. 일괄 닫기 대상은 `closableTabs`로 계산합니다. 닫은 탭은 메모리에 최대 10개만 두고 결과 데이터와 실행 요청은 보관하지 않습니다.
+- 콘솔은 실행 시점의 명령, 편집기 원문, 행 제한을 함께 보관합니다. 확인 후에도 같은 요청을 사용하고, 이전 결과를 보여 주는 동안 내보내기와 표 조작을 막습니다.
+- 표·JSON·차트는 처음 선택할 때 마운트하고 같은 응답에서 다시 볼 때 상태를 보존합니다. 새 응답이 오면 `outputId`가 변경되어 보기별 상태를 초기화합니다.
+- 애니메이션은 화면 단위로 적용합니다. 가상화한 행과 셀에는 적용하지 않습니다. 시스템의 `prefers-reduced-motion` 또는 앱의 `reduceMotion` 중 하나라도 켜지면 전환 효과를 끕니다.
+- `dev/navigation.e2e.mjs`는 탭 순서와 미저장 탭 보호, 복구, 복사, 시스템과 앱의 동작 줄이기를 검증합니다. `dev/workbench-panels.e2e.mjs`는 확대·복원, 실행 오류, 확인 대기 중 편집, 보기 전환, 셀 검색을 다룹니다.
 
 ## 회귀 테스트
 
@@ -56,9 +71,10 @@ npm run test:ui
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm run package
+npm run test:mcp
 ```
 
-Rust 통합 테스트는 개발용 Docker 주소에만 접속합니다. 임시 테이블, 키와 문서는 테스트 고유 ID로 생성합니다. 키체인 테스트는 임시 프로필과 무작위 비밀번호로 저장·조회·제거를 확인합니다.
+Rust 통합 테스트는 개발용 Docker 주소에만 접속합니다. 임시 테이블, 키와 문서는 테스트 고유 ID로 생성합니다. 자격 증명 테스트는 임시 프로필과 무작위 비밀번호로 저장·조회·제거를 확인합니다.
 
 Playwright 시나리오는 `dev/*.e2e.mjs`에 있습니다. `dev/ui-fixture.mjs`와 `src-tauri/examples/ui_test_bridge.rs`는 표준 입출력으로 실제 Rust 요청을 전달합니다. 테스트 브리지는 앱 번들에 포함되지 않습니다. 기본적으로 localhost의 1420 포트를 사용합니다. 개발 서버가 이미 열려 있다면 같은 프로젝트인지 확인하세요.
 
@@ -68,8 +84,24 @@ Playwright 시나리오는 `dev/*.e2e.mjs`에 있습니다. `dev/ui-fixture.mjs`
 
 2026년 12월 13일 상단 셸 통합 후 Rust 18개, 프런트엔드 단위 테스트 32개, 브라우저 통합 테스트 37개가 통과했습니다. `dev/shell.e2e.mjs`는 1024×680 창에서 탭 11개 전환, 사이드바 표시, 배경 설정 복원과 투명도 줄이기를 검사합니다. 별도 macOS 빌드에서 MySQL 주문 조회, 날짜 표시, 반투명 배경, 빠른 전환과 상단 더블클릭으로 창 확대·복원을 확인했습니다. 문서의 화면 이미지는 브라우저에서 캡처해 OS 창 제어 버튼과 창 뒤의 실제 배경은 포함하지 않습니다.
 
-`dev/caption.e2e.mjs`는 macOS 창 버튼 여백과 Windows 창 제어 호출을 브라우저에서 모의 검증합니다. Windows용 네이티브 빌드와 테스트는 수행하지 않았습니다. 현재 설치 대상은 macOS이며, Windows 배포에는 키체인 의존성 등을 별도로 이식해야 합니다.
+`dev/caption.e2e.mjs`는 macOS 창 버튼 여백과 Windows 창 제어 호출, Ctrl 단축키 표시, 자격 증명 안내를 브라우저에서 모의 검증합니다.
 
 2026년 12월 13일 Modern 2026 개편 후 Rust 18개, 프런트엔드 단위 테스트 32개, 브라우저 통합 테스트 38개를 통과했습니다. `dev/theme.e2e.mjs`는 기본 색상, 주요 요소의 명암비, 미리보기, 탭과 본문의 유지 및 재시작 후 설정 복원을 검증합니다. macOS 테스트 앱에서 MySQL 주문 표를 열고 설정에서 다크로 전환해 100행을 조회한 뒤 빠른 전환으로 라이트로 돌아와 쿼리와 결과가 유지되는지 확인했습니다.
 
 2026년 12월 13일 선택 표시와 창 버튼 정렬 변경 후 Rust 18개, 프런트엔드 단위 테스트 32개, 브라우저 통합 테스트 40개를 통과했습니다. `dev/focus.e2e.mjs`는 두 테마에서 탭, 탐색기, 도구 모음, 표의 선택 표시와 키보드 이동을 검사합니다. 별도 AppKit 테스트 창에서 너비를 1480, 1024, 1920, 1480pt 순서로 바꿔도 세 버튼의 중심이 모두 상단에서 22pt에 유지됐습니다.
+
+## Windows 설치본 검증
+
+2026년 12월 13일 Windows 11 Pro ARM64 VM에서 Rust MSVC, Visual Studio Build Tools 2022, Windows SDK 10.0.26100, Clang과 Node.js 26으로 두 설치 파일을 빌드했습니다. ARM64는 네이티브로, x64는 Windows on Arm의 x64 에뮬레이션으로 실행했습니다. Intel·AMD PC와 GitHub 호스팅 러너에서의 실행은 별도 확인 대상입니다.
+
+- `npm.cmd ci` 후 `npm.cmd run package`를 실행합니다. ARM64 호스트에서 x64용 파일도 만들려면 MSVC x64 도구를 설치하고 `rustup target add x86_64-pc-windows-msvc` 후 `npm.cmd run package -- --target x86_64-pc-windows-msvc`를 실행합니다. 두 번째 설치 파일은 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`에 생성됩니다.
+- 설치한 앱의 기본 경로는 `%LOCALAPPDATA%\Quarry\dbtool.exe`입니다. 설치 프로그램 자체와 앱의 아키텍처는 서로 다를 수 있습니다. 릴리스 워크플로는 설치 후 앱의 PE 헤더를 검사합니다. PowerShell에서는 `npm.cmd run test:mcp -- "$env:LOCALAPPDATA\Quarry\dbtool.exe"`로 설치본을 검증합니다.
+- 이번 테스트에서는 호스트의 Docker 데모 포트를 해당 VM의 루프백 주소에만 임시로 연결했습니다. Windows에서 Rust 테스트 31개와 프런트엔드 단위 테스트 32개가 통과했습니다. 두 설치본 모두 공식 MCP SDK의 세 가지 협상 방식과 실제 DB 목록 조회, 저장한 읽기 전용 프로필을 통한 쿼리 실행에 성공했습니다.
+- 두 설치본에서 MySQL, MariaDB, SQL Server, MongoDB 주문 데이터와 Redis 단일 서버·클러스터의 해시 값을 확인했습니다. ARM64에서는 임시 상품 한 건을 추가·수정·삭제한 뒤 DB에서 삭제를 확인했습니다. SQL 자동 완성과 구문 강조, JOIN 결과 29행, 한글을 포함한 CSV 저장, 앱 재실행 후 자격 증명 복원과 삭제를 검증했습니다. [주문 표](windows-light-grid.png)와 [SQL 콘솔](windows-dark-console.png)은 설치본의 WebView2 화면입니다.
+- 창 제어 회귀 테스트는 최대화와 복원, 최소화 후 복원과 Alt+F4, 최소화 상태의 시스템 닫기, 미저장 종료창의 두 선택지까지 확인합니다. Windows 자동화에서는 프로세스 ID와 창 클래스 `Tauri Window`를 함께 확인하세요. 최소화하면 프로세스의 `MainWindowHandle`이 내부 이벤트 처리 창을 가리킬 수 있습니다.
+
+## 2026년 12월 13일 작업 영역 개선 검증
+
+- macOS에서 프런트엔드 단위 테스트 37개, Rust 테스트 31개, 배포용 프런트엔드와 Rust 브리지를 사용한 Playwright 통합 테스트 57개가 통과했습니다. 통합 테스트에는 Docker 데모 6개 연결, 지연 응답 재현, 두 테마와 동작 줄이기 검증이 포함됩니다.
+- macOS 설치본에서 MariaDB 고객 표를 콘솔로 열어 실행했습니다. 결과를 확대했다가 Esc를 누르면 편집기가 다시 포커스를 받고, 닫은 콘솔을 다시 열면 SQL이 복원되며 실행 대기 상태가 됩니다. 패키지의 MCP 연결 테스트 3가지도 통과했습니다.
+- Windows 11 ARM64 VM에서 x64와 ARM64 설치 파일을 차례로 설치했습니다. 각 설치본의 WebView2에서 MySQL 주문 금액 두 건의 합계 152,000과 평균 76,000, 행 상세 이동, 탭 고정, 30행 콘솔 결과, 셀 전체 일치 검색, 닫은 콘솔 복구, 표·JSON·차트 전환과 동작 줄이기를 확인했습니다. x64 실행은 Windows의 에뮬레이션을 사용했습니다.

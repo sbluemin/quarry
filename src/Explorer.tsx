@@ -1,4 +1,6 @@
+import { shortcut } from "./platform";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -23,6 +25,8 @@ import {
   ChevronDown,
   CornerDownLeft,
   SearchX,
+  LocateFixed,
+  ChevronsDownUp,
 } from "lucide-react";
 import {
   api,
@@ -50,10 +54,12 @@ type Actions = {
 type Catalog = { databases: string[]; objects: Map<string, DbObject[]> };
 const empty: Catalog = { databases: [], objects: new Map() };
 type Update = (p: Profile, change: (prev: Catalog) => Catalog) => void;
-type Hit = {
+type Reveal = {
   p: Profile;
   db?: string;
   object?: DbObject;
+};
+type Hit = Reveal & {
   name: string;
   detail: string;
   rank: number;
@@ -78,16 +84,21 @@ function findMatches(
   const hits: Hit[] = [];
   const terms = query.split(/\s+/);
   for (const p of profiles) {
+    const endpoint = engines[p.engine][0] + " · " + p.host + ":" + p.port;
     function add(name: string, detail: string, db?: string, object?: DbObject) {
-      const lower = (
-        object?.schema === "dbo" ? "dbo." + name : name
-      ).toLowerCase();
-      const path = (detail + " " + name).toLowerCase();
-      if (!terms.every((term) => path.includes(term))) return;
+      const lower = name.toLowerCase();
+      const qualified = object?.schema === "dbo" ? "dbo." + lower : lower;
       // A connection name on its own should not list all of its children.
-      if (db && !terms.some((term) => lower.includes(term))) return;
+      if (db && !terms.some((term) => qualified.includes(term))) return;
+      const path = (
+        (db ? endpoint + " " : "") +
+        detail +
+        " " +
+        qualified
+      ).toLowerCase();
+      if (!terms.every((term) => path.includes(term))) return;
       const rank =
-        lower === query
+        lower === query || qualified === query
           ? 0
           : lower.startsWith(query)
             ? 1
@@ -96,7 +107,7 @@ function findMatches(
               : 3;
       hits.push({ p, name, detail, db, object, rank });
     }
-    add(p.name, engines[p.engine][0] + " · " + p.host + ":" + p.port);
+    add(p.name, endpoint);
     const info = catalog.get(p);
     if (!info) continue;
     for (const db of new Set([...info.databases, ...info.objects.keys()])) {
@@ -114,47 +125,75 @@ function findMatches(
   );
 }
 
+const navigable =
+  "button.node, button.leaf, button.showmore, button.more-keys:enabled";
+
+function focusNode(node?: HTMLElement | null) {
+  node?.focus({ preventScroll: true });
+  node?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function keepCollapsedHeaderVisible(header: HTMLElement) {
+  // A sticky header loses its pinned position when its children disappear.
+  requestAnimationFrame(() => {
+    if (header.getAttribute("aria-expanded") === "false")
+      header.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+}
+
+function pageSize(container: HTMLElement | null, row?: HTMLElement | null) {
+  if (!container || !row?.offsetHeight) return 1;
+  const padding = parseFloat(getComputedStyle(container).scrollPaddingTop) || 0;
+  return Math.max(
+    1,
+    Math.floor((container.clientHeight - padding) / row.offsetHeight) - 1,
+  );
+}
+
 function treeKeys(e: React.KeyboardEvent<HTMLDivElement>) {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const current = e.target as HTMLElement;
-  if (
-    !current.matches(
-      "button.node, button.leaf, button.showmore, button.more-keys",
-    )
-  )
-    return;
+  if (!current.matches(navigable)) return;
   const branch = current.closest(".branch");
   const source = current.closest(".source");
   const expanded = current.getAttribute("aria-expanded");
-  const focus = (target?: HTMLElement | null) => target?.focus();
   if (e.key === "ArrowLeft") {
     e.preventDefault();
     if (expanded === "true") current.click();
     else if (branch && !current.matches(".node"))
-      focus(branch.querySelector(".node"));
-    else focus(source?.querySelector(".node"));
+      focusNode(branch.querySelector(".node"));
+    else focusNode(source?.querySelector(".node"));
   } else if (e.key === "ArrowRight") {
     e.preventDefault();
     if (expanded === "false") current.click();
     else if (expanded === "true") {
-      if (branch) focus(branch.querySelector(".leaf"));
-      else focus(source?.querySelector(".branch:not([hidden]) .node"));
+      if (branch)
+        focusNode(
+          branch.querySelector(".leaf") ?? branch.querySelector(".glob input"),
+        );
+      else focusNode(source?.querySelector(".branch:not([hidden]) .node"));
     }
-  } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+  } else if (
+    ["ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown"].includes(
+      e.key,
+    )
+  ) {
     e.preventDefault();
     const nodes = [
-      ...e.currentTarget.querySelectorAll<HTMLElement>(
-        "button.node, button.leaf, button.showmore, button.more-keys",
-      ),
-    ].filter((n) => n.getClientRects().length);
+      ...e.currentTarget.querySelectorAll<HTMLElement>(navigable),
+    ].filter((n) => !n.closest("[hidden]"));
     const index = nodes.indexOf(current);
-    focus(
-      e.key === "Home"
-        ? nodes[0]
-        : e.key === "End"
-          ? nodes.at(-1)
-          : nodes[index + (e.key === "ArrowDown" ? 1 : -1)],
-    );
+    const step = e.key.startsWith("Page")
+      ? pageSize(e.currentTarget, current)
+      : 1;
+    if (e.key === "Home") {
+      e.currentTarget.scrollTop = 0;
+      focusNode(nodes[0]);
+    } else if (e.key === "End") focusNode(nodes.at(-1));
+    else {
+      const next = index + (e.key.endsWith("Down") ? step : -step);
+      focusNode(nodes[Math.min(nodes.length - 1, Math.max(0, next))]);
+    }
   }
 }
 
@@ -183,7 +222,8 @@ export function Explorer(
   const [search, setSearch] = useState("");
   const [rev, setRev] = useState(0);
   const { catalog, update } = props.metadata;
-  const [reveal, setReveal] = useState<Hit>();
+  const [reveal, setReveal] = useState<Reveal>();
+  const [expanded, setExpanded] = useState(new Set<string>());
   const [cursor, setCursor] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const tree = useRef<HTMLDivElement>(null);
@@ -196,6 +236,21 @@ export function Explorer(
   const count = Math.min(100, matches.length);
   const position = Math.min(cursor, count - 1);
 
+  const expand = useCallback((id: string, open: boolean) => {
+    setExpanded((prev) => {
+      if (prev.has(id) === open) return prev;
+      const next = new Set(prev);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    const id = props.expand || props.active?.id;
+    if (id) expand(id, true);
+  }, [props.expand, props.active?.uid, expand]);
+
   useLayoutEffect(() => {
     results.current
       ?.querySelector('[aria-selected="true"]')
@@ -205,9 +260,10 @@ export function Explorer(
     if (!reveal) return;
     // Give collapsed ancestors a layout pass to open before focusing the hit.
     const frame = requestAnimationFrame(() => {
-      const target = tree.current?.querySelector<HTMLElement>("[data-reveal]");
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "nearest" });
+      // Redis SCAN filters and deleted objects can hide the active leaf.
+      // Focus the nearest visible parent without changing the user's filter.
+      const path = tree.current?.querySelectorAll<HTMLElement>("[data-reveal]");
+      if (path?.length) focusNode(path[path.length - 1]);
       setReveal(undefined);
     });
     return () => cancelAnimationFrame(frame);
@@ -218,23 +274,37 @@ export function Explorer(
     setCursor(0);
     input.current?.focus();
   }
-  function choose(hit: Hit) {
+  function choose(hit: Reveal, locate = false) {
     const target = {
       id: hit.p.id,
       database: hit.db ?? hit.p.database,
       object: hit.object,
     };
     reset();
+    expand(hit.p.id, true);
     setReveal(hit);
-    if (hit.object) props.open(target);
+    if (hit.object && !locate) props.open(target);
     else props.select(target);
+  }
+  function locateCurrent() {
+    const tab = props.active;
+    const p = props.profiles.find((item) => item.id === tab?.id);
+    if (p && tab) choose({ p, db: tab.database, object: tab.object }, true);
   }
   function searchKeys(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
       e.preventDefault();
       if (search) reset();
-      else input.current?.blur();
+      else if (props.profiles.length) {
+        const root = tree.current;
+        focusNode(
+          root?.querySelector<HTMLElement>(".leaf.chosen") ??
+            root?.querySelector<HTMLElement>(".active-db .node") ??
+            root?.querySelector<HTMLElement>(".active-source .node") ??
+            root?.querySelector<HTMLElement>(".node"),
+        );
+      } else input.current?.blur();
     } else if (e.key === "Enter" && matches[position]) {
       e.preventDefault();
       choose(matches[position]);
@@ -244,8 +314,27 @@ export function Explorer(
         setCursor(
           (position + (e.key === "ArrowDown" ? 1 : -1) + count) % count,
         );
-      else if (!query)
-        tree.current?.querySelector<HTMLElement>(".node")?.focus();
+      else if (!query) {
+        const rows = tree.current?.querySelectorAll<HTMLElement>(navigable);
+        if (rows?.length)
+          focusNode(
+            e.key === "ArrowDown"
+              ? rows[0]
+              : [...rows].findLast((n) => !n.closest("[hidden]")),
+          );
+      }
+    } else if (count && (e.key === "PageDown" || e.key === "PageUp")) {
+      e.preventDefault();
+      const step = pageSize(
+        results.current,
+        results.current?.querySelector("button"),
+      );
+      setCursor(
+        Math.min(
+          count - 1,
+          Math.max(0, position + (e.key === "PageDown" ? step : -step)),
+        ),
+      );
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       input.current?.select();
     }
@@ -253,9 +342,33 @@ export function Explorer(
 
   return (
     <>
-      <div className="section-title">
+      <div className="section-title explorer-title">
         <h2>데이터 소스</h2>
         <span className="spacer" />
+        {props.profiles.length > 0 && (
+          <>
+            <IconBtn
+              title="현재 탭 위치 찾기"
+              onClick={locateCurrent}
+              disabled={!props.active}
+            >
+              <LocateFixed />
+            </IconBtn>
+            <IconBtn
+              title="모두 접기"
+              disabled={!props.profiles.some((p) => expanded.has(p.id))}
+              onClick={() => {
+                setReveal(undefined);
+                setExpanded(new Set());
+                setSearch("");
+                setCursor(0);
+                tree.current?.scrollTo(0, 0);
+              }}
+            >
+              <ChevronsDownUp />
+            </IconBtn>
+          </>
+        )}
         <IconBtn title="목록 새로고침" onClick={() => setRev((x) => x + 1)}>
           <RefreshCw />
         </IconBtn>
@@ -292,7 +405,7 @@ export function Explorer(
             <X />
           </IconBtn>
         ) : (
-          <kbd>⌘ K</kbd>
+          <kbd>{shortcut("⌘ K")}</kbd>
         )}
       </div>
       <div className="nav-search-pane" hidden={!query}>
@@ -347,7 +460,8 @@ export function Explorer(
           </small>
         )}
         <div className="nav-keys">
-          <kbd>↑ ↓</kbd> 이동 <kbd>↵</kbd> 열기 <kbd>Esc</kbd> 닫기
+          <kbd>↑ ↓</kbd> 이동 <kbd>{shortcut("↵")}</kbd> 열기 <kbd>Esc</kbd>{" "}
+          닫기
         </div>
       </div>
       <div
@@ -361,6 +475,8 @@ export function Explorer(
             {...props}
             key={JSON.stringify(p)}
             p={p}
+            expanded={expanded.has(p.id)}
+            toggle={expand}
             revision={rev + props.revision}
             info={catalog.get(p) ?? empty}
             update={update}
@@ -368,9 +484,7 @@ export function Explorer(
           />
         ))}
         {!props.profiles.length && (
-          <button onClick={props.add} className="plain">
-            <Plus size={15} />새 연결
-          </button>
+          <p className="tree-empty">저장된 연결이 없습니다.</p>
         )}
       </div>
     </>
@@ -382,10 +496,12 @@ type SourceProps = Actions & {
   revision: number;
   info: Catalog;
   update: Update;
-  expand: string;
-  reveal?: Hit;
+  expanded: boolean;
+  toggle: (id: string, open: boolean) => void;
+  reveal?: Reveal;
 };
-function Source(props: SourceProps) {
+// Keep a hidden tree of potentially thousands of objects out of search renders.
+const Source = memo(function Source(props: SourceProps) {
   const {
     p,
     active,
@@ -394,21 +510,21 @@ function Source(props: SourceProps) {
     reveal,
     info,
     update,
+    expanded: open,
   } = props;
-  const [open, setOpen] = useState(
-    p.id === props.expand || active?.id === p.id,
-  );
   const [all, setAll] = useState(!p.database);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const selected = active?.id === p.id;
   const current = selected ? active.database : p.database;
+  const loaded = useRef<{ p: Profile; revision: number } | null>(null);
   useLayoutEffect(() => {
-    if (props.expand === p.id || reveal || selected) setOpen(true);
-    if (reveal?.db && reveal.db !== p.database) setAll(true);
-  }, [props.expand, p.id, reveal, selected]);
+    if (reveal?.db && reveal.db !== p.database && reveal.db !== current)
+      setAll(true);
+  }, [p.database, current, reveal]);
   useEffect(() => {
     if (!open) return;
+    if (loaded.current?.p === p && loaded.current.revision === revision) return;
     let live = true;
     setBusy(true);
     setError("");
@@ -416,6 +532,7 @@ function Source(props: SourceProps) {
       .run(p.id, { action: "databases" })
       .then((o) => {
         if (!live) return;
+        loaded.current = { p, revision };
         const databases = o.objects.map((b) => b.name);
         const allowed = new Set([...databases, p.database, current]);
         update(p, (prev) => ({
@@ -449,7 +566,7 @@ function Source(props: SourceProps) {
       >
         <button
           className="node"
-          data-reveal={reveal && !reveal.db ? "" : undefined}
+          data-reveal={reveal ? "" : undefined}
           title={
             p.name +
             " · " +
@@ -460,9 +577,10 @@ function Source(props: SourceProps) {
           }
           aria-label={p.name}
           aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-            if (!open) props.select(target);
+          onClick={(e) => {
+            props.toggle(p.id, !open);
+            if (open) keepCollapsedHeaderVisible(e.currentTarget);
+            else props.select(target);
           }}
         >
           <ChevronRight className={open ? "rotated" : ""} size={14} />
@@ -509,7 +627,7 @@ function Source(props: SourceProps) {
       </div>
     </div>
   );
-}
+});
 function Branch(props: SourceProps & { db: string; visible: boolean }) {
   const { active, p, db, visible, reveal, revision, update } = props;
   const target = { id: p.id, database: db };
@@ -524,8 +642,14 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const token = useRef(0);
+  // Collapsing or relocating must not discard additional Redis SCAN pages.
+  // A refresh, profile change, applied pattern or write invalidates this snapshot.
+  const loaded = useRef<{ p: Profile; revision: number; glob: string } | null>(
+    null,
+  );
   function get(next = "") {
     const stamp = ++token.current;
+    loaded.current = null;
     setBusy(true);
     setError("");
     api
@@ -538,6 +662,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
       })
       .then((o) => {
         if (stamp !== token.current) return;
+        loaded.current = { p, revision, glob };
         update(p, (prev) => {
           const rows = prev.objects.get(db) ?? [];
           const merged = next
@@ -563,7 +688,10 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
     if (reveal || selected) setOpen(true);
   }, [reveal, selected]);
   useEffect(() => {
-    if (open && visible) get();
+    if (!open || !visible) return;
+    const cached = loaded.current;
+    if (cached?.p !== p || cached.revision !== revision || cached.glob !== glob)
+      get();
     return () => {
       token.current++;
     };
@@ -577,11 +705,12 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
         <button
           className="node"
           title={databaseLabel(p, db)}
-          data-reveal={reveal && !reveal.object ? "" : undefined}
+          data-reveal={reveal ? "" : undefined}
           aria-expanded={open}
-          onClick={() => {
+          onClick={(e) => {
             setOpen(!open);
-            if (!open) props.select(target);
+            if (open) keepCollapsedHeaderVisible(e.currentTarget);
+            else props.select(target);
           }}
         >
           <ChevronRight className={open ? "rotated" : ""} size={14} />
@@ -611,8 +740,11 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
           <IconBtn
             title="객체 새로고침"
             onClick={() => {
-              setOpen(true);
               if (open) get();
+              else {
+                loaded.current = null;
+                setOpen(true);
+              }
             }}
           >
             <RefreshCw />

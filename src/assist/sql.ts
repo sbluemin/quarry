@@ -8,7 +8,7 @@ import {
 } from "@codemirror/autocomplete";
 import { MariaSQL, MSSQL, MySQL } from "@codemirror/lang-sql";
 import { ensureSyntaxTree } from "@codemirror/language";
-import type { DbObject } from "../core";
+import type { DbObject, Engine } from "../core";
 import type { AssistCatalog } from "./types";
 
 type Token = { raw: string; type: string; from: number; to: number };
@@ -59,7 +59,9 @@ function scope({ state, pos }: CompletionContext) {
     if (type === "Statement" || type === "CompositeIdentifier") return;
     if (
       type === "Parens" &&
-      (from === statement.from || (from < pos && pos < to))
+      (from === statement.from ||
+        (from < pos &&
+          (pos < to || (pos === to && state.sliceDoc(to - 1, to) !== ")"))))
     )
       return;
     if (from === to || type.endsWith("Comment")) return false;
@@ -132,18 +134,9 @@ function sources(tokens: Token[], catalog: AssistCatalog, from: number) {
   return refs;
 }
 
-function vocabulary(
-  server: boolean,
-  keywords: Set<string>,
-  types: string[],
-  builtins: string[],
-) {
+// WHERE may use scalar functions, but not a bare aggregate like COUNT(*).
+export function sqlFunctions(server: boolean, includeAggregates = false) {
   const functions: Record<string, string> = {
-    COUNT: "*",
-    SUM: "column",
-    AVG: "column",
-    MAX: "column",
-    MIN: "column",
     COALESCE: "value, fallback",
     CONCAT: "a, b",
     UPPER: "text",
@@ -155,16 +148,47 @@ function vocabulary(
           LEN: "text",
           ISNULL: "value, fallback",
           DATEADD: "day, days, date",
-          STRING_AGG: "column, separator",
         }
       : {
           NOW: "",
           LENGTH: "text",
           IFNULL: "value, fallback",
           DATE_FORMAT: "date, format",
-          GROUP_CONCAT: "column",
         }),
   };
+  if (includeAggregates)
+    Object.assign(functions, {
+      COUNT: "*",
+      SUM: "column",
+      AVG: "column",
+      MAX: "column",
+      MIN: "column",
+      ...(server
+        ? { STRING_AGG: "column, separator" }
+        : { GROUP_CONCAT: "column" }),
+    });
+  return Object.entries(functions).map(([label, args]) => {
+    const fields = args
+      ? args
+          .split(", ")
+          .map((a) => "#{" + a + "}")
+          .join(", ")
+      : "";
+    return snippetCompletion(label + "(" + fields + ")#{}", {
+      label,
+      type: "function",
+      detail: "(" + args + ")",
+      boost: 10,
+    });
+  });
+}
+
+function vocabulary(
+  server: boolean,
+  keywords: Set<string>,
+  types: string[],
+  builtins: string[],
+) {
   const common = new Set(
     words(
       "SELECT FROM WHERE ORDER GROUP HAVING AND OR AS JOIN ON DISTINCT CASE WHEN THEN ELSE END BY",
@@ -186,23 +210,7 @@ function vocabulary(
       detail: "예약어",
       boost: common.has(label) ? 8 : 0,
     });
-  for (const [label, args] of Object.entries(functions)) {
-    const fields = args
-      ? args
-          .split(", ")
-          .map((a) => "#{" + a + "}")
-          .join(", ")
-      : "";
-    names.set(
-      label,
-      snippetCompletion(label + "(" + fields + ")#{}", {
-        label,
-        type: "function",
-        detail: "(" + args + ")",
-        boost: 10,
-      }),
-    );
-  }
+  for (const fn of sqlFunctions(server, true)) names.set(fn.label, fn);
   return [...names.values()];
 }
 
@@ -229,26 +237,15 @@ function templates(server: boolean) {
   ];
 }
 
-export function sqlAssist(catalog: AssistCatalog): CompletionSource {
-  const server = catalog.engine === "sqlserver";
-  const dialect = server
-    ? MSSQL
-    : catalog.engine === "mariadb"
-      ? MariaSQL
-      : MySQL;
+export function sqlIdentifiers(engine: Engine) {
+  const server = engine === "sqlserver";
+  const dialect = server ? MSSQL : engine === "mariadb" ? MariaSQL : MySQL;
   const keywords = new Set([
     ...words(dialect.spec.keywords),
     "TRUE",
     "FALSE",
     "NULL",
   ]);
-  const vocabularyOptions = vocabulary(
-    server,
-    keywords,
-    words(dialect.spec.types),
-    words(dialect.spec.builtin),
-  );
-  const snippets = templates(server);
   const ident = (value: string, quote?: string) => {
     if (
       !quote &&
@@ -261,17 +258,69 @@ export function sqlAssist(catalog: AssistCatalog): CompletionSource {
     return open + value.replaceAll(close, close + close) + close;
   };
 
+  return { server, dialect, keywords, ident };
+}
+
+export function sqlCursor(context: CompletionContext) {
+  const tokens = scope(context);
+  if (!tokens) return null;
+  const { pos, state } = context;
+  const token = tokens.find((t) => t.from < pos && pos <= t.to);
+  const quote = token?.type === "QuotedIdentifier" ? token.raw[0] : undefined;
+  const prefix = context.matchBefore(/[\p{L}\p{N}_$]*/u);
+  const from = quote ? token!.from + 1 : (prefix?.from ?? pos);
+  const before = tokens.filter((t) => t.to <= from && (!quote || t !== token));
+  // Keep the matching text free of delimiters, but replace the whole
+  // identifier, including a closing quote inserted by closeBrackets.
+  const suffix = quote
+    ? token!.raw.slice(pos - token!.from)
+    : (state.sliceDoc(pos, pos + 256).match(/^[\p{L}\p{N}_$]*/u)?.[0] ?? "");
+  const close = quote === "[" ? "]" : quote;
+  // Closed identifiers can include spaces and escaped delimiters. In an
+  // unterminated one, don't consume SQL following the partial name.
+  const tail =
+    variable.test(suffix) || (close && suffix.endsWith(close))
+      ? suffix.length
+      : 0;
+  return { state, pos, before, from, quote, tail, tokens };
+}
+
+export function sqlOptions(
+  { state, pos, from, quote, tail }: NonNullable<ReturnType<typeof sqlCursor>>,
+  options: Completion[],
+  validFor?: (text: string) => boolean,
+) {
+  const call = state.sliceDoc(pos + tail, pos + tail + 1) === "(";
+  if (!quote && !tail && !call) return { from, options, validFor };
+  const adjusted = options.map((item): Completion => ({
+    ...item,
+    apply(view, option, start, end) {
+      const apply = call && item.type === "function" ? item.label : item.apply;
+      const left = start - (quote ? 1 : 0);
+      const right = end + tail;
+      if (typeof apply === "function") return apply(view, option, left, right);
+      view.dispatch({
+        ...insertCompletionText(view.state, apply ?? item.label, left, right),
+        annotations: pickedCompletion.of(option),
+      });
+    },
+  }));
+  return { from, options: adjusted, validFor };
+}
+
+export function sqlAssist(catalog: AssistCatalog): CompletionSource {
+  const { server, dialect, keywords, ident } = sqlIdentifiers(catalog.engine);
+  const vocabularyOptions = vocabulary(
+    server,
+    keywords,
+    words(dialect.spec.types),
+    words(dialect.spec.builtin),
+  );
+  const snippets = templates(server);
   return async (context) => {
-    const tokens = scope(context);
-    if (!tokens) return null;
-    const { pos, state } = context;
-    const token = tokens.find((t) => t.from < pos && pos <= t.to);
-    const quote = token?.type === "QuotedIdentifier" ? token.raw[0] : undefined;
-    const prefix = context.matchBefore(/[\p{L}\p{N}_$]*/u);
-    const from = quote ? token!.from + 1 : (prefix?.from ?? pos);
-    const before = tokens.filter(
-      (t) => t.to <= from && (!quote || t !== token),
-    );
+    const cursor = sqlCursor(context);
+    if (!cursor) return null;
+    const { state, pos, before, from, quote, tail } = cursor;
     const path: string[] = [];
     while (before.length >= 2 && before.at(-1)?.raw === ".") {
       before.pop();
@@ -289,21 +338,10 @@ export function sqlAssist(catalog: AssistCatalog): CompletionSource {
       return null;
 
     const options: Completion[] = [];
-    // Keep the matching text free of delimiters, but replace the whole
-    // identifier, including a closing quote inserted by closeBrackets.
-    const suffix = quote
-      ? token!.raw.slice(pos - token!.from)
-      : (state.sliceDoc(pos, pos + 256).match(/^[\p{L}\p{N}_$]*/u)?.[0] ?? "");
-    const close = quote === "[" ? "]" : quote;
-    const tail =
-      variable.test(suffix) ||
-      (close && suffix.endsWith(close) && variable.test(suffix.slice(0, -1)))
-        ? suffix.length
-        : 0;
     const add = (item: Completion, value: string) => {
       options.push({ ...item, apply: value });
     };
-    const refs = sources(tokens, catalog, from);
+    const refs = sources(cursor.tokens, catalog, from);
     const matched =
       path.length === 1 &&
       refs.find((r) => equal(r.alias ?? r.object.name, path[0]));
@@ -387,6 +425,10 @@ export function sqlAssist(catalog: AssistCatalog): CompletionSource {
       // Bound new metadata requests even for a huge pasted join. Dotted
       // references still resolve a single table regardless of position.
       const tables = Array.from(new Set(selected.map((r) => r.object)));
+      // Typing the dot in "o." can turn a complete alias (no suggestions)
+      // into a column request while metadata is in flight. Invalidate only
+      // this completion context. The next one reuses the catalog promise.
+      context.addEventListener("abort", () => {}, { onDocChange: true });
       const columns = await Promise.all(
         tables.map(
           (obj, i) =>
@@ -423,23 +465,6 @@ export function sqlAssist(catalog: AssistCatalog): CompletionSource {
         tail > 0 ||
         !options.some((o) => equal(o.label, text)));
     if (!validFor(state.sliceDoc(from, pos)) && !quote) return null;
-    const call = state.sliceDoc(pos + tail, pos + tail + 1) === "(";
-    if (!quote && !tail && !call) return { from, options, validFor };
-    const adjusted = options.map((item): Completion => ({
-      ...item,
-      apply(view, option, start, end) {
-        const apply =
-          call && item.type === "function" ? item.label : item.apply;
-        const left = start - (quote ? 1 : 0);
-        const right = end + tail;
-        if (typeof apply === "function")
-          return apply(view, option, left, right);
-        view.dispatch({
-          ...insertCompletionText(view.state, apply ?? item.label, left, right),
-          annotations: pickedCompletion.of(option),
-        });
-      },
-    }));
-    return { from, options: adjusted, validFor };
+    return sqlOptions(cursor, options, validFor);
   };
 }

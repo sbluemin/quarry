@@ -6,15 +6,17 @@
   "scripts": {
     "dev": "vite --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
-    "tauri": "PATH=\"$HOME/.cargo/bin:$PATH\" tauri",
-    "start": "PATH=\"$HOME/.cargo/bin:$PATH\" tauri dev",
-    "package": "PATH=\"$HOME/.cargo/bin:$PATH\" tauri build --bundles app -- --locked && codesign --force --sign - src-tauri/target/release/bundle/macos/Quarry.app && codesign --verify --strict src-tauri/target/release/bundle/macos/Quarry.app",
-    "demo": "bash dev/start.sh",
+    "tauri": "node dev/native.mjs tauri",
+    "start": "node dev/native.mjs tauri dev",
+    "package": "node dev/native.mjs package",
+    "release:version": "node dev/release-version.mjs",
+    "demo": "node dev/start.mjs",
     "test": "vitest run",
+    "test:mcp": "node dev/mcp-smoke.mjs",
     "test:ui": "playwright test",
-    "test:rust": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored",
+    "test:rust": "node dev/native.mjs cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored",
     "demo:stop": "docker compose stop",
-    "demo:open": "src-tauri/target/release/bundle/macos/Quarry.app/Contents/MacOS/dbtool --demo"
+    "demo:open": "node dev/native.mjs demo"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -37,6 +39,7 @@
     "sql-formatter": "^15.10.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
     "@playwright/test": "^1.66.0",
     "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^19.3.3",

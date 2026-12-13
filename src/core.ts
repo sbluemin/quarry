@@ -92,6 +92,7 @@ export type Target = { id: string; database: string; object?: DbObject };
 export type Tab = Target & {
   uid: string;
   title: string;
+  pinned?: boolean;
   text?: string;
   bookmarkId?: string;
   limit?: number;

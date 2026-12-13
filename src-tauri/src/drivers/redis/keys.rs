@@ -65,18 +65,29 @@ impl Session {
     }
 }
 
-// SCAN's COUNT is a hint. Keep all keys returned by the server, and bound
-// scanning work per request even for extremely selective glob expressions.
+// Redis SCAN can return more keys than COUNT. For a split batch, replay
+// just that SCAN with its original COUNT and skip the already consumed prefix.
+// A cursor never embeds a key or a server address.
 pub(super) async fn scan(session: &Session, r: &Request) -> Result<Output> {
     let slots = session.primary_slots().await?;
+    let mut parts = r.cursor.split_terminator(':');
     let (mut node, mut pos): (usize, u64) = if r.cursor.is_empty() {
         (0, 0)
     } else {
-        let (node, pos) = r
-            .cursor
-            .split_once(':')
-            .context("SCAN 커서가 올바르지 않습니다.")?;
-        (node.parse()?, pos.parse()?)
+        (
+            parts.next().unwrap().parse()?,
+            parts.next().context("Invalid SCAN cursor")?.parse()?,
+        )
+    };
+    let mut resume = if let Some(skip) = parts.next() {
+        let count: usize = parts.next().context("Invalid SCAN cursor")?.parse()?;
+        ensure!(
+            parts.next().is_none() && (1..=1000).contains(&count),
+            "Invalid SCAN cursor"
+        );
+        Some((skip.parse::<usize>()?, count))
+    } else {
+        None
     };
     ensure!(
         node < slots.len(),
@@ -86,11 +97,15 @@ pub(super) async fn scan(session: &Session, r: &Request) -> Result<Output> {
     let pattern = if r.filter.is_empty() { "*" } else { &r.filter };
     let mut keys = Vec::new();
     let mut skipped = 0;
-    for _ in 0..16 {
-        let (next, batch) = session
-            .scan_on(slots[node], pos, pattern, limit - keys.len())
-            .await?;
-        for raw in batch {
+    let mut split = None;
+    'scan: for _ in 0..16 {
+        let (skip, count) = resume.take().unwrap_or((0, limit - keys.len()));
+        let (next, batch) = session.scan_on(slots[node], pos, pattern, count).await?;
+        for (index, raw) in batch.into_iter().enumerate().skip(skip) {
+            if keys.len() == limit {
+                split = Some(format!("{node}:{pos}:{index}:{count}"));
+                break 'scan;
+            }
             match String::from_utf8(raw) {
                 Ok(name) => keys.push(name),
                 Err(_) => skipped += 1,
@@ -124,7 +139,7 @@ pub(super) async fn scan(session: &Session, r: &Request) -> Result<Output> {
         objects,
         more,
         cursor: if more {
-            format!("{node}:{pos}")
+            split.unwrap_or_else(|| format!("{node}:{pos}"))
         } else {
             String::new()
         },

@@ -6,6 +6,7 @@ import {
   type Completion,
   type CompletionSource,
 } from "@codemirror/autocomplete";
+import type { Column } from "../core";
 import type { AssistCatalog } from "./types";
 
 // Match just the typed prefix. On acceptance also replace any quote pair
@@ -132,6 +133,15 @@ function mongoContext(text: string) {
 }
 
 export function mongoAssist(catalog: AssistCatalog): CompletionSource {
+  return mongoSource(catalog);
+}
+
+export function mongoFilterAssist(columns: Column[]): CompletionSource {
+  return mongoSource(columns);
+}
+
+function mongoSource(source: AssistCatalog | Column[]): CompletionSource {
+  const filter = Array.isArray(source);
   return ({ state, pos, explicit }) => {
     if (pos > 65536) return null;
     const text = state.sliceDoc(0, pos);
@@ -144,15 +154,19 @@ export function mongoAssist(catalog: AssistCatalog): CompletionSource {
       after.match(quote ? /^(?:[^"\\]|\\.)*"/ : /^[\w$.]+/)?.[0] ?? "";
     const apply = replacement(quote, tail);
     const colon = /^\s*:/.test(after.slice(tail.length));
-    const root = path.length < 2;
+    const root = !filter && path.length < 2;
+    const wrap = filter && !path.length;
     const [command] = keys;
     const parent = path.at(-1);
     const options: Completion[] = [];
     const before = text.slice(0, from - quote.length).trimEnd();
-    if (!path.length && (before || quote || (!explicit && !prefix)))
-      return null;
+    if (!path.length) {
+      if (before || (!explicit && !prefix && !quote)) return null;
+      if (filter ? after.slice(tail.length).trim() : quote) return null;
+    }
     if (path.length && !/[{\[,:]$/.test(before)) return null;
-    if (array && parent !== "pipeline") return null;
+    if (array && (filter || parent !== "pipeline")) return null;
+    if (filter && key) return null;
 
     if (root && !key && !command) {
       for (const [label, [value, detail]] of Object.entries(mongoCommands)) {
@@ -175,7 +189,7 @@ export function mongoAssist(catalog: AssistCatalog): CompletionSource {
       // Tab still advances from the chosen collection to its filter.
       const inSnippet = quote && tail && hasNextSnippetField(state);
       const insert = inSnippet ? replacement("", tail.slice(0, -1)) : apply;
-      for (const { name, kind } of catalog.objects)
+      for (const { name, kind } of source.objects)
         options.push({
           label: name,
           type: "class",
@@ -189,21 +203,23 @@ export function mongoAssist(catalog: AssistCatalog): CompletionSource {
     } else {
       const property = (labels: string, detail: string) => {
         for (const label of labels.split(" ")) {
-          if (root && keys.has(label)) continue;
+          if (path.length < 2 && keys.has(label)) continue;
           const value = colon ? "" : ": " + (mongoValues.get(label) ?? "${}");
           const body = JSON.stringify(label) + value;
           options.push({
             label,
             type: "keyword",
             detail,
-            apply: apply(array ? "{" + body + "}" : body, true),
+            apply: apply(array || wrap ? "{" + body + "}" : body, true),
           });
         }
       };
       const fields = (mode: "reference" | "key" | "value") => {
-        const obj = catalog.objects.find((o) => o.name === collection);
-        if (!obj) return;
-        for (const { name, kind } of catalog.cached(obj) ?? []) {
+        const obj =
+          !filter && source.objects.find((o) => o.name === collection);
+        const columns = filter ? source : obj ? source.cached(obj) : [];
+        for (const { name, kind } of columns ?? []) {
+          if (filter && path.length === 1 && keys.has(name)) continue;
           const label = mode === "reference" ? "$" + name : name;
           const value =
             mode !== "key" || colon
@@ -211,16 +227,36 @@ export function mongoAssist(catalog: AssistCatalog): CompletionSource {
               : /^(sort|projection|\$sort|\$project)$/.test(parent ?? "")
                 ? ": 1"
                 : ": ";
+          const body = JSON.stringify(label) + value;
           options.push({
             label,
             type: "property",
             detail: kind,
             boost: 5,
-            apply: apply(JSON.stringify(label) + value),
+            // A bare field starts a filter object with the cursor at its
+            // value. Literal field names must never become snippet syntax.
+            apply: wrap
+              ? apply("{" + body.replace(/[{}]/g, "\\$&") + "${}}", true)
+              : apply(body),
           });
         }
       };
-      if (root) {
+      const predicate = () => {
+        fields("key");
+        property("$and $or $nor", "논리 연산자");
+      };
+      const operators = () => {
+        property(
+          "$eq $ne $gt $gte $lt $lte $in $nin $exists $regex $not $elemMatch $size $type",
+          "조건 연산자",
+        );
+        property("$oid $date $numberLong $numberDecimal", "Extended JSON");
+      };
+      if (filter) {
+        if (path.length < 2 || /^\$(and|or|nor|elemMatch)$/.test(parent ?? ""))
+          predicate();
+        else operators();
+      } else if (root) {
         const names = mongoOptions.get(command);
         if (!key && names) property(names, "명령 옵션");
         if (key === "key" && command === "distinct") fields("value");
@@ -241,8 +277,7 @@ export function mongoAssist(catalog: AssistCatalog): CompletionSource {
           parent ?? "",
         )
       ) {
-        fields("key");
-        property("$and $or $nor", "논리 연산자");
+        predicate();
       } else if (
         /^(projection|sort|\$sort|\$project|\$group|\$addFields)$/.test(
           parent ?? "",
@@ -254,11 +289,7 @@ export function mongoAssist(catalog: AssistCatalog): CompletionSource {
         path.includes("query") ||
         path.includes("$match")
       ) {
-        property(
-          "$eq $ne $gt $gte $lt $lte $in $nin $exists $regex $not $elemMatch $size $type",
-          "조건 연산자",
-        );
-        property("$oid $date $numberLong $numberDecimal", "Extended JSON");
+        operators();
       } else if (command === "aggregate") {
         property(
           "$sum $avg $min $max $first $last $push $addToSet $size $ifNull",

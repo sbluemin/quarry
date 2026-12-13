@@ -71,20 +71,7 @@ test("customers · 내용 기준 열 너비, 창 크기 독립성, 드래그 후
 test("표 너비 · 사각 범위와 행 선택 · 복사 · 행 상세 검색", async ({
   page,
 }) => {
-  // Check the text supplied to the clipboard without changing the OS clipboard.
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: async (text) => {
-          window.copied = text;
-        },
-      },
-    });
-  });
-  await page.goto("/");
-  await page.getByText("로컬 Docker 데모 열기").click();
-  const work = page.locator(".workspace:not([hidden])");
-  const grid = work.getByRole("grid");
+  const { work, grid } = await openGrid(page);
   const selected = grid.locator("[role=gridcell][aria-selected=true]");
   const cell = (name) => grid.getByRole("gridcell", { name, exact: true });
   const copied = () => page.evaluate(() => window.copied);
@@ -210,4 +197,160 @@ test("콘솔 · 화면 밖 마지막 값까지 맞추고 가로 스크롤해도 
     (await header.boundingBox()).x,
     0,
   );
+});
+
+async function openGrid(page) {
+  // Check the text supplied to the clipboard without changing the OS clipboard.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByText("로컬 Docker 데모 열기").click();
+  const work = page.locator(".workspace:not([hidden])");
+  const grid = work.getByRole("grid");
+  await expect(grid.getByRole("gridcell", { name: "Q-10001" })).toBeVisible();
+  return { work, grid };
+}
+
+test("선택 범위 통계 · 숫자 개수와 합계 복사, 현재 페이지의 열 전체 선택", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { work, grid } = await openGrid(page);
+  await grid
+    .getByRole("gridcell", { name: "120000", exact: true })
+    .first()
+    .click();
+  await grid.press("Shift+ArrowDown");
+  const trigger = work.getByTitle("선택 범위 통계");
+  await expect(trigger).toContainText("2행 × 1열 선택");
+  await expect(trigger).toContainText("합계 152,000");
+  await trigger.click();
+  const stats = work.getByRole("group", { name: "선택 범위 통계" });
+  await expect(stats.getByRole("button", { name: "평균 복사" })).toContainText(
+    "76,000",
+  );
+  await expect(stats).toBeInViewport({ ratio: 1 });
+  await expect(
+    stats.getByRole("button", { name: "선택 범위 복사" }),
+  ).toBeInViewport({ ratio: 1 });
+  if (process.env.QUARRY_SNAPSHOTS)
+    await page.screenshot({ path: "/tmp/quarry-grid-stats.png" });
+  await stats.getByRole("button", { name: "합계 복사" }).click();
+  await expect.poll(() => page.evaluate(() => window.copied)).toBe("152000");
+  await expect(stats).toBeHidden();
+
+  await grid
+    .getByRole("button", { name: "id", exact: true })
+    .click({ modifiers: ["Shift"] });
+  await expect(trigger).toContainText("100행 × 1열 선택");
+  await expect(trigger).toContainText("합계 5,050");
+  await expect(grid.locator(".sorted")).toHaveCount(0);
+  await trigger.click();
+  await expect(
+    stats.getByRole("button", { name: "숫자 개수 복사" }),
+  ).toContainText("100");
+  await page.keyboard.press("Escape");
+  await expect(stats).toBeHidden();
+  await grid
+    .getByRole("gridcell", { name: "Q-10001" })
+    .click({ button: "right" });
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("menu").getByText("열 이름 포함 복사"),
+  ).toBeFocused();
+  await page.getByRole("menu").getByText("이 열 선택").click();
+  await expect(trigger).toContainText("100행 × 1열 선택");
+  await expect(trigger).not.toContainText("합계");
+  await grid.press("ControlOrMeta+c");
+  await expect
+    .poll(() => page.evaluate(() => window.copied.split("\n").at(-1)))
+    .toBe("Q-10100");
+  await grid.getByTitle(/현재 페이지 전체 선택/).click();
+  await expect(trigger).toContainText("100행 × 9열 선택");
+  await expect(trigger).toContainText("합계");
+  expect(
+    await work
+      .locator(".result-foot")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await grid.press("ControlOrMeta+End");
+  await expect(grid.locator(".current-cell")).toBeInViewport();
+  await grid.press("Shift+F10");
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press("End");
+  await expect(menu.getByRole("button").last()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(grid).toBeFocused();
+});
+
+test("행 상세 · 검색 조건 유지, 이전·다음 행 이동 및 긴 필드의 원문 복사", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { work, grid } = await openGrid(page);
+  await page.getByRole("button", { name: "다크 테마로 전환" }).click();
+  await grid.getByRole("gridcell", { name: "Q-10001" }).dblclick();
+  const inspector = work.locator(".inspector");
+  const prev = inspector.getByRole("button", { name: "이전 행" });
+  const next = inspector.getByRole("button", { name: "다음 행" });
+  await expect(prev).toBeDisabled();
+  await inspector.getByRole("textbox").fill("order_no");
+  await next.click();
+  await expect(inspector.getByRole("textbox")).toHaveValue("order_no");
+  await expect(inspector.locator("article pre")).toHaveText("Q-10002");
+  await expect(grid.locator(".current-cell")).toHaveText("Q-10002");
+  await prev.click();
+  await expect(inspector.locator("article pre")).toHaveText("Q-10001");
+  await inspector.getByRole("button", { name: "상세 닫기" }).click();
+  await grid
+    .getByRole("gridcell", { name: "Web", exact: true })
+    .first()
+    .dblclick();
+  await expect(inspector).toBeVisible();
+  await expect(grid.locator(".current-cell")).toBeInViewport({ ratio: 0.99 });
+  await inspector.getByRole("button", { name: "상세 닫기" }).click();
+  await work.getByRole("button", { name: "콘솔 열기", exact: true }).click();
+  const editor = work.getByLabel("쿼리 편집기");
+  await editor.press("ControlOrMeta+a");
+  const json = '{"z":9007199254740993,"a":1.2300}';
+  await page.keyboard.insertText(
+    `SELECT CONCAT(REPEAT('a', 600), '끝') AS note, '${json}' AS payload`,
+  );
+  await editor.press("ControlOrMeta+Enter");
+  await expect(work.locator(".result-count")).toHaveText("1행");
+  const current = work.getByRole("gridcell").first();
+  await current.dblclick();
+  await inspector.getByRole("textbox").fill("끝");
+  await expect(inspector.locator("article mark")).toHaveText("끝");
+  await inspector.getByRole("button", { name: "note 전체 보기" }).click();
+  const full = page.getByRole("dialog", { name: "필드 전체 보기" });
+  await expect(full.locator("pre")).toHaveText("a".repeat(600) + "끝");
+  await full.getByRole("button", { name: "줄 바꿈" }).click();
+  await expect(full.locator("pre")).toHaveCSS("white-space", "pre");
+  if (process.env.QUARRY_SNAPSHOTS)
+    await page.screenshot({ path: "/tmp/quarry-grid-value.png" });
+  await full.getByRole("button", { name: "원문 복사" }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.copied))
+    .toBe("a".repeat(600) + "끝");
+  await page.keyboard.press("Escape");
+  await expect(full).toBeHidden();
+  await expect(inspector).toBeVisible();
+  await inspector.getByRole("button", { name: "필드 검색 지우기" }).click();
+  await inspector.getByRole("button", { name: "payload 전체 보기" }).click();
+  await expect(full.locator("pre")).toHaveText(json);
+  await full.getByRole("button", { name: "JSON 정렬" }).click();
+  await expect(full.locator("pre")).toHaveText(
+    '{\n  "z": 9007199254740993,\n  "a": 1.2300\n}',
+  );
+  await full.getByRole("button", { name: "원문 복사" }).click();
+  await expect.poll(() => page.evaluate(() => window.copied)).toBe(json);
 });

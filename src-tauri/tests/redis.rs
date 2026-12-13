@@ -136,6 +136,7 @@ async fn exercise(p: Profile) -> Result<()> {
     scan.filter = format!("{id}:*");
     for _ in 0..100 {
         let page = call(scan.clone()).await?;
+        assert!(page.objects.len() <= scan.limit);
         for object in page.objects {
             seen.insert(object.name, object.kind);
         }

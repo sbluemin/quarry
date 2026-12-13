@@ -5,6 +5,7 @@ import {
   syntaxTree,
 } from "@codemirror/language";
 import {
+  Facet,
   RangeSetBuilder,
   type EditorState,
   type Extension,
@@ -64,10 +65,14 @@ function sqlName(state: EditorState, node: Node) {
   return "name";
 }
 
+const documentFilter = Facet.define<boolean, boolean>({
+  combine: (values) => values.includes(true),
+});
+
 function mongoProperty(state: EditorState, node: Node) {
   if (state.sliceDoc(node.from + 1, node.from + 2) === "$") return "operator";
   const pair = node.parent;
-  if (pair?.parent?.parent?.name === "JsonText")
+  if (!state.facet(documentFilter) && pair?.parent?.parent?.name === "JsonText")
     return pair.prevSibling?.name === "{" ? "keyword" : "option";
   return "name";
 }
@@ -176,6 +181,10 @@ export const redisLanguage = StreamLanguage.define({
   },
 });
 
-export function queryHighlight(engine: Engine): Extension {
-  return [literals, redis(engine) ? redisStyle : contextual];
+export function queryHighlight(engine: Engine, filter = false): Extension {
+  return [
+    literals,
+    redis(engine) ? redisStyle : contextual,
+    engine === "mongodb" && filter ? documentFilter.of(true) : [],
+  ];
 }

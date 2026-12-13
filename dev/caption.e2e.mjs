@@ -41,6 +41,19 @@ test("Windows 창 모의 테스트 · 최소 너비에서 창 제어와 최대�
   await openShell(page, "Win32");
   const bar = page.locator('.shell[data-platform="windows"] .titlebar');
   const controls = bar.locator(".window-controls");
+  await expect(button(bar, "사이드바 표시 전환 (Ctrl+B)")).toBeVisible();
+  await expect(page.locator(".sidebar")).toContainText("Ctrl+K");
+  await page.keyboard.press("Control+n");
+  const connection = page.getByRole("dialog", { name: "새 연결" });
+  await expect(connection).toContainText("Windows 자격 증명 관리자");
+  await page.keyboard.press("Escape");
+  await button(page.locator(".rail"), "사용 가이드").click();
+  const guide = page.getByRole("dialog", { name: "Quarry 사용 가이드" });
+  await expect(guide).toContainText("Ctrl+Shift+L");
+  await expect(guide).toContainText("Ctrl+Enter");
+  await expect(guide).not.toContainText("⌘");
+  await page.keyboard.press("Escape");
+  await expect(guide).toBeHidden();
   await expect(controls).toBeInViewport({ ratio: 1 });
   const area = await controls.boundingBox();
   expect(area.x + area.width).toBeCloseTo(1024, 0);
@@ -70,6 +83,30 @@ test("Windows 창 모의 테스트 · 최소 너비에서 창 제어와 최대�
     "toggle_maximize",
     "close",
   ]);
+});
+
+test("Windows 표 필터 모의 테스트 · Ctrl+L, Ctrl+J, Ctrl+Enter", async ({
+  page,
+}) => {
+  await openShell(page, "Win32");
+  const work = page.locator(".workspace:not([hidden])");
+  await expect(work.getByRole("gridcell").first()).toBeVisible();
+  await expect(button(work, "필터 어시스트")).toHaveAttribute(
+    "title",
+    /Ctrl\+J/,
+  );
+  await page.keyboard.press("Control+l");
+  const field = work.getByLabel("필터 조건");
+  await expect(field).toBeFocused();
+  await field.press("Control+j");
+  const list = work.getByRole("listbox", { name: "필터 제안" });
+  await expect(list).toContainText("order_no");
+  await expect(list).toBeInViewport({ ratio: 1 });
+  await field.press("Tab");
+  await expect(field).toHaveText("id");
+  await page.keyboard.insertText(" = 1");
+  await field.press("Control+Enter");
+  await expect(work.locator(".result-count")).toHaveText("1행");
 });
 
 test("macOS 창 모의 테스트 · 기본 창 제어 버튼 여백과 로고 중심 정렬", async ({

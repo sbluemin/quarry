@@ -1,6 +1,53 @@
+.section-title.explorer-title {
+  padding-inline: 14px 7px;
+}
+.explorer-title h2 {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.explorer-title .iconbtn {
+  width: 26px;
+}
+.explorer-title .iconbtn:disabled {
+  opacity: 0.36;
+}
+.tree-empty {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 10px 8px;
+}
+.source-tree {
+  --source-height: 30px;
+  --db-height: 27px;
+  overscroll-behavior: contain;
+  scroll-padding-block: calc(var(--source-height) + var(--db-height) + 2px) 3px;
+  isolation: isolate;
+}
+.source-tree .source-row .node {
+  height: var(--source-height);
+}
+.source-tree .branch .node {
+  height: var(--db-height);
+}
+.source-tree .treeline:has(> .node[aria-expanded="true"]) {
+  position: sticky;
+  z-index: 1;
+  top: var(--source-height);
+  background: var(--bg);
+}
+.source-tree .source-row:has(> .node[aria-expanded="true"]) {
+  top: 0;
+  z-index: 2;
+}
+.source-tree
+  .treeline:is(:hover, .active-source):has(> .node[aria-expanded="true"]) {
+  background: var(--hover);
+}
 .source-tree .tree-tools {
-  display: flex;
   flex: none;
+}
+.source-tree .treeline.active-source .tree-tools {
+  display: flex;
 }
 .source-tree .treeline {
   padding-right: 2px;
@@ -21,6 +68,7 @@
   font-weight: 520;
 }
 .source-tree .tree-tools .iconbtn {
+  width: 22px;
   color: var(--hint);
 }
 .source-tree .treeline:is(:hover, :focus-within, .active-source) .iconbtn {
@@ -31,6 +79,9 @@
 }
 .source-tree .branch .node small {
   font: 11px var(--mono);
+}
+.source-tree .leaf small {
+  font-family: var(--mono);
 }
 .source-tree .objects > small {
   display: block;
@@ -90,9 +141,15 @@
   text-align: left;
   color: var(--muted);
 }
-.nav-hit[aria-selected="true"] {
+.nav-search-pane .nav-hit[aria-selected="true"] {
+  background: var(--list-selected);
+  color: var(--ink);
+}
+.nav-hit[aria-selected="true"] b {
+  font-weight: 610;
+}
+.nav-hit[aria-selected="true"] > svg:last-child {
   color: var(--accent);
-  background: var(--soft);
 }
 .nav-hit > span:not(.brand) {
   min-width: 0;

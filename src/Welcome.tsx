@@ -1,7 +1,7 @@
+import { shortcut } from "./platform";
 import { useRef, useState } from "react";
 import {
-  Boxes,
-  DatabaseZap,
+  ChevronRight,
   Keyboard,
   LockKeyhole,
   Plus,
@@ -16,7 +16,7 @@ import "./welcome.css";
 
 type Props = {
   profiles: Profile[];
-  connect: () => void;
+  connect: (engine?: Engine) => void;
   console: (target: Target) => void;
   demo: () => void;
   help: () => void;
@@ -44,14 +44,20 @@ export function Welcome({
   const firstRun = profiles.length === 0;
   const canFilter = profiles.length > 6;
   const query = canFilter ? filter.trim().toLowerCase() : "";
+  const terms = query.split(/\s+/);
   const shown = query
-    ? profiles.filter((p) =>
-        (p.name + " " + endpoint(p)).toLowerCase().includes(query),
-      )
+    ? profiles.filter((p) => {
+        const text = (p.name + " " + endpoint(p)).toLowerCase();
+        return terms.every((term) => text.includes(term));
+      })
     : profiles;
   const open = (p: Profile) => openConsole({ id: p.id, database: p.database });
+  function updateFilter(value: string) {
+    setFilter(value);
+    list.current?.scrollTo(0, 0);
+  }
   function clearFilter() {
-    setFilter("");
+    updateFilter("");
     field.current?.focus();
   }
 
@@ -59,74 +65,74 @@ export function Welcome({
     <section aria-label="시작" className="quarry-home">
       <div className="home-content">
         <header>
-          <img width={48} height={48} src={logo} alt="" />
+          <img width={44} height={44} src={logo} alt="" />
           <div>
             <h1>Quarry</h1>
             <p>
               {firstRun
-                ? "첫 데이터 소스를 연결하세요."
+                ? "연결할 데이터베이스를 선택하세요."
                 : "데이터베이스 작업 공간"}
             </p>
           </div>
           <span className="spacer" />
           {!firstRun && (
-            <button className="primary" onClick={connect} aria-label="새 연결">
-              <Plus size={16} /> 새 연결 <kbd>⌘ N</kbd>
+            <button
+              className="primary"
+              onClick={() => connect()}
+              aria-label="새 연결"
+            >
+              <Plus size={16} /> 새 연결 <kbd>{shortcut("⌘ N")}</kbd>
             </button>
           )}
         </header>
 
         {firstRun ? (
           <>
-            <div className="home-start">
-              <section>
-                <h2>
-                  <DatabaseZap size={18} /> 내 데이터베이스 연결
-                </h2>
-                <p>
-                  호스트와 계정으로 연결합니다. 새 연결은 읽기 전용으로
-                  시작합니다.
-                </p>
-                <button
-                  className="primary"
-                  onClick={connect}
-                  aria-label="새 연결"
-                >
-                  <Plus size={16} /> 새 연결 <kbd>⌘ N</kbd>
-                </button>
-              </section>
-              <section>
-                <h2>
-                  <Boxes size={18} /> 예제 데이터로 시작
-                </h2>
-                <p>로컬 DB 6개를 등록하고 MySQL 주문 테이블을 엽니다.</p>
-                <button onClick={demo}>로컬 Docker 데모 열기</button>
-              </section>
-              <p>
-                데모를 처음 준비하려면 프로젝트 폴더에서{" "}
-                <code>npm run demo</code>를 실행하세요.
-              </p>
-            </div>
-            <div className="home-engines" aria-label="지원 데이터베이스">
+            <div
+              className="home-engines"
+              role="group"
+              aria-label="데이터베이스 연결"
+            >
               {(Object.keys(engines) as Engine[]).map((engine) => (
-                <span key={engine}>
-                  <Brand engine={engine} size={17} />
+                <button
+                  key={engine}
+                  onClick={() => connect(engine)}
+                  aria-label={engines[engine][0] + " 연결"}
+                >
+                  <Brand engine={engine} size={21} />
                   {engines[engine][0]}
-                </span>
+                  <ChevronRight size={15} />
+                </button>
               ))}
+            </div>
+            <div className="home-demo">
+              <div>
+                <h2>예제 데이터로 시작</h2>
+                <p>
+                  프로젝트 폴더에서 <code>npm run demo</code>를 실행한 뒤 데모를
+                  여세요.
+                </p>
+              </div>
+              <button
+                onClick={demo}
+                title="데모 연결 6개를 등록하고 MySQL 주문 표 열기"
+              >
+                로컬 Docker 데모 열기
+              </button>
             </div>
           </>
         ) : (
           <>
             <div className="home-actions">
               <h2>새 콘솔 열기</h2>
-              <small>
+              <small role="status">
                 {query ? shown.length + " / " : ""}
                 {profiles.length}개 연결
               </small>
               <span className="spacer" />
               <button className="plain" onClick={browse}>
-                <Search size={14} /> 소스 및 객체 검색 <kbd>⌘ K</kbd>
+                <Search size={14} /> 소스 및 객체 검색{" "}
+                <kbd>{shortcut("⌘ K")}</kbd>
               </button>
             </div>
             {canFilter && (
@@ -138,7 +144,7 @@ export function Welcome({
                   aria-label="연결 목록 필터"
                   placeholder="이름, 엔진, 호스트 또는 DB로 필터"
                   spellCheck={false}
-                  onChange={(e) => setFilter(e.target.value)}
+                  onChange={(e) => updateFilter(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (e.key === "Escape") clearFilter();
@@ -159,16 +165,41 @@ export function Welcome({
             <div
               className="home-list"
               ref={list}
+              style={
+                canFilter
+                  ? { height: Math.min(profiles.length, 9) * 48 }
+                  : undefined
+              }
               onKeyDown={(e) => {
                 if (!(e.target instanceof HTMLButtonElement)) return;
-                if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                const target = e.target;
+                switch (e.key) {
+                  case "ArrowUp":
+                  case "ArrowDown": {
+                    const previous = e.key === "ArrowUp";
+                    const next = previous
+                      ? target.previousElementSibling
+                      : target.nextElementSibling;
+                    if (next instanceof HTMLButtonElement) next.focus();
+                    else if (previous) field.current?.focus();
+                    break;
+                  }
+                  case "Home":
+                    list.current?.querySelector("button")?.focus();
+                    break;
+                  case "End":
+                    list.current
+                      ?.querySelector<HTMLButtonElement>("button:last-child")
+                      ?.focus();
+                    break;
+                  case "Escape":
+                    field.current?.select();
+                    break;
+                  default:
+                    return;
+                }
                 e.preventDefault();
-                const previous = e.key === "ArrowUp";
-                const next = previous
-                  ? e.target.previousElementSibling
-                  : e.target.nextElementSibling;
-                if (next instanceof HTMLButtonElement) next.focus();
-                else if (previous) field.current?.focus();
               }}
             >
               {shown.map((p) => {
@@ -180,10 +211,12 @@ export function Welcome({
                     title={p.name + " · " + detail}
                     aria-label={p.name + " 콘솔 열기"}
                   >
-                    <i style={{ backgroundColor: p.color }} />
                     <Brand engine={p.engine} size={19} />
                     <span className="home-source">
-                      <strong className="ell">{p.name}</strong>
+                      <strong className="ell">
+                        {p.name}
+                        {p.color && <i style={{ backgroundColor: p.color }} />}
+                      </strong>
                       <small className="ell">{detail}</small>
                     </span>
                     <small className="home-access">

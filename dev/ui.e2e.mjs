@@ -68,8 +68,11 @@ test("셀 필터 · 읽기 전용 차단 · 탭 닫기 보호", async ({ page })
     .click({ button: "right" });
   await page.getByText("이 값으로 필터").click();
   await expect(work.locator(".result-count")).toHaveText("1행");
-  await expect(work.getByLabel("필터 조건")).toHaveValue(/Q-10001/);
-  await page.locator(".statusbar button").click();
+  await expect(work.getByLabel("필터 조건")).toContainText("Q-10001");
+  await page
+    .locator(".statusbar")
+    .getByRole("button", { name: "읽기 / 쓰기" })
+    .click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText("연결 테스트").click();
   await expect(dialog.getByRole("status")).toContainText(/8\.4/);

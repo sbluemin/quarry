@@ -281,3 +281,48 @@
   font-size: 12px;
   pointer-events: none;
 }
+
+/* One line of code in the existing filter bar. Scroll the text horizontally
+   without clipping the suggestion widget or changing the grid height. */
+.filter .quarry-editor {
+  flex: 1;
+  height: 26px;
+  min-width: 40px;
+  background: transparent;
+}
+.filter .quarry-editor .cm-editor {
+  background: transparent;
+}
+.filter .quarry-editor .cm-scroller {
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.filter .quarry-editor .cm-scroller::-webkit-scrollbar {
+  display: none;
+}
+.filter .quarry-editor .cm-editor .cm-content {
+  padding: calc((26px - var(--editor-line)) / 2) 0;
+}
+.filter .quarry-editor .cm-editor .cm-line {
+  padding: 0 4px;
+}
+.filter .quarry-editor .cm-placeholder {
+  color: var(--hint);
+  font-family: var(--sans);
+}
+.filter .quarry-editor .cm-tooltip-below {
+  margin-top: 11px;
+}
+.filter .quarry-editor .cm-tooltip-above {
+  margin-top: -11px;
+}
+.filter .quarry-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  min-width: min(265px, 75vw);
+}
+.filter .quarry-editor .cm-tooltip-autocomplete::after {
+  content: "↑ ↓  이동     Tab  입력     Esc  닫기";
+}
+.filter .quarry-editor .assist-empty {
+  inset: calc(100% + 4px) auto auto 0;
+  white-space: nowrap;
+}

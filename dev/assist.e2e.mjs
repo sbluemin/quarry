@@ -120,6 +120,38 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
   );
 }
 
+test("열 정보를 기다리는 중 별칭에 점을 붙여도 최신 제안 표시", async ({
+  page,
+  bridge,
+}) => {
+  const { editor, list, write, calls } = await consoleFor(
+    page,
+    bridge,
+    "mysql",
+  );
+  const invoke = bridge.invoke;
+  let release;
+  const delay = new Promise((resolve) => {
+    release = resolve;
+  });
+  bridge.invoke = async (cmd, args) => {
+    const result = await invoke(cmd, args);
+    if (cmd === "run" && args.request.action === "describe") await delay;
+    return result;
+  };
+  const descriptions = () => calls.filter((r) => r.action === "describe");
+  try {
+    await write("SELECT * FROM orders o WHERE o");
+    await expect.poll(() => descriptions().length).toBe(1);
+    await editor.press(".");
+    await expect(editor).toHaveText("SELECT * FROM orders o WHERE o.");
+  } finally {
+    release();
+  }
+  await expect(list).toContainText("total_krw");
+  expect(descriptions()).toHaveLength(1);
+});
+
 test("수동 호출 설정, 스니펫의 입력 위치 이동, 작은 창과 라이트 테마", async ({
   page,
   bridge,

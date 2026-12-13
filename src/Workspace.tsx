@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { shortcut, platform } from "./platform";
+import {
+  Activity,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ArrowRight,
   BookMarked,
@@ -14,7 +23,8 @@ import {
   Download,
   Filter,
   Search,
-  GripHorizontal,
+  Maximize2,
+  Minimize2,
   ListFilter,
   ListStart,
   TextSelect,
@@ -56,7 +66,15 @@ import { Brand, Confirm, ErrorBox, IconBtn, Modal, Spinner } from "./ui";
 import { PageFind, RunClock } from "./PageFind";
 import { createAssistCatalog, rememberFields } from "./assist/catalog";
 import { Editor, type EditorHandle } from "./Editor";
-import { Chart, copy, Grid, Inspector, type Selection } from "./Grid";
+import {
+  Chart,
+  copy,
+  Grid,
+  Inspector,
+  SelectionSummary,
+  type Selection,
+} from "./Grid";
+import { ConsolePane } from "./ConsolePane";
 
 type Props = {
   t: Tab;
@@ -77,7 +95,26 @@ type Props = {
   bookmark: (s: Snippet) => boolean;
   refreshTree: () => void;
 };
+type QuerySnapshot = { query: string; source: string; limit: number };
 type View = "grid" | "json" | "chart" | "structure";
+// Keep the scroll position, resized columns and chart choices for just this
+// result. Never mount the JSON or chart views until the user asks for them.
+function ResultView({
+  visible,
+  children,
+}: {
+  visible: boolean;
+  children: () => ReactNode;
+}) {
+  const [seen, setSeen] = useState(visible);
+  useEffect(() => {
+    if (visible) setSeen(true);
+  }, [visible]);
+  if (!visible && !seen) return null;
+  return (
+    <Activity mode={visible ? "visible" : "hidden"}>{children()}</Activity>
+  );
+}
 const empty: GridData = { columns: [], rows: [] };
 const pageSizes = [25, 50, 100, 250, 500, 1000];
 function structure(out: Output): GridData {
@@ -117,7 +154,7 @@ export function Workspace(props: Props) {
     props.dirty(false);
   }
   const editor = useRef<EditorHandle>(null);
-  const [editorHeight, setEditorHeight] = useState(270);
+  const [expanded, setExpanded] = useState(false);
   const [view, setView] = useState<View>("grid");
   const describe = view === "structure";
   const [limit, setLimit] = useState(props.pageSize);
@@ -131,8 +168,9 @@ export function Workspace(props: Props) {
   const [out, setOut] = useState<Output>();
   const [error, setError] = useState("");
   const [job, setJob] = useState("");
+  const [canceling, setCanceling] = useState("");
   const running = useRef("");
-  const [confirm, setConfirm] = useState("");
+  const [confirm, setConfirm] = useState<QuerySnapshot>();
   const [saveName, setSaveName] = useState<string | null>(null);
   const saving = saveName != null;
   useEffect(() => {
@@ -146,11 +184,7 @@ export function Workspace(props: Props) {
   const [exporting, setExporting] = useState(false);
   const [find, setFind] = useState(false);
   const [searchMatch, setMatch] = useState<Selection & { seq: number }>();
-  const [lastRun, setLastRun] = useState<{
-    query: string;
-    source: string;
-    limit: number;
-  }>();
+  const [lastRun, setLastRun] = useState<QuerySnapshot>();
   const [preview, setPreview] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
   const [outputId, setOutputId] = useState(0);
@@ -174,8 +208,14 @@ export function Workspace(props: Props) {
     }
     if (collection) rememberFields(p, t.database, collection, data.columns);
   }, [isMongo, describe, data, object, lastRun, p, t.database]);
-  const json = () =>
-    pretty(isMongo && !describe ? out?.documents : records(data));
+  const json = useMemo(() => {
+    // Avoid re-serializing a large result on each query editor keystroke.
+    let contents: string | undefined;
+    return () =>
+      (contents ??= pretty(
+        isMongo && !describe ? out?.documents : records(data),
+      ));
+  }, [isMongo, describe, out, data]);
   const ready = !!out && !job && !error;
   const metadata = isRedis && object ? out?.documents[0] : undefined;
   const kind = metadata ? String(metadata.type) : object?.kind;
@@ -231,9 +271,24 @@ export function Workspace(props: Props) {
     setMatch(undefined);
     box.current?.querySelector<HTMLElement>(".grid")?.focus();
   }
+  function changeView(next: View) {
+    if (view === next) return;
+    if (describe !== (next === "structure")) {
+      // Structure rows and data rows have different column models.
+      setSel(undefined);
+      setOut(undefined);
+      setInspect(false);
+    }
+    setMatch(undefined);
+    setFind(false);
+    setView(next);
+  }
   function resetFilter() {
     setDraft("");
-    setFilter("");
+    applyFilter("");
+  }
+  function applyFilter(condition: string) {
+    setFilter(condition.trim());
     first();
     reload();
   }
@@ -254,45 +309,51 @@ export function Workspace(props: Props) {
     }
     first();
   }
-  function resize(e: React.PointerEvent) {
-    const y = e.clientY,
-      max = (box.current?.clientHeight ?? 680) - 228;
-    const move = (ev: PointerEvent) =>
-      setEditorHeight(
-        Math.max(95, Math.min(max, editorHeight + ev.clientY - y)),
-      );
-    window.addEventListener("pointermove", move);
-    window.addEventListener(
-      "pointerup",
-      () => window.removeEventListener("pointermove", move),
-      { once: true },
-    );
+  async function cancelJob() {
+    if (!job || job === canceling) return;
+    setCanceling(job);
+    try {
+      await api.cancel(job);
+    } catch (e) {
+      if (running.current === job) {
+        setCanceling("");
+        notify("취소 요청 실패 · " + String(e));
+      }
+    }
   }
-  async function run(request: Request) {
+  async function run(request: Request, snapshot?: QuerySnapshot) {
     const id = uid();
     if (running.current) void api.cancel(running.current);
     running.current = id;
     setJob(id);
     setError("");
-    if (request.action !== "execute") setOut(undefined);
-    else props.busy(true);
+    if (snapshot) {
+      props.busy(true);
+    } else {
+      // A browse may change the page, filter or shape. Never present the old
+      // page with new edit controls or with the next page's numbering.
+      setOut(undefined);
+      setSel(undefined);
+      setInspect(false);
+    }
     setMatch(undefined);
     setFind(false);
-    setSel(undefined);
-    setInspect(false);
     try {
       const result = await api.run(p.id, request, id);
       if (running.current !== id) return;
       setOut(result);
       setOutputId((n) => n + 1);
-      if (request.action === "execute") {
-        setLastRun({ query: request.query!, source: text, limit });
+      if (snapshot) {
+        setView("grid");
+        setSel(undefined);
+        setInspect(false);
+        setLastRun(snapshot);
         props.record({
           id: p.id,
           database: t.database,
-          query: request.query!,
+          query: snapshot.query,
           label: t.title,
-          limit,
+          limit: snapshot.limit,
           date: Date.now(),
           ms: result.elapsedMs,
         });
@@ -300,21 +361,29 @@ export function Workspace(props: Props) {
       }
     } catch (e) {
       if (running.current !== id) return;
-      if (String(e) === "QUARRY_CONFIRM_REQUIRED" && request.query)
-        setConfirm(request.query);
+      if (String(e) === "QUARRY_CONFIRM_REQUIRED" && snapshot)
+        setConfirm(snapshot);
       else setError(String(e));
     } finally {
       if (running.current === id) {
-        if (request.action === "execute") props.busy(false);
+        if (snapshot) props.busy(false);
         setJob("");
         running.current = "";
       }
     }
   }
-  function execute(query: string, confirmed = false) {
+  function execute(query: string) {
+    submit({ query, source: text, limit });
+  }
+  // The editor remains usable during a request. Confirm exactly the text and
+  // limit submitted, even if the editor has since moved to the next query.
+  function submit(snapshot: QuerySnapshot, confirmed = false) {
+    const { query, limit } = snapshot;
     if (!query.trim() || running.current) return;
-    setView("grid");
-    run({ action: "execute", database: t.database, query, limit, confirmed });
+    run(
+      { action: "execute", database: t.database, query, limit, confirmed },
+      snapshot,
+    );
   }
   useEffect(
     () => () => {
@@ -324,7 +393,7 @@ export function Workspace(props: Props) {
     },
     [],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!object) return;
     run({
       action: describe ? "describe" : "browse",
@@ -346,26 +415,31 @@ export function Workspace(props: Props) {
     }
   }, [props.revision]);
   useEffect(() => {
-    if (active && !object) editor.current?.focus();
-  }, [active]);
+    if (!active || object) return;
+    if (expanded)
+      box.current
+        ?.querySelector<HTMLElement>(".grid")
+        ?.focus({ preventScroll: true });
+    else editor.current?.focus();
+  }, [active, expanded]);
   useEffect(() => {
     if (!active) return;
     function keydown(e: KeyboardEvent) {
       if (document.querySelector("dialog[open]")) return;
       if (e.defaultPrevented || e.isComposing) return;
-      const shortcut = e.metaKey || e.ctrlKey;
+      const mod = e.metaKey || e.ctrlKey;
       if (
-        shortcut &&
+        mod &&
         e.key.toLowerCase() === "l" &&
         object &&
         !isRedis &&
         !describe
       ) {
         e.preventDefault();
-        box.current?.querySelector<HTMLInputElement>(".filter input")?.select();
+        editor.current?.selectAll();
       }
       if (
-        shortcut &&
+        mod &&
         e.key.toLowerCase() === "f" &&
         ready &&
         (view === "grid" || describe) &&
@@ -384,12 +458,16 @@ export function Workspace(props: Props) {
       }
       if (e.key === "Escape" && !(e.target as HTMLElement).closest(".filter")) {
         if (find) closeFind();
-        else if (inspect) setInspect(false);
+        else if (inspect && view === "grid" && sel) setInspect(false);
+        else if (expanded) {
+          e.preventDefault();
+          setExpanded(false);
+        }
       }
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [active, inspect, find, ready, view, t.title]);
+  }, [active, inspect, !!sel, find, ready, view, t.title, expanded]);
   async function download(format: "csv" | "json" | "sql" | "txt") {
     try {
       const contents =
@@ -405,10 +483,20 @@ export function Workspace(props: Props) {
     }
   }
   const cancel = (
-    <button disabled={!job} className="stop" onClick={() => api.cancel(job)}>
+    <button
+      disabled={!job || job === canceling}
+      className="stop"
+      onClick={cancelJob}
+    >
       <CircleStop size={14} />
-      대기 취소
+      {job === canceling ? "취소 요청 중" : "대기 취소"}
     </button>
+  );
+  const progress = job && (
+    <div className="center result-pending" key={job}>
+      <Spinner />
+      <RunClock console={!object} />
+    </div>
   );
   const count = data.rows.length;
   const editingObject = !!object && !describe;
@@ -416,7 +504,7 @@ export function Workspace(props: Props) {
   const canFind = ready && !!count && (view === "grid" || describe);
   const searchButton = (
     <IconBtn
-      title="현재 페이지에서 찾기 (⌘F)"
+      title={shortcut("현재 페이지에서 찾기 (⌘F)")}
       className={find && canFind ? "on" : ""}
       disabled={!canFind}
       onClick={() => (find ? closeFind() : findInPage())}
@@ -519,7 +607,7 @@ export function Workspace(props: Props) {
                   aria-pressed={view === key}
                   className={view === key ? "sel" : ""}
                   key={key}
-                  onClick={() => setView(key)}
+                  onClick={() => changeView(key)}
                 >
                   <Icon size={15} />
                   <span>{title}</span>
@@ -532,7 +620,7 @@ export function Workspace(props: Props) {
           {job ? (
             cancel
           ) : (
-            <IconBtn title="데이터 새로고침 (⌘R)" onClick={reload}>
+            <IconBtn title={shortcut("데이터 새로고침 (⌘R)")} onClick={reload}>
               <RefreshCw />
             </IconBtn>
           )}
@@ -595,86 +683,101 @@ export function Workspace(props: Props) {
         </div>
       ) : (
         <>
-          <div className="console-actions">
-            {job ? (
-              cancel
-            ) : (
-              <button
-                className="primary"
-                disabled={!text.trim()}
-                onClick={() => execute(editor.current?.selection() || text)}
-              >
-                <Play size={13} fill="currentColor" />
-                {hasSelection ? "실행 · 선택 영역" : "실행"} <kbd>⌘ ↵</kbd>
-              </button>
-            )}
-            <button
-              className="plain assist-trigger"
-              title="쿼리 어시스트 열기 (⌘J 또는 Ctrl+Space)"
-              aria-label="쿼리 어시스트"
-              aria-keyshortcuts="Meta+J Control+Space"
-              onClick={() => editor.current?.assist()}
-            >
-              <ListStart size={15} />
-              <span>쿼리 어시스트</span>
-              <kbd>⌘ J</kbd>
-            </button>
-            {isSql && (
-              <button
-                className="plain select-statement"
-                title="커서가 있는 SQL 문장 선택 (⇧⌘L)"
-                aria-label="현재 문장 선택"
-                disabled={!text.trim()}
-                onClick={() => {
-                  if (!editor.current?.selectStatement())
-                    notify(
-                      "SQL 문장 안에 커서를 두거나 실행할 부분을 직접 선택하세요.",
-                    );
-                }}
-              >
-                <TextSelect size={15} />
-                <span>문장 선택</span>
-              </button>
-            )}
-            <i className="sep" />
-            <IconBtn
-              title="쿼리 정렬"
-              onClick={() =>
-                editor.current?.format().catch((e) => notify(String(e)))
-              }
-            >
-              <WandSparkles />
-            </IconBtn>
-            <IconBtn
-              title="쿼리 저장 (⌘S)"
-              onClick={() => setSaveName(t.title)}
-            >
-              <BookMarked />
-            </IconBtn>
-            <IconBtn
-              title="쿼리 파일로 저장"
-              onClick={() => download(isSql ? "sql" : "txt")}
-            >
-              <Download />
-            </IconBtn>
-            <span className="spacer" />
-            <small>
-              {isMongo ? "MongoDB JSON 명령" : isRedis ? "Redis 명령" : "SQL"} ·
-              최대
-            </small>
-            <select
-              aria-label="최대 행 수"
-              value={limit}
-              onChange={(e) => setLimit(+e.target.value)}
-            >
-              {pageSizes.map((v) => (
-                <option value={v} key={v}>
-                  {v}행
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="editorbox" style={{ height: editorHeight }}>
+          <ConsolePane
+            active={active}
+            expanded={expanded}
+            hasError={!!error}
+            toolbar={
+              <div className="console-actions">
+                {job ? (
+                  cancel
+                ) : (
+                  <button
+                    className="primary"
+                    disabled={!text.trim()}
+                    onClick={() => execute(editor.current?.selection() || text)}
+                  >
+                    <Play size={13} fill="currentColor" />
+                    {hasSelection ? "실행 · 선택 영역" : "실행"}{" "}
+                    <kbd>{shortcut("⌘ ↵")}</kbd>
+                  </button>
+                )}
+                <button
+                  className="plain assist-trigger"
+                  title={shortcut("쿼리 어시스트 열기 (⌘J 또는 Ctrl+Space)")}
+                  aria-label="쿼리 어시스트"
+                  aria-keyshortcuts={
+                    platform === "windows"
+                      ? "Control+J Control+Space"
+                      : "Meta+J Control+Space"
+                  }
+                  onClick={() => editor.current?.assist()}
+                >
+                  <ListStart size={15} />
+                  <span>쿼리 어시스트</span>
+                  <kbd>{shortcut("⌘ J")}</kbd>
+                </button>
+                {isSql && (
+                  <button
+                    className="plain select-statement"
+                    title={shortcut("커서가 있는 SQL 문장 선택 (⇧⌘L)")}
+                    aria-label="현재 문장 선택"
+                    disabled={!text.trim()}
+                    onClick={() => {
+                      if (!editor.current?.selectStatement())
+                        notify(
+                          "SQL 문장 안에 커서를 두거나 실행할 부분을 직접 선택하세요.",
+                        );
+                    }}
+                  >
+                    <TextSelect size={15} />
+                    <span>문장 선택</span>
+                  </button>
+                )}
+                <i className="sep" />
+                <IconBtn
+                  title="쿼리 정렬"
+                  onClick={() =>
+                    editor.current?.format().catch((e) => notify(String(e)))
+                  }
+                >
+                  <WandSparkles />
+                </IconBtn>
+                <IconBtn
+                  title={shortcut("쿼리 저장 (⌘S)")}
+                  onClick={() => setSaveName(t.title)}
+                >
+                  <BookMarked />
+                </IconBtn>
+                <IconBtn
+                  title="쿼리 파일로 저장"
+                  onClick={() => download(isSql ? "sql" : "txt")}
+                >
+                  <Download />
+                </IconBtn>
+                <span className="spacer" />
+                <small>
+                  {isMongo
+                    ? "MongoDB JSON 명령"
+                    : isRedis
+                      ? "Redis 명령"
+                      : "SQL"}{" "}
+                  · 최대
+                </small>
+                <select
+                  aria-label="최대 행 수"
+                  value={limit}
+                  onChange={(e) => setLimit(+e.target.value)}
+                >
+                  {pageSizes.map((v) => (
+                    <option value={v} key={v}>
+                      {v}행
+                    </option>
+                  ))}
+                </select>
+              </div>
+            }
+          >
             <Editor
               engine={p.engine}
               value={text}
@@ -689,36 +792,14 @@ export function Workspace(props: Props) {
               autoAssist={props.autoAssist}
               theme={props.theme}
             />
-          </div>
-          <div
-            className="split"
-            role="separator"
-            aria-label="편집기 높이 조절"
-            aria-orientation="horizontal"
-            tabIndex={0}
-            title="드래그해서 높이 조절 · 두 번 클릭해서 원래대로"
-            onPointerDown={resize}
-            onKeyDown={(e) => {
-              if (["ArrowUp", "ArrowDown"].includes(e.key)) {
-                e.preventDefault();
-                setEditorHeight((n) =>
-                  Math.max(
-                    95,
-                    Math.min(
-                      (box.current?.clientHeight ?? 680) - 228,
-                      n + (e.key === "ArrowUp" ? -24 : 24),
-                    ),
-                  ),
-                );
-              }
-            }}
-            onDoubleClick={() => setEditorHeight(270)}
-          >
-            <GripHorizontal size={16} />
-          </div>
+          </ConsolePane>
           <div className="results-bar">
-            <strong>{stale ? "이전 실행 결과" : "실행 결과"}</strong>
-            {stale && !error && <small className="stale">편집 후 미실행</small>}
+            <strong aria-live="polite">
+              {stale || (job && out) ? "이전 실행 결과" : "실행 결과"}
+            </strong>
+            {stale && !job && !error && (
+              <small className="stale">편집 후 미실행</small>
+            )}
             {out && (
               <>
                 <i className="sep" />
@@ -726,7 +807,9 @@ export function Workspace(props: Props) {
                   <IconBtn
                     key={key}
                     title={label}
-                    onClick={() => setView(key)}
+                    disabled={!!job}
+                    aria-pressed={view === key}
+                    onClick={() => changeView(key)}
                     className={view === key ? "on" : ""}
                   >
                     <Icon />
@@ -735,8 +818,9 @@ export function Workspace(props: Props) {
               </>
             )}
             <span className="spacer" />
-            {!job && out && lastRun && (
+            {out && lastRun && (
               <button
+                disabled={!!job}
                 className="plain executed"
                 onClick={() => setPreview(true)}
                 title="이 결과를 만든 명령 확인"
@@ -747,14 +831,25 @@ export function Workspace(props: Props) {
                   : "실행문 보기"}
               </button>
             )}
-            {out && !job && searchButton}
-            {out && !job && (
+            {out && searchButton}
+            {out && (
               <IconBtn
                 title="결과 내보내기"
-                disabled={!data.columns.length}
+                disabled={!!job || !data.columns.length}
                 onClick={() => setExporting(true)}
               >
                 <Download />
+              </IconBtn>
+            )}
+            {out && !!data.columns.length && (
+              <IconBtn
+                disabled={!!job}
+                title={expanded ? "편집기 복원 (Esc)" : "결과 확대"}
+                aria-label={expanded ? "편집기 복원" : "결과 확대"}
+                aria-pressed={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? <Minimize2 /> : <Maximize2 />}
               </IconBtn>
             )}
           </div>
@@ -779,34 +874,36 @@ export function Workspace(props: Props) {
             }
             onSubmit={(e) => {
               e.preventDefault();
-              setFilter(draft.trim());
-              first();
-              reload();
+              applyFilter(draft);
             }}
           >
             <Filter size={14} />
-            <b>{isMongo ? "FILTER" : "WHERE"}</b>
-            <input
-              aria-label="필터 조건"
-              spellCheck={false}
-              placeholder={
-                isMongo
+            <b
+              title={shortcut(
+                "필터 조건 입력 (⌘L) · Enter 적용 · Esc 편집 취소",
+              )}
+            >
+              {isMongo ? "FILTER" : "WHERE"}
+            </b>
+            <Editor
+              api={editor}
+              engine={p.engine}
+              catalog={catalog}
+              theme={props.theme}
+              autoAssist={props.autoAssist}
+              value={draft}
+              onChange={setDraft}
+              run={applyFilter}
+              filter={{
+                columns: data.columns,
+                cancel: () => setDraft(filter),
+                hint: isMongo
                   ? '{"status":"paid"}'
                   : "조건을 입력하세요  ·  " +
                     (data.columns.some((c) => c.name === "status")
                       ? "status = 'paid'"
-                      : (data.columns[0]?.name ?? "id") + " IS NOT NULL")
-              }
-              title="필터 조건 입력 (⌘L) · Enter 적용 · Esc 편집 취소"
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-                  e.stopPropagation();
-                  setDraft(filter);
-                  e.currentTarget.blur();
-                }
+                      : (data.columns[0]?.name ?? "id") + " IS NOT NULL"),
               }}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
             />
             {pendingFilter ? (
               <small className="pending-label">미적용</small>
@@ -819,8 +916,17 @@ export function Workspace(props: Props) {
                 </small>
               )
             ) : (
-              <kbd>⌘ L</kbd>
+              <kbd>{shortcut("⌘ L")}</kbd>
             )}
+            <IconBtn
+              type="button"
+              aria-label="필터 어시스트"
+              title={shortcut("필터 어시스트 열기 (⌘J 또는 Ctrl+Space)")}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => editor.current?.assist()}
+            >
+              <ListStart />
+            </IconBtn>
             {(draft || filter) && (
               <IconBtn title="필터 초기화" type="button" onClick={resetFilter}>
                 <X />
@@ -847,7 +953,18 @@ export function Workspace(props: Props) {
         <div className="workerror">
           <ErrorBox error={error} />
           <div className="actions">
-            {object && <button onClick={reload}>다시 시도</button>}
+            {object ? (
+              <button onClick={reload}>다시 시도</button>
+            ) : (
+              <button
+                onClick={() =>
+                  expanded ? setExpanded(false) : editor.current?.focus()
+                }
+              >
+                <PenLine size={13} />
+                쿼리 수정
+              </button>
+            )}
             {editingObject && filter && (
               <button onClick={resetFilter}>필터 해제</button>
             )}
@@ -858,18 +975,16 @@ export function Workspace(props: Props) {
           </div>
         </div>
       )}
-      {job ? (
-        <div className="center">
-          <Spinner />
-          <RunClock console={!object} />
-        </div>
+      {job && (!out || !data.columns.length) ? (
+        progress
       ) : !out ? (
         !error && (
           <div className="center console-prompt">
             <SquareTerminal size={23} />
             <strong>쿼리를 실행하면 결과가 여기에 표시됩니다.</strong>
             <span>
-              일부만 실행하려면 해당 영역을 선택한 뒤 <kbd>⌘ ↵</kbd>를 누르세요.
+              일부만 실행하려면 해당 영역을 선택한 뒤{" "}
+              <kbd>{shortcut("⌘ ↵")}</kbd>를 누르세요.
             </span>
           </div>
         )
@@ -885,21 +1000,30 @@ export function Workspace(props: Props) {
           {out.affected != null && " · " + out.affected + "행 반영"}
         </div>
       ) : (
-        <>
-          <div className="result-body">
-            {view === "json" ? (
+        <div
+          className="result-body"
+          key={outputId}
+          aria-busy={!!job}
+          inert={!!job}
+        >
+          {progress}
+          <ResultView visible={view === "json"}>
+            {() => (
               <div className="jsonview">
                 <IconBtn title="JSON 복사" onClick={() => copy(json(), notify)}>
                   <Copy />
                 </IconBtn>
                 <pre>{json()}</pre>
               </div>
-            ) : view === "chart" ? (
-              <Chart data={data} key={outputId} />
-            ) : (
+            )}
+          </ResultView>
+          <ResultView visible={view === "chart"}>
+            {() => <Chart data={data} />}
+          </ResultView>
+          <ResultView visible={view === "grid" || describe}>
+            {() => (
               <>
                 <Grid
-                  key={outputId}
                   empty={emptyPage}
                   searchMatch={searchMatch}
                   data={data}
@@ -926,6 +1050,7 @@ export function Workspace(props: Props) {
                 {inspect && sel && row && (
                   <Inspector
                     sel={sel}
+                    select={setSel}
                     data={data}
                     number={offset + sel.row + 1}
                     edit={canEdit ? () => change("update") : undefined}
@@ -936,12 +1061,12 @@ export function Workspace(props: Props) {
                 )}
               </>
             )}
-          </div>
-        </>
+          </ResultView>
+        </div>
       )}
-      {out && !job && (
-        <div className="result-foot">
-          <span className="result-count">
+      {out && (
+        <div className="result-foot" data-stale={stale} inert={!!job}>
+          <span className="result-count" aria-live="polite">
             <span className="dot" />
             {out.affected != null && !count
               ? "변경 " + out.affected.toLocaleString()
@@ -954,19 +1079,12 @@ export function Workspace(props: Props) {
           {sel && view === "grid" && (
             <>
               <span className="sep" />
-              <span className="ell">
-                {sel.anchor && (multiRow || sel.anchor.col !== sel.col)
-                  ? Math.abs(sel.row - sel.anchor.row) +
-                    1 +
-                    "행 × " +
-                    (Math.abs(sel.col - sel.anchor.col) + 1) +
-                    "열 선택"
-                  : offset +
-                    sel.row +
-                    1 +
-                    "행 · " +
-                    data.columns[sel.col]?.name}
-              </span>
+              <SelectionSummary
+                data={data}
+                sel={sel}
+                start={describe ? 0 : offset}
+                notify={notify}
+              />
             </>
           )}
           {!object && out.message && data.columns.length > 0 && (
@@ -1056,14 +1174,14 @@ export function Workspace(props: Props) {
                 에서 아래 명령을 실행합니다. 데이터를 변경하거나 삭제할 수
                 있습니다.
               </p>
-              <pre>{confirm}</pre>
+              <pre>{confirm.query}</pre>
             </>
           }
           onOk={() => {
-            execute(confirm, true);
-            setConfirm("");
+            submit(confirm, true);
+            setConfirm(undefined);
           }}
-          onCancel={() => setConfirm("")}
+          onCancel={() => setConfirm(undefined)}
         />
       )}
       {saveName != null && (
@@ -1099,7 +1217,7 @@ export function Workspace(props: Props) {
                 <p>저장된 ‘{t.title}’ 쿼리의 이름과 내용을 업데이트합니다.</p>
               )}
               <p>
-                이 Mac에 쿼리 원문이 저장됩니다. 비밀 값이 포함되어 있는지
+                이 기기에 쿼리 원문이 저장됩니다. 비밀 값이 포함되어 있는지
                 확인하세요.
               </p>
             </section>

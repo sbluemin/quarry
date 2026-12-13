@@ -1,7 +1,17 @@
+import { shortcut, platform, credentialStore } from "./platform";
 import { setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { McpDialog, McpIcon } from "./McpDialog";
 import { Switcher } from "./Switcher";
-import { Titlebar, platform } from "./Titlebar";
+import { SnippetList } from "./SnippetList";
+import {
+  closableTabs,
+  moveTab,
+  togglePin,
+  type CloseRange,
+} from "./tabActions";
+import { SidebarResize } from "./SidebarResize";
+import { Titlebar } from "./Titlebar";
 import { Welcome } from "./Welcome";
 import { createRoot } from "react-dom/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -15,7 +25,12 @@ import {
   Plus,
   LockKeyhole,
   CircleHelp,
-  Trash2,
+  Info,
+  RotateCcw,
+  PanelLeft,
+  Search,
+  PlusCircle,
+  Plug,
   Moon,
   Sun,
   Server,
@@ -46,6 +61,7 @@ import "./themes.css";
 import "./styles.css";
 import "./workbench.css";
 import "./shell.css";
+import "./motion.css";
 
 type Panel = "tree" | "saved" | "history";
 
@@ -70,6 +86,8 @@ function App() {
   const [translucent, setTranslucent] = useState(() =>
     load("shellTranslucent", true),
   );
+  const [reduced, setReduced] = useState(() => load("reduceMotion", false));
+  const [closed, setClosed] = useState<Tab[]>([]);
   const [pageSize, setPageSize] = useState(() => load("pageSize", 100));
   const [autoAssist, setAutoAssist] = useState(() => load("autoAssist", true));
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -81,6 +99,7 @@ function App() {
   const [connection, setConnection] = useState<Profile>();
   const [edit, setEdit] = useState<Edit>();
   const [switching, setSwitching] = useState(false);
+  const [mcp, setMcp] = useState(false);
   const [settings, setSettings] = useState(false);
   const [help, setHelp] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -164,7 +183,38 @@ function App() {
       field?.select();
     });
   }
-  function removeTabs(by: (t: Tab) => boolean) {
+  function reopen() {
+    const [item, ...rest] = closed;
+    if (!item) return;
+    setClosed(rest);
+    if (!profile(item.id)) return;
+    if (item.object) return open(item);
+    const bookmark = saved.find(
+      (s) => item.bookmarkId && s.bookmarkId === item.bookmarkId,
+    );
+    if (bookmark) return openSnippet(bookmark);
+    const restored = { ...item, uid: uid(), pinned: false };
+    setTabs((prev) => [...prev, restored]);
+    select(restored);
+  }
+  function closeMany(t: Tab, range: CloseRange) {
+    const items = closableTabs(tabs, t, range, dirty, busy);
+    if (!items.length) return;
+    removeTabs((item) => items.includes(item), true);
+    if (tab && items.includes(tab)) select(t);
+    notify(
+      items.length +
+        "개 탭을 닫았습니다. " +
+        shortcut("⇧ ⌘ T") +
+        "로 다시 열기",
+    );
+  }
+  function removeTabs(by: (t: Tab) => boolean, remember = false) {
+    // Keep only tab descriptors in memory. Discarded drafts and running requests are never replayed.
+    if (remember) {
+      const closing = tabs.filter(by).reverse();
+      setClosed((prev) => [...closing, ...prev].slice(0, 10));
+    } else setClosed((prev) => prev.filter((item) => !by(item)));
     const remaining = tabs.filter((t) => !by(t));
     if (tab && by(tab)) {
       const next = remaining[Math.min(remaining.length - 1, tabs.indexOf(tab))];
@@ -188,7 +238,7 @@ function App() {
   }
   function closeTab(t: Tab) {
     if (dirty[t.uid] || busy[t.uid]) setDiscard(t);
-    else removeTabs((a) => a.uid === t.uid);
+    else removeTabs((a) => a.uid === t.uid, true);
   }
   function switchPanel(next: Panel) {
     setCollapsed(panel === next ? !collapsed : false);
@@ -267,6 +317,10 @@ function App() {
     return () => observer.disconnect();
   }, []);
   useLayoutEffect(() => {
+    document.documentElement.dataset.motion = reduced ? "reduced" : "system";
+    save("reduceMotion", reduced);
+  }, [reduced]);
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     save("theme", theme);
     // Match the native title bar and system dialogs to the workspace.
@@ -286,7 +340,7 @@ function App() {
   }, [active, ready, tabs.length]);
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (document.querySelector("dialog[open]")) return;
+      if (document.querySelector("dialog[open], .tab-menu")) return;
       if (
         e.defaultPrevented ||
         e.isComposing ||
@@ -305,6 +359,11 @@ function App() {
               tabs.length
           ],
         );
+        return;
+      }
+      if (e.shiftKey && k === "t") {
+        e.preventDefault();
+        reopen();
         return;
       }
       if (e.shiftKey) return;
@@ -330,6 +389,12 @@ function App() {
   function storeSnippets(list: Snippet[]) {
     if (save("saved", list)) {
       setSaved(list);
+      setClosed((prev) =>
+        prev.filter(
+          (t) =>
+            !t.bookmarkId || list.some((s) => s.bookmarkId === t.bookmarkId),
+        ),
+      );
       setTabs((prev) =>
         prev.map((t) =>
           t.bookmarkId && !list.some((s) => s.bookmarkId === t.bookmarkId)
@@ -385,28 +450,16 @@ function App() {
     }
     setRefresh((prev) => ({ key, seq: prev.seq + 1 }));
   }
-  function resize(e: React.PointerEvent) {
-    const start = e.clientX;
-    const move = (ev: PointerEvent) => {
-      const n = Math.max(208, Math.min(460, width + ev.clientX - start));
-      setWidth(n);
-      save("sidewidth", n);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener(
-      "pointerup",
-      () => window.removeEventListener("pointermove", move),
-      { once: true },
-    );
-  }
   return (
     <div
       className="shell"
       data-platform={platform}
+      data-collapsed={collapsed}
       data-translucent={translucent}
       style={
         {
-          "--sidebar-size": collapsed ? "0px" : `min(40vw, ${width}px)`,
+          "--side-expanded": `min(40vw, ${width}px)`,
+          "--sidebar-size": collapsed ? "0px" : "var(--side-expanded)",
         } as React.CSSProperties
       }
       data-unsaved={
@@ -421,7 +474,14 @@ function App() {
         dirty={dirty}
         select={select}
         closeTab={closeTab}
-        openConsole={() => openConsole()}
+        openConsole={openConsole}
+        actions={{
+          pin: (t) => setTabs((prev) => togglePin(prev, t)),
+          move: (t, to) => setTabs((prev) => moveTab(prev, t, to)),
+          closeMany,
+          reopen,
+          canReopen: !!closed.length,
+        }}
         toggleSidebar={() => setCollapsed(!collapsed)}
         openSwitcher={() => setSwitching(true)}
       />
@@ -444,7 +504,7 @@ function App() {
           </IconBtn>
         ))}
         <div className="rule" />
-        <IconBtn title="새 콘솔 (⌘T)" onClick={() => openConsole()}>
+        <IconBtn title={shortcut("새 콘솔 (⌘T)")} onClick={() => openConsole()}>
           <SquareTerminal />
         </IconBtn>
         <div className="spacer" />
@@ -454,6 +514,13 @@ function App() {
         >
           {theme === "dark" ? <Sun /> : <Moon />}
         </IconBtn>
+        <IconBtn
+          title="MCP 연결 가이드"
+          className={mcp ? "on" : ""}
+          onClick={() => setMcp(true)}
+        >
+          <McpIcon />
+        </IconBtn>
         <IconBtn title="사용 가이드" onClick={() => setHelp(true)}>
           <CircleHelp />
         </IconBtn>
@@ -461,7 +528,7 @@ function App() {
           <Settings2 />
         </IconBtn>
       </nav>
-      <aside className="sidebar" hidden={collapsed}>
+      <aside className="sidebar" inert={collapsed}>
         <div className="side-inner" hidden={panel !== "tree"}>
           <Explorer
             profiles={profiles}
@@ -483,7 +550,7 @@ function App() {
             onClick={() => setConnection(initialProfile())}
           >
             <Plus size={15} />
-            연결 추가<kbd>⌘ N</kbd>
+            연결 추가<kbd>{shortcut("⌘ N")}</kbd>
           </button>
         </div>
         {panel !== "tree" && (
@@ -493,10 +560,21 @@ function App() {
             entries={panel === "history" ? history : saved}
             profile={profile}
             open={openSnippet}
-            update={panel === "history" ? setHistory : storeSnippets}
+            notify={notify}
+            update={
+              panel === "history"
+                ? (list) => {
+                    setHistory(list);
+                    if (!list.length)
+                      setClosed((prev) =>
+                        prev.filter((t) => t.object || t.bookmarkId),
+                      );
+                  }
+                : storeSnippets
+            }
           />
         )}
-        <div className="side-resize" onPointerDown={resize} />
+        <SidebarResize width={width} setWidth={setWidth} />
       </aside>
       <main>
         <ErrorBox error={error} />
@@ -509,7 +587,7 @@ function App() {
             <Welcome
               profiles={profiles}
               console={openConsole}
-              connect={() => setConnection(initialProfile())}
+              connect={(engine) => setConnection(initialProfile(engine))}
               demo={demo}
               help={() => setHelp(true)}
               browse={searchTree}
@@ -550,7 +628,15 @@ function App() {
                 if (!ok) return false;
                 setTabs((prev) =>
                   prev.map((a) =>
-                    a.uid === t.uid ? { ...a, title: s.label, bookmarkId } : a,
+                    a.uid === t.uid
+                      ? {
+                          ...a,
+                          title: s.label,
+                          bookmarkId,
+                          text: s.query,
+                          limit: s.limit,
+                        }
+                      : a,
                   ),
                 );
                 notify("‘" + s.label + "’ 쿼리를 저장했습니다.");
@@ -588,13 +674,22 @@ function App() {
             </button>
           )}
           <i className="sep" />
-          <span className="tab-count">{tabs.length}개 탭</span>
+          <button
+            className="plain tab-count"
+            title={shortcut("빠른 전환 (⌘P)")}
+            onClick={() => setSwitching(true)}
+          >
+            {tabs.length}개 탭
+          </button>
         </div>
       </main>
       {toast && (
         <div role="status" className="toast">
-          <Check size={15} />
+          <Info size={15} />
           {toast}
+          <IconBtn title="알림 닫기" onClick={() => setToast("")}>
+            <X />
+          </IconBtn>
         </div>
       )}
       {discard && (
@@ -656,14 +751,36 @@ function App() {
           profile={profile}
           close={() => setSwitching(false)}
           actions={[
-            { title: "데이터 소스에서 찾기", shortcut: "⌘ K", run: searchTree },
-            { title: "새 콘솔", shortcut: "⌘ T", run: () => openConsole() },
             {
+              icon: Search,
+              title: "데이터 소스에서 찾기",
+              shortcut: "⌘ K",
+              run: searchTree,
+            },
+            ...(closed.length
+              ? [
+                  {
+                    icon: RotateCcw,
+                    title: "닫은 탭 다시 열기",
+                    shortcut: "⇧ ⌘ T",
+                    run: reopen,
+                  },
+                ]
+              : []),
+            {
+              icon: SquareTerminal,
+              title: "새 콘솔",
+              shortcut: "⌘ T",
+              run: () => openConsole(),
+            },
+            {
+              icon: PlusCircle,
               title: "새 연결",
               shortcut: "⌘ N",
               run: () => setConnection(initialProfile()),
             },
             {
+              icon: History,
               title: "실행 기록",
               shortcut: "",
               run: () => {
@@ -672,11 +789,13 @@ function App() {
               },
             },
             {
+              icon: PanelLeft,
               title: "사이드바 표시 전환",
               shortcut: "⌘ B",
               run: () => setCollapsed(!collapsed),
             },
             {
+              icon: theme === "dark" ? Sun : Moon,
               title:
                 theme === "dark"
                   ? "라이트 테마 · Light Modern 2026"
@@ -685,11 +804,23 @@ function App() {
               run: () => setTheme(theme === "dark" ? "light" : "dark"),
             },
             {
+              icon: Settings2,
               title: "환경 설정",
               shortcut: "⌘ ,",
               run: () => setSettings(true),
             },
-            { title: "사용 가이드", shortcut: "", run: () => setHelp(true) },
+            {
+              icon: Plug,
+              title: "MCP 연결 가이드",
+              shortcut: "",
+              run: () => setMcp(true),
+            },
+            {
+              icon: CircleHelp,
+              title: "사용 가이드",
+              shortcut: "",
+              run: () => setHelp(true),
+            },
           ]}
         />
       )}
@@ -752,6 +883,22 @@ function App() {
               시스템의 투명도 줄이기 설정이 우선 적용됩니다.
             </small>
             <div>
+              화면 전환
+              <span className="spacer" />
+              <div className="segments" role="group" aria-label="화면 전환">
+                {[false, true].map((value) => (
+                  <button
+                    key={String(value)}
+                    aria-pressed={reduced === value}
+                    className={reduced === value ? "sel" : ""}
+                    onClick={() => setReduced(value)}
+                  >
+                    {value ? "동작 줄이기" : "시스템 설정 따르기"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
               쿼리 어시스트
               <span className="spacer" />
               <div className="segments">
@@ -785,6 +932,14 @@ function App() {
               </select>
             </div>
             <div>
+              AI 도구 연동
+              <span className="spacer" />
+              <button onClick={() => setMcp(true)}>
+                <McpIcon />
+                MCP 연결 가이드
+              </button>
+            </div>
+            <div>
               로컬 테스트 환경
               <span className="spacer" />
               <button onClick={demo}>
@@ -793,7 +948,7 @@ function App() {
               </button>
             </div>
             <p>
-              연결 정보는 이 Mac에, 사용자 비밀번호는 키체인에 저장합니다.
+              연결 정보는 이 기기에, 비밀번호는 {credentialStore}에 저장합니다.
               데모는 로컬 컨테이너의 고정 개발 계정을 사용합니다.
             </p>
           </section>
@@ -804,144 +959,8 @@ function App() {
           </footer>
         </Modal>
       )}
+      {mcp && <McpDialog close={() => setMcp(false)} />}
       {help && <Guide close={() => setHelp(false)} />}
-    </div>
-  );
-}
-function SnippetList({
-  history,
-  entries,
-  profile,
-  open,
-  update,
-}: {
-  history: boolean;
-  entries: Snippet[];
-  profile: (id: string) => Profile | undefined;
-  open: (s: Snippet) => void;
-  update: (s: Snippet[]) => void;
-}) {
-  const [q, setQ] = useState("");
-  const [clear, setClear] = useState(false);
-  const [deleting, setDeleting] = useState<Snippet>();
-  const filtered = entries.filter(
-    (s) =>
-      profile(s.id) &&
-      [s.query, s.label, profile(s.id)?.name, s.database]
-        .join(" ")
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()),
-  );
-  return (
-    <div className="side-inner">
-      <div className="section-title">
-        <h2>{history ? "실행 기록" : "저장한 쿼리"}</h2>
-        <span className="spacer" />
-        <IconBtn
-          title="모두 삭제"
-          disabled={!entries.length}
-          onClick={() => setClear(true)}
-        >
-          <Trash2 />
-        </IconBtn>
-      </div>
-      <input
-        className="snippet-search"
-        aria-label="쿼리 검색"
-        placeholder="이름, 연결, 쿼리 검색"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setQ("");
-          if (
-            e.key === "Enter" &&
-            filtered.length &&
-            !e.nativeEvent.isComposing
-          )
-            open(filtered[0]);
-        }}
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-      />
-      <div className="tree">
-        {!filtered.length && (
-          <div className="snippet-empty">
-            {history ? <History size={22} /> : <Bookmark size={22} />}
-            <strong>
-              {q
-                ? "검색 결과가 없습니다"
-                : history
-                  ? "아직 실행한 쿼리가 없습니다"
-                  : "저장한 쿼리가 없습니다"}
-            </strong>
-            {q ? (
-              <button className="plain" onClick={() => setQ("")}>
-                검색 지우기
-              </button>
-            ) : (
-              <p>
-                {history
-                  ? "이 세션에서 실행한 쿼리를 여기서 다시 열 수 있습니다."
-                  : "콘솔에서 ⌘S로 자주 쓰는 쿼리를 저장하세요."}
-              </p>
-            )}
-          </div>
-        )}
-        {filtered.map((s) => {
-          const p = profile(s.id)!;
-          return (
-            <div className="snippet" key={s.bookmarkId ?? s.date}>
-              <button className="plain" onClick={() => open(s)}>
-                <b className="ell">
-                  <Brand engine={p.engine} size={15} />
-                  {history ? new Date(s.date).toLocaleString("ko-KR") : s.label}
-                </b>
-                <code>{s.query.slice(0, 200)}</code>
-                <small>
-                  {p.name} · {s.database} {s.ms != null && " · " + s.ms + " ms"}
-                </small>
-              </button>
-              <IconBtn
-                title="항목 삭제"
-                onClick={() =>
-                  history
-                    ? update(entries.filter((a) => a !== s))
-                    : setDeleting(s)
-                }
-              >
-                <X />
-              </IconBtn>
-            </div>
-          );
-        })}
-      </div>
-      <p className="sidehint">
-        {history
-          ? "현재 세션에서 성공한 최근 100개 명령만 표시합니다."
-          : "콘솔에서 ⌘S로 쿼리를 저장할 수 있습니다."}
-      </p>
-      {deleting && (
-        <Confirm
-          title="저장한 쿼리 삭제"
-          body={<>‘{deleting.label}’을 이 Mac에서 삭제할까요?</>}
-          action="삭제"
-          onCancel={() => setDeleting(undefined)}
-          onOk={() => {
-            update(entries.filter((a) => a !== deleting));
-            setDeleting(undefined);
-          }}
-        />
-      )}
-      {clear && (
-        <Confirm
-          title="목록 지우기"
-          body="이 목록의 항목을 모두 삭제할까요?"
-          action="삭제"
-          onCancel={() => setClear(false)}
-          onOk={() => {
-            update([]);
-            setClear(false);
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -961,6 +980,7 @@ function Guide({ close }: { close: () => void }) {
             "⇧ ⌘ C": "열 이름 포함 복사",
             "⌘ B": "사이드바",
             "⌘ T": "새 콘솔",
+            "⇧ ⌘ T": "닫은 탭 다시 열기",
             "⌘ J": "쿼리 어시스트",
             Tab: "제안 적용 · 다음 입력 위치",
             "⌘ ↵": "선택 영역 또는 전체 실행",
@@ -969,24 +989,33 @@ function Guide({ close }: { close: () => void }) {
             "⌘ C": "선택한 셀 복사",
           }).map(([k, v]) => (
             <span key={k}>
-              <kbd>{k}</kbd>
+              <kbd>{shortcut(k)}</kbd>
               {v}
             </span>
           ))}
         </div>
+        <h3>탭과 작업 영역</h3>
+        <p>
+          탭을 드래그해 순서를 바꾸고 우클릭이나 Shift+F10으로 고정합니다. 여러
+          탭을 한 번에 닫을 때는 고정한 탭, 미저장 변경이 있거나 실행 중인 탭을
+          남깁니다. 사이드바와 편집기의 구분선은 드래그로 조절하고 더블클릭으로
+          초기화합니다.
+        </p>
         <h3>탐색과 편집</h3>
         <p>
           연결을 펼쳐 테이블, 컬렉션 또는 키를 여세요. 열 제목을 누르면
           정렬하고, 셀을 두 번 누르면 값을 자세히 봅니다. 우클릭으로 값 복사와
-          필터 적용이 가능합니다. SQL 행을 수정하거나 삭제하려면 기본 키가
-          필요합니다.
+          필터 적용이 가능합니다. Shift를 누르고 열 제목을 클릭하면 현재
+          페이지에서 해당 열을 선택합니다. 하단의 선택 범위를 누르면 합계와 평균
+          등을 확인하고 복사할 수 있습니다. SQL 행을 수정하거나 삭제하려면 기본
+          키가 필요합니다.
         </p>
         <h3>콘솔</h3>
         <p>
           입력 중에 나타나는 제안을 ↑ ↓로 고르고 Tab 또는 Enter로 적용하세요.
-          Esc로 목록을 닫고 ⌘J로 다시 열 수 있습니다. SQL은 테이블 별칭 뒤에
-          점을 입력하면 열과 타입을 보여 줍니다. MongoDB 필드는 조회한 문서에서,
-          Redis 키는 탐색기에서 불러온 목록에서 제안합니다.
+          Esc로 목록을 닫고 {shortcut("⌘J")}로 다시 열 수 있습니다. SQL은 테이블
+          별칭 뒤에 점을 입력하면 열과 타입을 보여 줍니다. MongoDB 필드는 조회한
+          문서에서, Redis 키는 탐색기에서 불러온 목록에서 제안합니다.
         </p>
         <p>
           요청마다 새 세션을 사용하므로 여러 실행에 걸친 트랜잭션은 지원하지

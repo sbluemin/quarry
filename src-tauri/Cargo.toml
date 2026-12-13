@@ -10,6 +10,7 @@ name = "dbtool_lib"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+dirs = "7"
 tauri = { version = "2", features = [] }
 anyhow = "1"
 serde = { version="1", features= ["derive"] }
@@ -25,6 +26,12 @@ tiberius = { version = "0.13", default-features = false, features = ["rustls", "
 tokio-util = { version = "0.7", features = ["compat"] }
 mongodb = { version = "3.11", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
 redis = { version="1.8", default-features=false, features= ["cluster-async", "tokio-native-tls-comp"] }
-security-framework = "3"
-rfd = "0.17"
+# Windows needs TaskDialog for the named "keep editing" and "discard" buttons.
+rfd = { version = "0.17", features = ["common-controls-v6"] }
 sqlparser = "0.64"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }

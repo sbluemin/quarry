@@ -1,14 +1,44 @@
-//! Connection metadata on disk, secrets in the user's login keychain.
+//! Connection metadata on disk, secrets in the signed-in user's credential store.
 //! Demo credentials are only usable with the fixed Docker loopback endpoints.
 use crate::model::{Engine, Profile};
 use anyhow::{Context, Result, ensure};
-use security_framework::passwords::{
-    delete_generic_password, get_generic_password, set_generic_password,
-};
 use std::{fs, path::PathBuf};
 use uuid::Uuid;
-const SERVICE: &str = "dev.sbluemin.quarry";
-const NOT_FOUND: i32 = -25300;
+pub(crate) const SERVICE: &str = "dev.sbluemin.quarry";
+
+#[cfg(windows)]
+#[path = "store/windows.rs"]
+mod credentials;
+
+#[cfg(target_os = "macos")]
+mod credentials {
+    use super::SERVICE;
+    use anyhow::Result;
+    use security_framework::passwords::{
+        delete_generic_password, get_generic_password, set_generic_password,
+    };
+
+    const NOT_FOUND: i32 = -25300;
+
+    pub(super) fn read(id: &str) -> Result<String> {
+        match get_generic_password(SERVICE, id) {
+            Ok(secret) => Ok(String::from_utf8(secret)?),
+            Err(e) if e.code() == NOT_FOUND => Ok(String::new()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub(super) fn write(id: &str, password: &str) -> Result<()> {
+        Ok(set_generic_password(SERVICE, id, password.as_bytes())?)
+    }
+
+    pub(super) fn delete(id: &str) -> Result<()> {
+        match delete_generic_password(SERVICE, id) {
+            Err(e) if e.code() == NOT_FOUND => Ok(()),
+            other => Ok(other?),
+        }
+    }
+}
 
 pub struct Store {
     path: PathBuf,
@@ -65,13 +95,6 @@ fn same_endpoint(p: &Profile, other: &Profile) -> bool {
         && p.trust_cert == other.trust_cert
         && p.auth_source == other.auth_source
 }
-fn clear_secret(id: &str) -> Result<()> {
-    match delete_generic_password(SERVICE, id) {
-        Err(e) if e.code() == NOT_FOUND => Ok(()),
-        other => Ok(other?),
-    }
-}
-
 impl Store {
     pub fn open(dir: PathBuf) -> Result<Self> {
         fs::create_dir_all(&dir)?;
@@ -130,11 +153,7 @@ impl Store {
             }
             .into());
         }
-        match get_generic_password(SERVICE, &p.id) {
-            Ok(secret) => Ok(String::from_utf8(secret)?),
-            Err(e) if e.code() == NOT_FOUND => Ok(String::new()),
-            Err(e) => Err(e.into()),
-        }
+        credentials::read(&p.id)
     }
     pub fn save(&mut self, mut p: Profile, password: Option<String>) -> Result<Profile> {
         validate(&p)?;
@@ -159,9 +178,9 @@ impl Store {
                 "데모 연결의 비밀번호는 고정되어 있습니다."
             );
             if !pass.is_empty() {
-                set_generic_password(SERVICE, &p.id, pass.as_bytes())?
+                credentials::write(&p.id, &pass)?
             } else if !new {
-                clear_secret(&p.id)?
+                credentials::delete(&p.id)?
             }
         }
         self.commit(next)?;
@@ -170,7 +189,7 @@ impl Store {
     pub fn remove(&mut self, id: &str) -> Result<()> {
         self.find(id)?;
         if !id.starts_with("demo-") {
-            clear_secret(id)?
+            credentials::delete(id)?
         }
         self.commit(
             self.profiles

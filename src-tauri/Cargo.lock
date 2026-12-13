@@ -784,6 +784,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "dirs",
  "futures-util",
  "mongodb",
  "mysql_async",
@@ -800,6 +801,7 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -1,13 +1,16 @@
+import { shortcut } from "./platform";
 import { useEffect, useRef, useState } from "react";
 import {
-  CornerDownLeft,
+  type LucideIcon,
+  Bookmark,
+  Pin,
   FileJson2,
   KeyRound,
   Search,
   SquareTerminal,
   Table2,
 } from "lucide-react";
-import { Brand, Modal } from "./ui";
+import { Modal } from "./ui";
 import { type Profile, type Tab, type Snippet, redis } from "./core";
 
 export function TabIcon({ t, p }: { t: Tab; p?: Profile }) {
@@ -26,6 +29,9 @@ type Entry = {
   detail: string;
   group: string;
   shortcut?: string;
+  icon?: LucideIcon;
+  tab?: Tab;
+  query?: string;
   p?: Profile;
   run: () => void;
 };
@@ -47,7 +53,12 @@ export function Switcher({
   saved: Snippet[];
   open: (s: Snippet) => void;
   select: (t: Tab) => void;
-  actions: { title: string; shortcut: string; run: () => void }[];
+  actions: {
+    icon: LucideIcon;
+    title: string;
+    shortcut: string;
+    run: () => void;
+  }[];
   close: () => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -59,10 +70,15 @@ export function Switcher({
   const groups: Entry[] = [
     ...tabs.map((t, i) => ({
       title: t.title,
+      tab: t,
+      query: t.bookmarkId
+        ? saved.find((s) => s.bookmarkId === t.bookmarkId)?.query
+        : undefined,
       detail: [
         profile(t.id)?.name,
         t.database,
         t.object?.schema,
+        t.pinned ? "고정" : "",
         dirty[t.uid] ? "미저장" : "",
         active === t.uid ? "현재 탭" : "",
       ]
@@ -80,6 +96,8 @@ export function Switcher({
       )
       .map((s) => ({
         title: s.label,
+        query: s.query,
+        icon: Bookmark,
         detail: [profile(s.id)?.name, s.database].filter(Boolean).join(" · "),
         group: "저장한 쿼리",
         p: profile(s.id),
@@ -87,12 +105,48 @@ export function Switcher({
       })),
     ...actions.map((a) => ({ ...a, detail: "", group: "작업" })),
   ];
-  const terms = term.toLowerCase().trim().split(/\s+/);
-  const matches = groups.filter((a) =>
-    terms.every((t) =>
-      [a.title, a.detail, a.group].join(" ").toLowerCase().includes(t),
-    ),
-  );
+  const search = term.toLowerCase().trim();
+  const terms = search.split(/\s+/);
+  // Preserve group order, but put exact and prefix title hits before SQL body matches.
+  function rank(a: Entry) {
+    const title = a.title.toLowerCase();
+    if (title === search) return 0;
+    if (title.startsWith(search)) return 1;
+    if (terms.every((t) => title.includes(t))) return 2;
+    return 3;
+  }
+  const sections = ["열린 탭", "저장한 쿼리", "작업"];
+  const matches = !search
+    ? groups
+    : groups
+        .filter((a) => {
+          const names = [a.title, a.detail, a.group].join(" ").toLowerCase();
+          let sql: string | undefined;
+          return terms.every(
+            (t) =>
+              names.includes(t) ||
+              (sql ??= a.query?.toLowerCase() ?? "").includes(t),
+          );
+        })
+        .sort((a, b) =>
+          a.group === b.group
+            ? rank(a) - rank(b)
+            : sections.indexOf(a.group) - sections.indexOf(b.group),
+        );
+  function highlight(title: string) {
+    if (!search) return title;
+    const text = title.toLowerCase();
+    const first = terms.find((t) => text.includes(t));
+    if (!first) return title;
+    const start = text.indexOf(first);
+    return (
+      <>
+        {title.slice(0, start)}
+        <mark>{title.slice(start, start + first.length)}</mark>
+        {title.slice(start + first.length)}
+      </>
+    );
+  }
   const selected = Math.min(index, matches.length - 1);
   function run(entry?: Entry) {
     if (!entry) return;
@@ -128,6 +182,21 @@ export function Switcher({
             }
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (
+                matches.length &&
+                (e.key === "PageDown" || e.key === "PageUp")
+              ) {
+                e.preventDefault();
+                setIndex(
+                  Math.max(
+                    0,
+                    Math.min(
+                      matches.length - 1,
+                      selected + (e.key === "PageDown" ? 7 : -7),
+                    ),
+                  ),
+                );
+              }
               if (e.key === "Enter") {
                 e.preventDefault();
                 run(matches[selected]);
@@ -156,24 +225,29 @@ export function Switcher({
                 role="option"
                 id={"switch-" + i}
                 aria-selected={selected === i}
+                aria-label={[a.title, a.detail].filter(Boolean).join(" ")}
                 onMouseMove={() => setIndex(i)}
                 onClick={() => run(a)}
               >
-                {a.p ? (
-                  <Brand size={17} engine={a.p.engine} />
+                {a.tab ? (
+                  a.tab.pinned ? (
+                    <Pin size={15} />
+                  ) : (
+                    <TabIcon t={a.tab} p={a.p} />
+                  )
                 ) : (
-                  <CornerDownLeft size={16} />
+                  a.icon && <a.icon size={15} />
                 )}
-                <strong className="ell">{a.title}</strong>
-                <span className="ell">{a.detail}</span>
-                {a.shortcut && <kbd>{a.shortcut}</kbd>}
+                <strong className="ell">{highlight(a.title)}</strong>
+                <span className="ell">{highlight(a.detail)}</span>
+                {a.shortcut && <kbd>{shortcut(a.shortcut)}</kbd>}
               </button>
             </div>
           ))}
           {!matches.length && <p>일치하는 탭, 쿼리 또는 작업이 없습니다.</p>}
         </div>
         <footer>
-          <kbd>↑ ↓</kbd>이동 <kbd>↵</kbd>열기 <kbd>Esc</kbd>닫기
+          <kbd>↑ ↓</kbd>이동 <kbd>{shortcut("↵")}</kbd>열기 <kbd>Esc</kbd>닫기
         </footer>
       </div>
     </Modal>

@@ -1,5 +1,5 @@
 import {
-  useEffect,
+  useLayoutEffect,
   useRef,
   type ReactNode,
   type ButtonHTMLAttributes,
@@ -70,17 +70,19 @@ export function ErrorBox({ error }: { error: string }) {
 }
 export function Modal({
   title,
+  icon,
   close,
   children,
   wide = false,
 }: {
   title: string;
+  icon?: ReactNode;
   close: () => void;
   children: ReactNode;
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current!;
     d.showModal();
     return () => d.close();
@@ -96,7 +98,10 @@ export function Modal({
       className={wide ? "wide" : ""}
     >
       <header>
-        <h2>{title}</h2>
+        <h2>
+          {icon}
+          {title}
+        </h2>
         <IconBtn title="닫기" onClick={close}>
           <X />
         </IconBtn>

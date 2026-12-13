@@ -448,38 +448,6 @@ code {
 .add-source kbd {
   margin-left: auto;
 }
-.snippet {
-  position: relative;
-  margin-bottom: 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-.snippet .iconbtn {
-  position: absolute;
-  right: 3px;
-  top: 3px;
-}
-.snippet button.plain {
-  background: var(--panel);
-  white-space: normal;
-  align-items: stretch;
-  padding: 10px 12px;
-  flex-direction: column;
-  text-align: left;
-  width: 100%;
-  height: auto;
-}
-.snippet .plain b {
-  padding-right: 19px;
-}
-.snippet code {
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  color: var(--muted);
-}
 .sidehint {
   margin: 12px;
   color: var(--muted);
@@ -596,15 +564,6 @@ main {
   gap: 8px;
   color: var(--muted);
   font-size: 12px;
-}
-.filter input {
-  flex: 1;
-  background: transparent;
-  height: 31px;
-  border: none;
-  padding: 0 4px;
-  font: 12px var(--mono);
-  color: var(--text);
 }
 .filter b {
   font: 650 11px var(--mono);
@@ -1015,7 +974,7 @@ dialog footer {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 18px;
+  margin-bottom: clamp(7px, calc(15vh - 94px), 18px);
   font-weight: 540;
 }
 .guide h3 {

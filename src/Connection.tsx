@@ -1,3 +1,4 @@
+import { credentialStore } from "./platform";
 import { useRef, useState } from "react";
 import {
   Check,
@@ -473,10 +474,10 @@ export function Connection({
                 <div className="hint">
                   <LockKeyhole size={14} />
                   {clear
-                    ? "저장하면 이 연결의 비밀번호를 키체인에서 삭제합니다."
+                    ? `저장하면 이 연결의 비밀번호를 ${credentialStore}에서 삭제합니다.`
                     : changed && !password
                       ? "접속 대상이 바뀌었습니다. 비밀번호를 다시 입력하거나 ‘비밀번호 없음’을 선택하세요."
-                      : "연결을 저장할 때 비밀번호는 macOS 키체인에 보관합니다."}
+                      : `연결을 저장할 때 비밀번호는 ${credentialStore}에 보관합니다.`}
                 </div>
               )}
               <div className="options">
@@ -609,9 +610,9 @@ export function Connection({
           onOk={() => void submit("delete")}
           body={
             <>
-              <strong>{initial.name}</strong> 연결을 삭제할까요? 이 Mac에 저장된
-              연결 정보, 비밀번호와 이 연결에 저장한 쿼리가 삭제됩니다. 서버
-              데이터는 유지됩니다.
+              <strong>{initial.name}</strong> 연결을 삭제할까요? 이 기기에
+              저장된 연결 정보, 비밀번호와 이 연결에 저장한 쿼리가 삭제됩니다.
+              서버 데이터는 유지됩니다.
             </>
           }
         />

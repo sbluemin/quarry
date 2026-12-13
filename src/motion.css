@@ -1,0 +1,95 @@
+/* Animate the surface once, never each result row. Keep popup geometry
+   and grid measurements stable while a workspace becomes visible. */
+@keyframes surface-in {
+  from {
+    opacity: 0.72;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0.55;
+    translate: -5px 0;
+  }
+}
+@keyframes detail-in {
+  from {
+    opacity: 0.45;
+    translate: 9px 0;
+  }
+}
+@keyframes popup-in {
+  from {
+    opacity: 0.3;
+    translate: 0 4px;
+  }
+}
+@keyframes shade-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"]) {
+    --ease-out: cubic-bezier(0.2, 0.75, 0.28, 1);
+    --pane-time: 165ms;
+
+    & .shell:not(:has(.side-resize:active)) {
+      transition: grid-template-columns var(--pane-time) var(--ease-out);
+    }
+    & .shell:not(:has(.side-resize:active)) .titlebar-brand {
+      transition: width var(--pane-time) var(--ease-out);
+    }
+    & .sidebar[inert] {
+      transition: visibility 0s var(--pane-time);
+    }
+    & .tab {
+      animation: surface-in 120ms var(--ease-out);
+      transition:
+        background-color 105ms,
+        color 105ms;
+    }
+    & .tabstrip:has(.dragging) .tab:not(.dragging) {
+      transition: translate 120ms var(--ease-out);
+    }
+    & .workspace:not([hidden]),
+    & .result-body > :is(.grid, .chart, .jsonview),
+    & .source-tree .objects {
+      animation: surface-in 130ms var(--ease-out);
+    }
+    & .side-inner:not([hidden]),
+    & .nav-search-pane,
+    & .home-content {
+      animation: panel-in var(--pane-time) var(--ease-out);
+    }
+    & .inspector {
+      animation: detail-in var(--pane-time) var(--ease-out);
+    }
+    & :is(dialog[open], .workerror, .toast) {
+      animation: popup-in 145ms var(--ease-out);
+    }
+    & dialog[open]::backdrop {
+      animation: shade-in 130ms ease-out;
+    }
+    & :is(.tab-menu, .cell-menu, .range-stats, .page-find) {
+      animation: popup-in 105ms var(--ease-out);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+html[data-motion="reduced"] :is(*, dialog),
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after,
+html[data-motion="reduced"] dialog::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

@@ -81,7 +81,10 @@ test("연결 편집 · 저장하지 않은 쿼리가 있는 연결의 삭제와 
   await editor.focus();
   await editor.press("ControlOrMeta+a");
   await page.keyboard.insertText("SELECT 7 AS draft;");
-  await page.locator(".statusbar button").first().click();
+  await page
+    .locator(".statusbar")
+    .getByRole("button", { name: "읽기 / 쓰기" })
+    .click();
   const setup = dialog(page, "연결 편집");
   await button(setup, "연결 삭제").click();
   await expect(setup.getByRole("alert")).toContainText("저장하지 않은 쿼리");

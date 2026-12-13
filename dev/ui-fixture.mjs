@@ -59,6 +59,11 @@ function startBridge() {
       themes.push(args.theme);
       return null;
     }
+    if (command === "mcp_config")
+      return {
+        command: "/Applications/Quarry.app/Contents/MacOS/dbtool",
+        args: ["--mcp"],
+      };
     if (command === "export_file") {
       const { name, format, data } = args;
       if (!["csv", "json", "sql", "txt"].includes(format))

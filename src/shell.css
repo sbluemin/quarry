@@ -233,3 +233,98 @@
     padding-inline: 8px;
   }
 }
+
+.mcp-icon {
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+}
+.rail .mcp-icon {
+  width: 20px;
+  height: 20px;
+}
+.sidebar {
+  overflow: clip;
+}
+.sidebar[inert] {
+  visibility: hidden;
+  border-right: 0;
+}
+.side-inner {
+  width: calc(var(--side-expanded) - 1px);
+}
+.side-resize {
+  right: 0;
+  touch-action: none;
+}
+.tab .unpin.iconbtn {
+  opacity: 1;
+  color: var(--text);
+}
+.tab > button:first-child {
+  touch-action: none;
+  user-select: none;
+}
+.tab.dragging {
+  z-index: 3;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 1px 8px color-mix(in srgb, var(--shadow) 18%, transparent);
+}
+.tab.dragging button {
+  cursor: grabbing;
+}
+.tab-menu {
+  position: fixed;
+  z-index: 50;
+  padding: 5px;
+  min-width: 245px;
+  border-radius: var(--radius-lg);
+  background: var(--widget);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 24px color-mix(in srgb, var(--shadow) 20%, transparent);
+}
+.tab-menu button {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  height: 29px;
+  padding: 0 10px 0 32px;
+  background: transparent;
+  color: var(--text);
+  font-weight: 460;
+  font-size: 12.5px;
+  gap: 20px;
+  border: none;
+}
+.tab-menu button:is(:focus-visible, :hover):enabled {
+  background: var(--list-hover);
+  color: var(--ink);
+}
+.tab-menu button svg {
+  width: 15px;
+  height: 15px;
+  position: absolute;
+  left: 9px;
+  color: var(--muted);
+}
+.tab-menu :is(kbd, small) {
+  margin-left: auto;
+  color: var(--muted);
+  font: 450 11.5px var(--sans);
+}
+.tab-menu [role="separator"] {
+  margin: 4px 6px;
+  height: 1px;
+  background: var(--line);
+}
+.toast {
+  padding: 7px 8px 7px 13px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.toast .iconbtn {
+  width: 22px;
+  height: 22px;
+}

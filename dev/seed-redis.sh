@@ -1,8 +1,10 @@
 #!/bin/sh
 # Populate both databases without overwriting local edits or appending duplicates.
 set -eu
-cd "$(dirname "$0")/.."
-docker compose -p quarry-dev -f dev/redis.compose.yml exec -T redis sh -es <<'REDIS'
+if [ "${1:-}" != --container ]; then
+  cd "$(dirname "$0")/.."
+  exec docker compose -p quarry-dev -f dev/redis.compose.yml exec -T redis sh -s -- --container < dev/seed-redis.sh
+fi
 for i in $(seq 1 45); do
   if redis-cli -p 17000 cluster info | grep -q '^cluster_state:ok'; then break; fi
   sleep 1
@@ -34,4 +36,3 @@ for port in 6379 17000; do
   seed events:orders XADD '*' order ORD-1044 status paid amount 89000
   echo "Seeded Redis port $port"
 done
-REDIS

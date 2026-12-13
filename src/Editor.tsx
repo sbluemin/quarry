@@ -8,26 +8,37 @@ import {
 import { basicSetup } from "codemirror";
 import {
   acceptCompletion,
+  clearSnippet,
+  closeBrackets,
+  closeBracketsKeymap,
   closeCompletion,
   startCompletion,
   completionStatus,
   nextSnippetField,
   prevSnippetField,
 } from "@codemirror/autocomplete";
-import { indentWithTab } from "@codemirror/commands";
+import {
+  history,
+  historyKeymap,
+  indentWithTab,
+  selectAll,
+  standardKeymap,
+} from "@codemirror/commands";
 import { json } from "@codemirror/lang-json";
 import { MariaSQL, MSSQL, MySQL, sql } from "@codemirror/lang-sql";
-import { ensureSyntaxTree } from "@codemirror/language";
+import { bracketMatching, ensureSyntaxTree } from "@codemirror/language";
 import { completion } from "./assist/completion";
 import { queryHighlight, redisLanguage } from "./assist/highlight";
 import type { AssistCatalog } from "./assist/types";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
-import { redis, type Engine } from "./core";
+import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { redis, type Column, type Engine } from "./core";
+import { formatJson } from "./formatJson";
 import "./editor.css";
 
 export type EditorHandle = {
   selection: () => string;
+  selectAll: () => void;
   selectStatement: () => boolean;
   format: () => Promise<void>;
   focus: () => void;
@@ -38,7 +49,12 @@ type Props = {
   engine: Engine;
   value: string;
   onChange: (text: string) => void;
-  selectionChanged: (selected: boolean) => void;
+  selectionChanged?: (selected: boolean) => void;
+  filter?: {
+    columns: Column[];
+    hint: string;
+    cancel: () => void;
+  };
   run: (selectedOrFull: string) => void;
   api: RefObject<EditorHandle | null>;
   catalog: AssistCatalog;
@@ -53,37 +69,6 @@ function languageFor(engine: Engine) {
     dialect:
       engine === "sqlserver" ? MSSQL : engine === "mariadb" ? MariaSQL : MySQL,
   });
-}
-
-// Re-indent only whitespace. Re-serializing via JS would round large integers,
-// change the spelling of doubles and potentially reorder MongoDB command keys.
-function formatJson(raw: string) {
-  try {
-    JSON.parse(raw);
-  } catch {
-    throw new Error("JSON 문법을 확인해 주세요.");
-  }
-  let depth = 0;
-  const newline = () => "\n" + "  ".repeat(depth);
-  const tokens =
-    raw.match(
-      /"(?:\\.|[^"\\])*"|\{\s*\}|\[\s*\]|[{}\[\],:]|[^\s{}\[\],:"]+/g,
-    ) ?? [];
-  return tokens
-    .map((t) => {
-      if (t === "{" || t === "[") {
-        if (++depth > 128) throw new Error("JSON 중첩이 너무 깊습니다.");
-        return t + newline();
-      }
-      if (t === "}" || t === "]") {
-        depth--;
-        return newline() + t;
-      }
-      if (t === ",") return "," + newline();
-      if (t === ":") return ": ";
-      return t.startsWith('"') ? t : t.replace(/\s/g, "");
-    })
-    .join("");
 }
 
 async function formatted(engine: Engine, raw: string) {
@@ -132,12 +117,31 @@ function selectStatement(view: EditorView) {
 const external = Annotation.define<boolean>();
 const assist = new Compartment();
 const darkMode = new Compartment();
+const hint = new Compartment();
+
+// Keep pasted predicates on one line without joining adjacent SQL tokens.
+const filterSetup = [
+  history(),
+  bracketMatching(),
+  closeBrackets(),
+  keymap.of([...closeBracketsKeymap, ...standardKeymap, ...historyKeymap]),
+  EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged || tr.newDoc.lines === 1) return tr;
+    const changes = [];
+    for (let i = 1; i < tr.newDoc.lines; i++) {
+      const from = tr.newDoc.line(i).to;
+      changes.push({ from, to: from + 1, insert: " " });
+    }
+    return [tr, { changes, sequential: true }];
+  }),
+];
 
 export function Editor({
   engine,
   value,
   onChange,
   selectionChanged,
+  filter,
   run,
   api,
   catalog,
@@ -146,6 +150,7 @@ export function Editor({
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
+  const knownColumns = useRef<Column[]>([]);
   const requested = useRef(false);
   const [noMatches, setNoMatches] = useState(false);
   useLayoutEffect(() => {
@@ -161,18 +166,26 @@ export function Editor({
     requested.current = true;
     return startCompletion(v);
   }
-  const callbacks = useRef({ run, onChange });
+  const cancel = filter?.cancel;
+  const callbacks = useRef({ run, onChange, cancel });
   useLayoutEffect(() => {
-    callbacks.current = { run, onChange };
-  }, [run, onChange]);
+    callbacks.current = { run, onChange, cancel };
+  }, [run, onChange, cancel]);
 
   useLayoutEffect(() => {
+    function submit(v: EditorView) {
+      if (v.composing) return false;
+      closeCompletion(v);
+      const doc = v.state.doc.toString();
+      callbacks.current.run(filter ? doc : selection(v) || doc);
+      return true;
+    }
     const view = new EditorView({
       parent: host.current!,
       doc: value,
       extensions: [
         // Tauri assigns a CSP nonce to the initial stylesheet in packaged builds.
-        // CodeMirror needs it for the styles it mounts when a console opens.
+        // CodeMirror needs it for the styles it mounts when an editor opens.
         EditorView.cspNonce.of(
           document.querySelector<HTMLStyleElement>("#startup-theme")?.nonce ??
             "",
@@ -181,23 +194,66 @@ export function Editor({
           keymap.of([
             { key: "Mod-j", run: showAssist },
             { key: "Ctrl-Space", run: showAssist },
+            { key: "Mod-Enter", run: submit },
+            { key: "Tab", run: acceptCompletion },
+            { key: "Tab", run: nextSnippetField, shift: prevSnippetField },
           ]),
         ),
-        basicSetup,
+        filter
+          ? [
+              Prec.highest(
+                keymap.of([
+                  {
+                    key: "Enter",
+                    run: (v) =>
+                      !v.composing && (acceptCompletion(v) || submit(v)),
+                    shift: submit,
+                  },
+                  {
+                    key: "Escape",
+                    run: (v) => {
+                      if (v.composing) return false;
+                      const open = completionStatus(v.state) === "active";
+                      closeCompletion(v);
+                      if (!open) {
+                        clearSnippet(v);
+                        callbacks.current.cancel?.();
+                        v.contentDOM.blur();
+                      }
+                      return true;
+                    },
+                  },
+                ]),
+              ),
+              filterSetup,
+              hint.of([]),
+            ]
+          : [
+              basicSetup,
+              EditorView.lineWrapping,
+              Prec.highest(
+                keymap.of([
+                  ...(redis(engine) || engine === "mongodb"
+                    ? []
+                    : [{ key: "Mod-Shift-l", run: selectStatement }]),
+                  indentWithTab,
+                ]),
+              ),
+            ],
         languageFor(engine),
-        queryHighlight(engine),
+        queryHighlight(engine, !!filter),
         assist.of([]),
         darkMode.of([]),
-        EditorView.lineWrapping,
         EditorState.tabSize.of(2),
         EditorView.contentAttributes.of({
-          "aria-label": "쿼리 편집기",
+          "aria-label": filter ? "필터 조건" : "쿼리 편집기",
+          "aria-multiline": String(!filter),
           spellcheck: "false",
           autocapitalize: "off",
           autocorrect: "off",
         }),
         EditorState.phrases.of({
-          Completions: "쿼리 제안",
+          Completions: filter ? "필터 제안" : "쿼리 제안",
           Find: "찾기",
           Replace: "바꾸기",
           next: "다음",
@@ -210,25 +266,6 @@ export function Editor({
           "replace all": "모두 바꾸기",
           close: "닫기",
         }),
-        Prec.highest(
-          keymap.of([
-            {
-              key: "Mod-Enter",
-              run: (v) => {
-                if (v.composing) return false;
-                closeCompletion(v);
-                callbacks.current.run(selection(v) || v.state.doc.toString());
-                return true;
-              },
-            },
-            ...(redis(engine) || engine === "mongodb"
-              ? []
-              : [{ key: "Mod-Shift-l", run: selectStatement }]),
-            { key: "Tab", run: acceptCompletion },
-            { key: "Tab", run: nextSnippetField, shift: prevSnippetField },
-            indentWithTab,
-          ]),
-        ),
         EditorView.updateListener.of((u) => {
           if (u.selectionSet || u.docChanged || u.focusChanged) {
             requested.current = false;
@@ -239,7 +276,7 @@ export function Editor({
             setNoMatches(!completionStatus(u.state));
           }
           if (u.selectionSet || u.docChanged)
-            selectionChanged(!u.state.selection.main.empty);
+            selectionChanged?.(!u.state.selection.main.empty);
           if (
             u.docChanged &&
             !u.transactions.some((t) => t.annotation(external))
@@ -258,10 +295,21 @@ export function Editor({
 
   // Explorer refreshes must not reset the editor's cursor, history or scroll.
   useLayoutEffect(() => {
+    // A table temporarily clears the grid during reloads. Keep its last
+    // schema available while editing a failed or empty filter.
+    if (filter?.columns.length) knownColumns.current = filter.columns;
     editor.current?.dispatch({
-      effects: assist.reconfigure(completion(catalog, autoAssist)),
+      effects: assist.reconfigure(
+        completion(catalog, autoAssist, filter && knownColumns.current),
+      ),
     });
-  }, [catalog, autoAssist]);
+  }, [catalog, autoAssist, filter?.columns]);
+  useLayoutEffect(() => {
+    if (filter)
+      editor.current?.dispatch({
+        effects: hint.reconfigure(placeholder(filter.hint)),
+      });
+  }, [filter?.hint]);
   useLayoutEffect(() => {
     editor.current?.dispatch({
       effects: darkMode.reconfigure(EditorView.darkTheme.of(theme === "dark")),
@@ -280,6 +328,13 @@ export function Editor({
     api,
     () => ({
       selection: () => (editor.current ? selection(editor.current) : ""),
+      selectAll: () => {
+        const v = editor.current;
+        if (!v) return;
+        closeCompletion(v);
+        v.focus();
+        selectAll(v);
+      },
       focus: () => editor.current?.focus(),
       assist: () => {
         if (editor.current) showAssist(editor.current);

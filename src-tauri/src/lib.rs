@@ -1,5 +1,6 @@
 pub mod drivers;
 mod guard;
+pub mod mcp;
 pub mod model;
 pub mod store;
 
@@ -30,6 +31,13 @@ fn locked<T>(s: &Mutex<T>) -> Api<std::sync::MutexGuard<'_, T>> {
 
 fn demo_mode() -> bool {
     std::env::args_os().any(|s| s == "--demo")
+}
+
+#[tauri::command]
+fn mcp_config() -> Api<serde_json::Value> {
+    let command = std::env::current_exe().map_err(error)?;
+    let command = command.to_str().ok_or("실행 파일 경로를 확인하세요.")?;
+    Ok(serde_json::json!({"command":command, "args":["--mcp"]}))
 }
 
 #[tauri::command]
@@ -160,6 +168,53 @@ fn cancel(jobs: State<'_, Jobs>, job: String) -> Api<()> {
     }
     Ok(())
 }
+
+fn export_name(name: &str, format: &str, windows: bool) -> String {
+    // Query titles, object names and Redis keys can contain path separators,
+    // wildcards, or DOS device names, even when followed by a file extension.
+    let mut stem = String::new();
+    for ch in name.chars().take(110) {
+        if matches!(ch, '/' | ':' | '\\')
+            || ch.is_control()
+            || windows && matches!(ch, '<' | '>' | '"' | '|' | '?' | '*')
+        {
+            stem.push('_');
+        } else {
+            stem.push(ch);
+        }
+    }
+    let stem = stem.trim_end_matches([' ', '.']);
+    if stem.is_empty() {
+        return format!("Quarry.{format}");
+    }
+    if windows {
+        let base = stem
+            .split('.')
+            .next()
+            .unwrap_or("")
+            .trim_end()
+            .to_ascii_uppercase();
+        let numbered = base
+            .strip_prefix("COM")
+            .or_else(|| base.strip_prefix("LPT"));
+        if matches!(base.as_str(), "AUX" | "CON" | "NUL" | "PRN")
+            || numbered.is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9'))
+        {
+            return format!("_{stem}.{format}");
+        }
+    }
+    format!("{stem}.{format}")
+}
+
+#[test]
+fn export_name_handles_windows_objects() {
+    assert_eq!(export_name("재고:SKU*?", "csv", true), "재고_SKU__.csv");
+    assert_eq!(export_name("con.1", "json", true), "_con.1.json");
+    assert_eq!(export_name("Lpt2", "sql", true), "_Lpt2.sql");
+    assert_eq!(export_name("...", "txt", true), "Quarry.txt");
+    assert_eq!(export_name("con.1", "csv", false), "con.1.csv");
+}
+
 #[tauri::command]
 async fn export_file(name: String, format: String, data: String) -> Api<bool> {
     if !matches!(format.as_str(), "json" | "csv" | "sql" | "txt") {
@@ -167,11 +222,7 @@ async fn export_file(name: String, format: String, data: String) -> Api<bool> {
     }
     let file = rfd::AsyncFileDialog::new()
         .add_filter(format.to_uppercase(), &[&format])
-        .set_file_name(format!(
-            "{}.{}",
-            name.replace(['/', ':', '\\'], "_"),
-            format
-        ))
+        .set_file_name(export_name(&name, &format, cfg!(windows)))
         .save_file()
         .await;
     if let Some(file) = file {
@@ -226,15 +277,28 @@ fn needs_confirmation(app: &tauri::AppHandle) -> bool {
 }
 
 pub fn launch() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(ExitGuard::default())
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && needs_confirmation(window.app_handle())
-            {
-                api.prevent_close();
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                if needs_confirmation(app) {
+                    api.prevent_close();
+                } else {
+                    // This is our only window. After minimizing, destroying the
+                    // WebView first can leave the Windows event loop running.
+                    // Route clean closes through the same exit as discard.
+                    #[cfg(windows)]
+                    {
+                        api.prevent_close();
+                        app.exit(0);
+                    }
+                }
             }
-        })
+        });
+    // Keep macOS app-menu accelerators out of the Windows WebView.
+    #[cfg(target_os = "macos")]
+    let builder = builder
         .on_menu_event(|app, event| {
             if event.id().as_ref() == "quarry-quit" && !needs_confirmation(app) {
                 app.exit(0);
@@ -272,21 +336,29 @@ pub fn launch() {
             MenuBuilder::new(app)
                 .items(&[&main, &edit, &window])
                 .build()
-        })
+        });
+    builder
         .setup(|app| {
-            // macOS keeps its native traffic lights over the webview. The
-            // Windows caption buttons live in the titlebar component.
-            #[cfg(windows)]
-            if let Some(window) = app.get_webview_window("main") {
-                window.hide_menu()?;
-                window.set_decorations(false)?;
-            }
             let store = Store::open(app.path().app_data_dir()?)?;
             app.manage(Mutex::new(store));
             app.manage(Jobs::default());
+            // Fit the initial frame inside the Windows work area at the
+            // actual monitor DPI, including on laptops with a scaled desktop.
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                if let Some(monitor) = window.current_monitor()? {
+                    let area = monitor.work_area().size;
+                    let size = window.outer_size()?;
+                    if size.width > area.width || size.height > area.height {
+                        window.maximize()?;
+                    }
+                }
+                window.show()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            mcp_config,
             set_unsaved,
             startup,
             add_demos,

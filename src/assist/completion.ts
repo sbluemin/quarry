@@ -1,7 +1,8 @@
 import { autocompletion, type Completion } from "@codemirror/autocomplete";
-import { redis } from "../core";
-import { mongoAssist, redisAssist } from "./nosql";
+import { redis, type Column } from "../core";
+import { mongoAssist, mongoFilterAssist, redisAssist } from "./nosql";
 import { sqlAssist } from "./sql";
+import { whereAssist } from "./where";
 import type { AssistCatalog } from "./types";
 
 // Line icons share the scale and stroke of the console toolbar. Each list
@@ -28,14 +29,23 @@ function icon({ type, detail }: Completion) {
   return svg;
 }
 
-export function completion(catalog: AssistCatalog, autoAssist: boolean) {
-  const source = redis(catalog.engine)
-    ? redisAssist
-    : catalog.engine === "mongodb"
-      ? mongoAssist
-      : sqlAssist;
+function source(catalog: AssistCatalog, columns?: Column[]) {
+  const { engine } = catalog;
+  if (columns)
+    return engine === "mongodb"
+      ? mongoFilterAssist(columns)
+      : whereAssist(engine, columns);
+  if (redis(engine)) return redisAssist(catalog);
+  return engine === "mongodb" ? mongoAssist(catalog) : sqlAssist(catalog);
+}
+
+export function completion(
+  catalog: AssistCatalog,
+  autoAssist: boolean,
+  columns?: Column[],
+) {
   return autocompletion({
-    override: [source(catalog)],
+    override: [source(catalog, columns)],
     activateOnTyping: autoAssist,
     activateOnTypingDelay: 90,
     filterStrict: true,

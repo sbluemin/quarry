@@ -32,7 +32,11 @@ import {
   Type,
   X,
 } from "lucide-react";
-import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  observeElementOffset,
+  observeElementRect,
+  useVirtualizer,
+} from "@tanstack/react-virtual";
 import {
   display,
   exactNumber,
@@ -556,6 +560,13 @@ export function Grid({
     overscan: 12,
     paddingStart: HEADER_HEIGHT,
     scrollPaddingStart: HEADER_HEIGHT,
+    observeElementRect(instance, report) {
+      // Preserve the last visible slice while hidden. Clearing it would
+      // paint an empty grid until the next ResizeObserver delivery.
+      return observeElementRect(instance, (rect) => {
+        if (rect.height && rect.width) report(rect);
+      });
+    },
     observeElementOffset(instance, report) {
       const root = instance.scrollElement!;
       let height = root.clientHeight;

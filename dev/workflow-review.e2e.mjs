@@ -248,7 +248,27 @@ test("탭을 마우스로 오가도 사용자가 직접 스크롤한 행을 그�
   await button(strip, "customers").click();
   await expect(cell(work, "김민서")).toBeVisible();
   await page.waitForTimeout(200);
+  // Locator assertions alone would miss a flash of empty rows on return.
+  await page.evaluate(() => {
+    const active = () => document.querySelector(".workspace:not([hidden])");
+    const previous = active();
+    window.firstGridFrame = new Promise((resolve) => {
+      function sample() {
+        const next = active();
+        if (!next || next === previous) return requestAnimationFrame(sample);
+        const grid = next.querySelector('[role="grid"]');
+        const row = grid?.querySelector('[data-grid-row="99"]');
+        resolve(
+          !!row &&
+            row.getBoundingClientRect().top <
+              grid.getBoundingClientRect().bottom,
+        );
+      }
+      requestAnimationFrame(sample);
+    });
+  });
   await button(strip, "orders").click();
+  expect(await page.evaluate(() => window.firstGridFrame)).toBe(true);
   await expect(cell(work, "Q-10100")).toBeInViewport();
   await expect(work.locator(".result-foot")).toContainText("1행 · order_no");
 });

@@ -736,9 +736,11 @@ function App() {
         <EditDialog
           p={profile(edit.target.id)!}
           edit={edit}
-          close={(refresh) => {
+          close={(reason) => {
             setEdit(undefined);
-            if (refresh)
+            if (reason === "converged")
+              notify("이미 같은 값이 저장되어 있습니다.");
+            if (reason)
               setRefresh((prev) => ({
                 key: objectKey(edit.target),
                 seq: prev.seq + 1,

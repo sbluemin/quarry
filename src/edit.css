@@ -331,62 +331,76 @@
   flex: none;
 }
 
+.conflict-review {
+  --conflict-columns: minmax(0, 0.8fr) repeat(2, minmax(0, 1.5fr));
+}
+.conflict-review[data-selecting="true"] {
+  --conflict-columns: minmax(0, 0.78fr) minmax(0, 1fr)
+    repeat(2, minmax(0, 1.55fr));
+}
 .conflict-review [role="alert"] {
   font-weight: 550;
 }
 .conflict-review .edit-hint {
-  margin-top: 2px;
+  margin-top: 3px;
 }
+.conflict-head,
 .conflict-field {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 3px 12px;
-  margin-top: 16px;
+  grid-template-columns: var(--conflict-columns);
+  gap: 8px;
+  align-items: center;
+  padding: 7px 0;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.conflict-head {
+  position: sticky;
+  top: -20px;
+  margin-top: 8px;
+  color: var(--muted);
+  background: var(--widget);
+  z-index: 1;
+}
+.conflict-field:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
 }
 .conflict-field code {
-  grid-column: 1/-1;
-  font-weight: 600;
   overflow-wrap: anywhere;
+  font-weight: 550;
 }
 .edit-dialog .conflict-field pre {
   resize: none;
   background: transparent;
   border: none;
   padding: 0;
-  max-height: 18vh;
+  max-height: 19vh;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;
 }
-.conflict-choices {
-  grid-column: 1/-1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 6px;
+.edit-dialog .conflict-field pre:nth-child(2) {
+  color: var(--muted);
 }
-.conflict-choices button {
-  display: block;
+.conflict-review[data-selecting="true"] .conflict-head span:nth-child(n + 3),
+.conflict-review[data-selecting="true"]
+  .conflict-field
+  > :is(pre:nth-child(3), small) {
+  padding-left: 9px;
+}
+.conflict-field button {
+  justify-content: space-between;
+  min-height: 32px;
   height: auto;
-  padding: 8px 10px;
+  padding: 6px 8px;
   text-align: left;
 }
-.conflict-choices button span {
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--muted);
-  margin-bottom: 4px;
-  line-height: 16px;
-}
-.conflict-choices button[aria-pressed="true"] {
+.conflict-field button[aria-pressed="true"],
+.conflict-field button[aria-pressed="true"]:enabled:hover {
   background: var(--soft);
-  border-color: transparent;
-}
-.conflict-choices button[aria-pressed="true"] span {
   color: var(--ink);
+  border-color: transparent;
 }

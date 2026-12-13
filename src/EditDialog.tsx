@@ -608,7 +608,7 @@ export function EditDialog({
 }: {
   p: Profile;
   edit: Edit;
-  close: (refresh: boolean) => void;
+  close: (reason?: "stale" | "converged") => void;
   done: (object: DbObject) => void;
 }) {
   const [edit, setEdit] = useState(initial);
@@ -731,7 +731,8 @@ export function EditDialog({
         setStale(true);
         setReview(undefined);
         const plan = prepareConflict(p.engine, edit, sent, err.current);
-        if (plan) setConflict(plan);
+        if (plan?.converged) close("converged");
+        else if (plan) setConflict(plan);
         else setError("원본이 변경되었습니다. 새로고침 후 다시 확인하세요.");
       } else setError(err instanceof Error ? err.message : String(err));
     }
@@ -754,7 +755,7 @@ export function EditDialog({
     if (busy) return;
     if (conflict) return setConflict(undefined);
     if (dirty) setDiscard(true);
-    else close(stale);
+    else close(stale ? "stale" : undefined);
   };
   return (
     <>
@@ -897,7 +898,7 @@ export function EditDialog({
           title="편집 닫기"
           action="변경 버리기"
           onCancel={() => setDiscard(false)}
-          onOk={() => close(stale)}
+          onOk={() => close(stale ? "stale" : undefined)}
           body="저장하지 않은 입력이 있습니다. 변경 사항을 버리고 닫을까요?"
         />
       )}

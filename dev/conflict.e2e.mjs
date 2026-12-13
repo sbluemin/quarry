@@ -133,3 +133,80 @@ test("MongoDB · 겹치는 필드만 선택하고 다른 사용자의 추가·�
     await run("delete", { key });
   }
 });
+
+test("MariaDB · 작은 창에서 다중 충돌을 한눈에 비교하고 같은 값은 다시 쓰지 않음", async ({
+  page,
+  bridge,
+}) => {
+  const p = (await bridge.invoke("add_demos")).find(
+    (p) => p.engine === "mariadb",
+  );
+  const sku = "UI-" + randomBytes(8).toString("hex");
+  const filter = "sku='" + sku + "'";
+  const where = " WHERE " + filter;
+  const sql = (query) =>
+    bridge.invoke("run", {
+      id: p.id,
+      request: {
+        action: "execute",
+        query,
+        database: p.database,
+        confirmed: true,
+      },
+    });
+  await sql(
+    "INSERT INTO products(sku,name,category,price,stock) VALUES ('" +
+      sku +
+      "','Cup','glass',12400,21)",
+  );
+  try {
+    const dlg = await editRecord(page, p, "products", filter, sku);
+    const field = (name) => dlg.getByRole("textbox", { name, exact: true });
+    await field("name").fill("아이스 티 보틀 700ml");
+    await field("price").fill("13400");
+    await field("stock").fill("19");
+    await sql(
+      "UPDATE products SET name='콜드브루 보틀 700ml',category='주방 · 보관 용기',price=14200,stock=16" +
+        where,
+    );
+    await button(dlg, "변경 저장").click();
+    await expect(button(dlg, /현재 DB 콜드브루/)).toBeFocused();
+    const review = dlg.locator(".conflict-review");
+    expect(
+      await review.evaluate(
+        (el) =>
+          el.scrollHeight <= el.clientHeight &&
+          el.scrollWidth <= el.clientWidth,
+      ),
+    ).toBe(true);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await button(dlg, /현재 DB 14200/).click();
+    await expect(button(dlg, "편집에 반영")).toBeDisabled();
+    await button(dlg, /현재 DB 16/).click();
+    await button(dlg, "편집에 반영").click();
+    await expect(field("name")).toHaveValue("아이스 티 보틀 700ml");
+    await expect(field("category")).toHaveValue("주방 · 보관 용기");
+    await expect(field("stock")).toHaveValue("16");
+    await expect(field("price")).toHaveValue("14200.00");
+    // Someone has now made the exact same remaining edit.
+    await sql("UPDATE products SET name='아이스 티 보틀 700ml'" + where);
+    const invoke = bridge.invoke;
+    let writes = 0;
+    bridge.invoke = (cmd, args) => {
+      if (args?.request?.action === "update") writes++;
+      return invoke(cmd, args);
+    };
+    await button(dlg, "변경 저장").click();
+    await expect(dlg).toHaveCount(0);
+    await expect(
+      page.getByText("이미 같은 값이 저장되어 있습니다."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("gridcell", { name: "아이스 티 보틀 700ml" }),
+    ).toBeVisible();
+    expect(writes).toBe(1);
+  } finally {
+    await sql("DELETE FROM products" + where);
+  }
+});

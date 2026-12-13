@@ -133,3 +133,30 @@ test("Redis scores use the latest baseline and keep the member identity intact",
     score: "12",
   });
 });
+
+test("a matching write skips a second review unless a Redis expiry is still pending", () => {
+  const current = {
+    ...row,
+    target: {
+      ...row.target,
+      object: { schema: "", name: "key", kind: "string" },
+    },
+    row: ["other"],
+    columns: [{ name: "value", kind: "" }],
+  };
+  const server = { value: "new" };
+  expect(prepareConflict("redis", current, server, server)?.converged).toBe(
+    true,
+  );
+  expect(
+    prepareConflict("redis", current, { ...server, ttl: 30 }, server)
+      ?.converged,
+  ).toBe(false);
+  expect(prepareConflict("mysql", row, { stock: "7" }, remote)?.converged).toBe(
+    true,
+  );
+  expect(
+    prepareConflict("mysql", row, { stock: "7", name: "안녕" }, remote)
+      ?.converged,
+  ).toBe(false);
+});

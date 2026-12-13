@@ -13,16 +13,23 @@ export function ConflictReview({
   accept: (merged: Doc) => void;
 }) {
   const [choices, setChoices] = useState<Choices>(new Map());
-  const ready = plan.changes.every((c) => !c.overlap || choices.has(c.key));
+  const overlaps = plan.changes.filter((c) => c.overlap);
+  const selecting = overlaps.length > 0;
   return (
     <>
-      <section className="modalbody conflict-review">
-        <div role="alert">다른 작업에서 값이 변경되어 저장하지 않았습니다.</div>
-        <p className="edit-hint">
-          {plan.changes.some((c) => c.overlap)
-            ? "같은 항목을 수정했습니다. 편집에 사용할 값을 선택하세요."
+      <section className="modalbody conflict-review" data-selecting={selecting}>
+        <div role="alert">편집 중 값이 변경되어 저장하지 않았습니다.</div>
+        <div className="edit-hint">
+          {selecting
+            ? "같은 항목을 수정한 경우 편집에 사용할 값을 선택하세요."
             : "아래 항목을 최신 값으로 바꾸고 나머지 입력은 유지합니다."}
-        </p>
+        </div>
+        <div className="conflict-head">
+          <span>항목</span>
+          <span>조회한 값</span>
+          <span>현재 DB</span>
+          {selecting && <span>내 입력</span>}
+        </div>
         {plan.changes.map(
           ({ key, label, overlap, previous, server, draft }) => (
             <div
@@ -32,38 +39,34 @@ export function ConflictReview({
               className="conflict-field"
             >
               <code>{label}</code>
+              <pre>{previous ?? "필드 없음"}</pre>
               {overlap ? (
-                <>
-                  <small>조회한 값</small>
-                  <pre>{previous ?? "필드 없음"}</pre>
-                  <div className="conflict-choices">
-                    {(["server", "draft"] as const).map((option) => (
-                      <button
-                        type="button"
-                        key={option}
-                        aria-pressed={choices.get(key) === option}
-                        onClick={() =>
-                          setChoices(new Map(choices).set(key, option))
-                        }
-                      >
-                        <span>
-                          {option === "server" ? "현재 DB" : "내 입력"}
-                          {choices.get(key) === option && <Check size={14} />}
-                        </span>
-                        <pre>
-                          {(option === "server" ? server : draft) ??
-                            "필드 삭제"}
-                        </pre>
-                      </button>
-                    ))}
-                  </div>
-                </>
+                (["server", "draft"] as const).map((option) => {
+                  const value =
+                    (option === "server" ? server : draft) ?? "필드 삭제";
+                  const selected = choices.get(key) === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      autoFocus={key === overlaps[0].key && option === "server"}
+                      aria-label={
+                        (option === "server" ? "현재 DB " : "내 입력 ") + value
+                      }
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setChoices(new Map(choices).set(key, option))
+                      }
+                    >
+                      <pre>{value}</pre>
+                      {selected && <Check size={14} />}
+                    </button>
+                  );
+                })
               ) : (
                 <>
-                  <small>조회한 값</small>
-                  <pre>{previous ?? "필드 없음"}</pre>
-                  <small>현재 DB</small>
                   <pre>{server ?? "필드 삭제"}</pre>
+                  {selecting && <small>—</small>}
                 </>
               )}
             </div>
@@ -71,13 +74,13 @@ export function ConflictReview({
         )}
       </section>
       <footer>
-        <button type="button" onClick={back}>
+        <button type="button" onClick={back} autoFocus={!selecting}>
           돌아가기
         </button>
         <button
           type="button"
           className="primary"
-          disabled={!ready}
+          disabled={choices.size !== overlaps.length}
           onClick={() => {
             const merged = resolveConflict(plan, choices);
             if (merged) accept(merged);

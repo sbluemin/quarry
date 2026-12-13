@@ -18,6 +18,7 @@ type Change = {
 };
 export type Conflict = {
   latest: Edit;
+  converged: boolean;
   changes: Change[];
   server: Doc;
   draft: Doc;
@@ -124,7 +125,16 @@ export function prepareConflict(
       overlap: previous !== mine && current !== mine,
     });
   }
-  if (changes.length) return { latest, changes, server, draft };
+  if (!changes.length) return;
+  // A matching value does not imply a requested Redis expiry was applied.
+  const converged =
+    engine === "mongodb"
+      ? pretty(draft) === pretty(server)
+      : (!redis(engine) || data.ttl == null) &&
+        Object.keys(draft).every(
+          (key) => format(draft, key) === format(server, key),
+        );
+  return { latest, changes, server, draft, converged };
 }
 
 export function resolveConflict(

@@ -1,3 +1,4 @@
+import { useTabStrip, scrollTabs } from "./useTabStrip";
 import { shortcut, platform } from "./platform";
 import {
   Activity,
@@ -69,6 +70,11 @@ import {
   remapChart,
   type ChartSettings,
 } from "./resultState";
+import {
+  useResultLayouts,
+  useResultScroll,
+  type ResultPosition,
+} from "./resultLayout";
 import { ExportDialog } from "./ExportDialog";
 import "./results.css";
 import { PageFind, RunClock } from "./PageFind";
@@ -129,6 +135,26 @@ function ResultView({
     <Activity mode={visible ? "visible" : "hidden"}>{children()}</Activity>
   );
 }
+function JsonResult({
+  layout,
+  text,
+  notify,
+}: {
+  layout?: ResultPosition;
+  text: string;
+  notify: Props["notify"];
+}) {
+  const ref = useResultScroll<HTMLDivElement>(layout);
+  return (
+    <div className="jsonview" ref={ref}>
+      <IconBtn title="JSON 복사" onClick={() => copy(text, notify)}>
+        <Copy />
+      </IconBtn>
+      <pre>{text}</pre>
+    </div>
+  );
+}
+
 const empty: GridData = { columns: [], rows: [] };
 const pageSizes = [25, 50, 100, 250, 500, 1000];
 function structure(out: Output): GridData {
@@ -189,8 +215,15 @@ export function Workspace(props: Props) {
   const [batch, setOut] = useState<Output>();
   const [resultIndex, setResultIndex] = useState(0);
   const out = resultIndex ? batch?.extraResults?.[resultIndex - 1] : batch;
+  const layouts = useResultLayouts(batch);
+  const layout = layouts[resultIndex];
+  const resultStrip = useTabStrip(
+    layouts,
+    resultIndex,
+    '[aria-selected="true"]',
+  );
   const resultViews = useRef(
-    new Map<number, { view: View; selection?: Selection }>(),
+    new Map<number, { view: View; selection?: Selection; inspect: boolean }>(),
   );
   const [charts, setCharts] = useState<
     Record<number, { columns: GridData["columns"]; settings: ChartSettings }>
@@ -350,12 +383,12 @@ export function Workspace(props: Props) {
   }
   function selectResult(index: number) {
     if (index === resultIndex || !batch || job) return;
-    resultViews.current.set(resultIndex, { view, selection: sel });
+    resultViews.current.set(resultIndex, { view, selection: sel, inspect });
     const previous = resultViews.current.get(index);
     setResultIndex(index);
     setSel(previous?.selection);
     setView(previous?.view ?? "grid");
-    setInspect(false);
+    setInspect(previous?.inspect ?? false);
     setFind(false);
     setMatch(undefined);
   }
@@ -984,7 +1017,13 @@ export function Workspace(props: Props) {
             )}
           </div>
           {!!batch?.extraResults?.length && (
-            <div className="result-tabs" role="tablist" aria-label="쿼리 결과">
+            <div
+              ref={resultStrip}
+              onWheel={scrollTabs}
+              className="result-tabs"
+              role="tablist"
+              aria-label="쿼리 결과"
+            >
               {[batch, ...batch.extraResults].map((item, i) => (
                 <button
                   type="button"
@@ -1022,8 +1061,7 @@ export function Workspace(props: Props) {
                     selectResult(next);
                   }}
                 >
-                  결과 {i + 1}{" "}
-                  <span className="ell">{item.columns[0]?.name}</span>
+                  결과 {i + 1} <span className="ell">{layouts[i].hint}</span>
                   <small>
                     {item.rows.length}
                     {item.more ? "+" : ""}행
@@ -1228,23 +1266,24 @@ export function Workspace(props: Props) {
           {progress}
           <ResultView visible={view === "json"}>
             {() => (
-              <div className="jsonview">
-                <IconBtn title="JSON 복사" onClick={() => copy(json(), notify)}>
-                  <Copy />
-                </IconBtn>
-                <pre>{json()}</pre>
-              </div>
+              <JsonResult layout={layout?.json} text={json()} notify={notify} />
             )}
           </ResultView>
           <ResultView visible={view === "chart"}>
             {() => (
-              <Chart data={data} settings={chart} update={rememberChart} />
+              <Chart
+                layout={layout?.chart}
+                data={data}
+                settings={chart}
+                update={rememberChart}
+              />
             )}
           </ResultView>
           <ResultView visible={view === "grid" || describe}>
             {() => (
               <>
                 <Grid
+                  layout={layout?.grid}
                   empty={emptyPage}
                   searchMatch={searchMatch}
                   data={data}
@@ -1271,6 +1310,7 @@ export function Workspace(props: Props) {
                 />
                 {inspect && sel && row && (
                   <Inspector
+                    layout={layout?.grid}
                     sel={sel}
                     select={setSel}
                     data={data}

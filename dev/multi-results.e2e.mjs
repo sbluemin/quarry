@@ -109,3 +109,77 @@ test("MySQL · 빈 조회 탭과 배치 변경 건수를 분리", async ({ page 
   await expect(work.locator(".result-count")).toHaveText("2행");
   await expect(work.locator(".result-foot")).toContainText("변경 2행");
 });
+
+test("큰 JOIN과 결제 JSON · 결과 탭별 스크롤과 열 너비를 보존하고 새 실행에서 초기화", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await page.goto("/");
+  await page.getByText("로컬 Docker 데모 열기").click();
+  const work = page.locator(".workspace:not([hidden])");
+  await expect(work.locator(".result-count")).toContainText("100행");
+  await button(work, "콘솔 열기").click();
+  const editor = work.getByLabel("쿼리 편집기");
+  const tabs = work.getByRole("tab");
+  const grid = work.getByRole("grid");
+  const run = async () => {
+    await editor.press("ControlOrMeta+Enter");
+    await button(page.getByRole("dialog"), "실행").click();
+    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+  };
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    [
+      "SELECT o.*,i.* FROM orders o JOIN order_items i ON o.id=i.order_id ORDER BY o.id,i.id;",
+      "SELECT id, order_no AS invoice, customer_id FROM orders WHERE status='paid';",
+      "SELECT customer_id, SUM(total_krw) revenue FROM orders GROUP BY customer_id;",
+      ...Array.from(
+        { length: 29 },
+        (_, i) => "SELECT " + i + " AS field_" + i + ";",
+      ),
+    ].join("\n"),
+  );
+  await run();
+  await expect(tabs).toHaveCount(32);
+  await expect(tabs.nth(1)).toContainText("invoice");
+  const firstHeader = grid.getByRole("columnheader").first();
+  const initialWidth = (await firstHeader.boundingBox()).width;
+  const handle = await firstHeader.locator(".resize-col").boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 + 65, handle.y + 10, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  const width = (await firstHeader.boundingBox()).width;
+  expect(width).toBeGreaterThan(initialWidth + 45);
+  const pos = (item) => item.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+  await grid.getByRole("gridcell").first().click();
+  await grid.press("ControlOrMeta+End");
+  await expect(grid.locator(".current-cell")).toBeInViewport();
+  const start = await pos(grid);
+  expect(start[0]).toBeGreaterThan(300);
+  expect(start[1]).toBeGreaterThan(2000);
+  await tabs.nth(1).click();
+  await button(work, "JSON").click();
+  const json = work.locator(".jsonview");
+  await json.evaluate((el) => (el.scrollTop = 1217));
+  await tabs.nth(2).click();
+  await button(work, "차트").click();
+  const chart = work.locator(".chart");
+  await chart.evaluate((el) => (el.scrollTop = 440));
+  await tabs.first().click();
+  await expect.poll(() => pos(grid)).toEqual(start);
+  await expect(grid.locator(".current-cell")).toBeInViewport();
+  expect((await firstHeader.boundingBox()).width).toBe(width);
+  await tabs.nth(1).click();
+  await expect.poll(() => pos(json)).toEqual([0, 1217]);
+  await tabs.nth(2).click();
+  await expect.poll(() => pos(chart)).toEqual([0, 440]);
+  await tabs.nth(2).press("End");
+  await expect(tabs.last()).toBeInViewport({ ratio: 1 });
+  await run();
+  await expect(tabs.first()).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => pos(grid)).toEqual([0, 0]);
+  expect((await firstHeader.boundingBox()).width).toBe(initialWidth);
+});

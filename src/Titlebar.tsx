@@ -1,10 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTabStrip, scrollTabs } from "./useTabStrip";
 import { platform, shortcut } from "./platform";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -79,7 +74,7 @@ export function Titlebar({
   toggleSidebar: () => void;
   openSwitcher: () => void;
 }) {
-  const strip = useRef<HTMLDivElement>(null);
+  const strip = useTabStrip(tabs, active, ".tab.active");
   const [anchor, setAnchor] = useState<MenuAnchor>();
   const dismiss = useCallback(() => setAnchor(undefined), []);
   const target = tabs.find((item) => item.uid === anchor?.uid);
@@ -157,19 +152,6 @@ export function Titlebar({
       actions.move(t, state.position);
     }
   }
-  useLayoutEffect(() => {
-    const element = strip.current!;
-    const current = element.querySelector(".tab.active");
-    if (!current) return;
-    const reveal = () =>
-      current.scrollIntoView({ inline: "nearest", block: "nearest" });
-    reveal();
-    const observer = new ResizeObserver(reveal);
-    observer.observe(element);
-    observer.observe(current);
-    return () => observer.disconnect();
-  }, [active, tabs]);
-
   return (
     <header className="titlebar" data-tauri-drag-region="deep">
       <div className="titlebar-brand">
@@ -187,10 +169,7 @@ export function Titlebar({
         className="tabstrip"
         ref={strip}
         data-tauri-drag-region="false"
-        onWheel={(e) => {
-          if (Math.abs(e.deltaY) > Math.abs(e.deltaX))
-            e.currentTarget.scrollLeft += e.deltaY;
-        }}
+        onWheel={scrollTabs}
       >
         {tabs.map((t) => (
           <div

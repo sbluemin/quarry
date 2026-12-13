@@ -51,6 +51,11 @@ import {
   type FilterMode,
 } from "./resultState";
 
+import {
+  useResultScroll,
+  type GridLayout,
+  type ResultPosition,
+} from "./resultLayout";
 import "./grid.css";
 
 // The virtualizer, drag hit testing and CSS tracks share these dimensions.
@@ -64,6 +69,7 @@ export type Selection = Point & {
   match?: TextHit;
 };
 type Props = {
+  layout?: GridLayout;
   engine: Engine;
   empty?: React.ReactNode;
   filter?: (condition: string) => void;
@@ -364,6 +370,7 @@ function RangeSummary({
   );
 }
 export function Grid({
+  layout,
   empty,
   engine,
   filter,
@@ -455,8 +462,13 @@ export function Grid({
     };
   }, [menu]);
 
-  const scroller = useRef<HTMLDivElement>(null);
-  const [manual, setManual] = useState<Record<number, number>>({});
+  const scroller = useResultScroll<HTMLDivElement>(layout);
+  const [manual, setManual] = useState<Record<number, number>>(
+    () => layout?.widths ?? {},
+  );
+  useLayoutEffect(() => {
+    if (layout) layout.widths = manual;
+  }, [layout, manual]);
   const [fontsReady, setFontsReady] = useState(false);
   useLayoutEffect(() => {
     // The first result can arrive while the bundled fonts are still loading.
@@ -476,6 +488,7 @@ export function Grid({
     count: rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => ROW_HEIGHT,
+    initialOffset: layout?.y ?? 0,
     overscan: 12,
     paddingStart: HEADER_HEIGHT,
     scrollPaddingStart: HEADER_HEIGHT,
@@ -1095,6 +1108,7 @@ function previewFor(value: unknown, filter: string) {
 }
 
 export function Inspector({
+  layout,
   data,
   sel,
   select,
@@ -1104,6 +1118,7 @@ export function Inspector({
   notify,
   number,
 }: {
+  layout?: GridLayout;
   data: GridData;
   sel: Selection;
   select: Props["select"];
@@ -1114,7 +1129,10 @@ export function Inspector({
   number: number;
 }) {
   const row = data.rows[sel.row];
-  const [term, setTerm] = useState("");
+  const [term, setTerm] = useState(layout?.search ?? "");
+  useLayoutEffect(() => {
+    if (layout) layout.search = term;
+  }, [layout, term]);
   const [expanded, setExpanded] = useState<number>();
   const input = useRef<HTMLInputElement>(null);
   const filter = term.trim().toLowerCase();
@@ -1321,16 +1339,19 @@ function FullValue({
   );
 }
 export function Chart({
+  layout,
   data,
   settings,
   update,
 }: {
   data: GridData;
+  layout?: ResultPosition;
   settings: ChartSettings;
   update: (settings: ChartSettings) => void;
 }) {
   const { columns, rows } = data;
   const { group, metric, ascending } = settings;
+  const chart = useResultScroll<HTMLElement>(layout);
   const { bars, zero, count, negative, positive } = useMemo(
     () => chartTotals(rows, group, metric, ascending),
     [rows, group, metric, ascending],
@@ -1346,7 +1367,7 @@ export function Chart({
   const status = /^(status|state)$/i.test(columns[group]?.name);
   const counts = metric === -1;
   return (
-    <section className="chart">
+    <section className="chart" ref={chart}>
       <div>
         <label>
           그룹

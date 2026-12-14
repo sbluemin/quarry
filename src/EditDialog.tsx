@@ -260,6 +260,12 @@ function redisData(edit: Edit, state: RedisState): Doc {
     data.ttl = ttl;
   }
   if (edit.mode === "ttl") return data;
+  if (
+    edit.mode === "update" &&
+    !edit.row &&
+    ["hash", "set", "zset"].includes(kind)
+  )
+    data.onlyIfAbsent = true;
   // TTL-only changes must not rewrite an old value that may have changed since browsing.
   if (edit.mode === "update" && edit.row && data.ttl != null) {
     const original = initialRedis(edit);
@@ -366,8 +372,8 @@ function RedisFields({
             (kind === "hash" || kind === "zset") && (
               <p className="edit-hint">
                 {kind === "hash"
-                  ? "같은 이름의 필드가 이미 있으면 기존 값을 덮어씁니다."
-                  : "같은 멤버가 이미 있으면 기존 점수를 변경합니다."}
+                  ? "같은 필드가 있으면 먼저 기존 값을 보여줍니다."
+                  : "같은 멤버가 있으면 먼저 기존 점수를 보여줍니다."}
               </p>
             )}
         </>
@@ -496,7 +502,12 @@ function DeleteReview({ p, edit }: { p: Profile; edit: Edit }) {
   );
 }
 
-type Difference = { name: string; before?: string; after?: string };
+type Difference = {
+  name: string;
+  before?: string;
+  after?: string;
+  checkExisting?: boolean;
+};
 
 function differences(
   p: Profile,
@@ -529,6 +540,7 @@ function differences(
     const score = state.kind === "zset";
     diff.push({
       name: score ? state.value + " · 점수" : state.field || "값",
+      checkExisting: data.onlyIfAbsent === true,
       before: edit.row ? (score ? prev.score : pretty(prev.value)) : undefined,
       after: score ? String(data.score) : pretty(data.value),
     });
@@ -562,7 +574,7 @@ function Comparison({
           <Plus aria-hidden size={14} /> 저장할 값
         </b>
       </div>
-      {rows.map(({ name, before, after }, i) => (
+      {rows.map(({ name, before, after, checkExisting }, i) => (
         <div key={i}>
           {jump ? (
             <button
@@ -578,7 +590,13 @@ function Comparison({
           ) : (
             <b>{name}</b>
           )}
-          {before == null ? <small>—</small> : <pre>{before}</pre>}
+          {checkExisting ? (
+            <small>없을 때만 추가</small>
+          ) : before == null ? (
+            <small>—</small>
+          ) : (
+            <pre>{before}</pre>
+          )}
           {after == null ? <strong>필드 삭제</strong> : <pre>{after}</pre>}
         </div>
       ))}
@@ -628,7 +646,11 @@ export function EditDialog({
         return documentEditor.current.focusRange({ anchor: 4 });
       return documentEditor.current.focus();
     }
-    if (column == null && lastInput.current?.isConnected) {
+    if (
+      column == null &&
+      lastInput.current?.isConnected &&
+      !lastInput.current.hasAttribute("readonly")
+    ) {
       lastInput.current.focus();
       return;
     }
@@ -841,6 +863,7 @@ export function EditDialog({
     } else if (isRedis) {
       const key = state.kind === "zset" ? "score" : "value";
       setState({ ...state, [key]: String(merged[key]) });
+      lastInput.current = null;
     } else setSource(pretty(merged));
     setEdit(latest);
     setConflict(undefined);

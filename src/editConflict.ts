@@ -20,6 +20,7 @@ type Change = {
 };
 export type Conflict = {
   latest: Edit;
+  existing?: boolean;
   converged: boolean;
   changes: Change[];
   server: Doc;
@@ -67,6 +68,38 @@ export function prepareConflict(
     const kind = edit.target.object?.kind;
     const key = kind === "zset" ? "score" : "value";
     const index = edit.columns.findIndex((c) => c.name === key);
+    if (
+      !edit.row &&
+      data.onlyIfAbsent === true &&
+      (kind === "hash" || kind === "zset")
+    ) {
+      const member = kind === "hash" ? data.field : data.value;
+      const old = server[key];
+      if (
+        index !== 1 ||
+        typeof member !== "string" ||
+        typeof old !== "string" ||
+        data[key] == null
+      )
+        return;
+      const input = String(data[key]);
+      return {
+        existing: true,
+        latest: { ...edit, row: [member, old] },
+        converged: old === input && data.ttl == null,
+        server,
+        draft: { [key]: input },
+        changes: [
+          {
+            key,
+            label: member,
+            server: JSON.stringify(old),
+            draft: JSON.stringify(input),
+            overlap: false,
+          },
+        ],
+      };
+    }
     if (
       !edit.row ||
       index < 0 ||

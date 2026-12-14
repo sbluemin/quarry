@@ -54,6 +54,24 @@ async fn exercise(p: Profile) -> Result<()> {
         assert!(call(denied).await.is_err());
         assert_eq!(call(insert.clone()).await?.affected, Some(1));
         assert!(call(insert).await.is_err());
+        if matches!(*kind, "hash" | "set" | "zset") {
+            let mut duplicate = row("first", 99);
+            if *kind == "hash" {
+                duplicate["value"] = json!("other");
+            }
+            duplicate["onlyIfAbsent"] = json!(true);
+            duplicate["ttl"] = json!(5);
+            assert!(call(request("update", &key, duplicate)).await.is_err());
+            let unchanged = call(request("browse", &key, Value::Null)).await?;
+            assert!(unchanged.documents[0]["ttl"].as_i64().unwrap() > 60);
+            assert_eq!(unchanged.rows[0][0], "first");
+            if *kind == "hash" {
+                assert_eq!(unchanged.rows[0][1], "first");
+            }
+            if *kind == "zset" {
+                assert_eq!(unchanged.rows[0][1], "1");
+            }
+        }
         expected.insert(key.clone(), kind.to_string());
         let edit = request("update", &key, row("두 번째", 2));
         assert_eq!(call(edit).await?.affected, Some(1));

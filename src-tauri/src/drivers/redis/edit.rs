@@ -94,7 +94,16 @@ else
 end
 -- Only compare the entry being edited. A change to another field or
 -- the natural countdown of the key must not reject this edit.
-if op == 'compare' then
+if op == 'add' then
+  local old
+  if command == 'HSET' then old = redis.call('HGET', key, ARGV[6])
+  elseif command == 'ZADD' then old = redis.call('ZSCORE', key, ARGV[7])
+  elseif command == 'SADD' and redis.call('SISMEMBER', key, ARGV[6]) == 1 then return -1 end
+  if old then
+    if #old <= 524288 then return old end
+    return -1
+  end
+elseif op == 'compare' then
   local old
   if command == 'SET' then old = redis.call('GET', key)
   elseif command == 'HSET' then old = redis.call('HGET', key, ARGV[6])
@@ -167,6 +176,16 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
         text("type")?
     };
     let compare = r.action == "update" && !ttl_only && !r.original.is_null();
+    let add_only = data.get("onlyIfAbsent") == Some(&Value::Bool(true));
+    if add_only {
+        ensure!(
+            r.action == "update"
+                && !compare
+                && !ttl_only
+                && matches!(kind, "hash" | "set" | "zset"),
+            "새 필드 또는 멤버를 추가할 때만 사용할 수 있습니다."
+        );
+    }
     let original = if compare {
         original_value(r, kind)?
     } else {
@@ -176,7 +195,13 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
         .arg(APPLY)
         .arg(1)
         .arg(&r.object)
-        .arg(if compare { "compare" } else { &r.action })
+        .arg(if compare {
+            "compare"
+        } else if add_only {
+            "add"
+        } else {
+            &r.action
+        })
         .arg(kind)
         .arg(ttl)
         .arg(original);
@@ -219,6 +244,9 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
     {
         let key = if kind == "zset" { "score" } else { "value" };
         return Err(crate::model::EditConflict(serde_json::json!({(key):current})).into());
+    }
+    if add_only && !matches!(reply, redis::Value::Int(1)) {
+        bail!("같은 항목이 이미 있습니다. 값과 만료 시간을 변경하지 않았습니다.");
     }
     ensure!(
         matches!(reply, redis::Value::Int(1)),

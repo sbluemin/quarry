@@ -15,6 +15,41 @@ export function ConflictReview({
   const [choices, setChoices] = useState<Choices>(new Map());
   const overlaps = plan.changes.filter((c) => c.overlap);
   const selecting = overlaps.length > 0;
+  if (plan.existing) {
+    const entry = plan.changes[0];
+    const noun = entry.key === "score" ? "멤버" : "필드";
+    return (
+      <>
+        <section className="modalbody conflict-review">
+          <div role="alert">
+            같은 {noun}가 이미 있습니다. 아직 저장하지 않았습니다.
+          </div>
+          <div className="conflict-head">
+            <span>{noun}</span>
+            <span>현재 DB</span>
+            <span>내 입력</span>
+          </div>
+          <div className="conflict-field">
+            <code>{entry.label || '""'}</code>
+            <pre>{entry.server}</pre>
+            <pre>{entry.draft}</pre>
+          </div>
+        </section>
+        <footer>
+          <button type="button" onClick={back} autoFocus>
+            돌아가기
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => accept(plan.draft)}
+          >
+            수정으로 전환
+          </button>
+        </footer>
+      </>
+    );
+  }
   return (
     <>
       <section className="modalbody conflict-review" data-selecting={selecting}>

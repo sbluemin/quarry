@@ -202,6 +202,26 @@ for (const engine of ["redis", "redisCluster"]) {
           await page.getByRole("menuitem", { name: "이 필드 삭제" }).click();
         };
         const confirm = d.getByRole("button", { name: "필드 삭제" });
+        await w.getByRole("button", { name: "요소 추가" }).click();
+        await d.getByLabel("필드").fill("stock");
+        await d.getByRole("textbox", { name: "값", exact: true }).fill("33");
+        await d.getByRole("button", { name: "5분" }).click();
+        await d.getByRole("button", { name: "변경 비교" }).click();
+        await expect(d.locator(".comparison")).toContainText("없을 때만 추가");
+        await d.getByRole("button", { name: "항목 추가" }).click();
+        await expect(d.getByRole("alert")).toContainText("이미");
+        await expect(d.locator(".conflict-field")).toContainText("40");
+        await d.getByRole("button", { name: "수정으로 전환" }).click();
+        await expect(d.getByLabel("필드")).toHaveAttribute("readonly", "");
+        await expect(
+          d.getByRole("textbox", { name: "값", exact: true }),
+        ).toBeFocused();
+        await expect(
+          d.getByRole("textbox", { name: "값", exact: true }),
+        ).toHaveValue("33");
+        expect((await run("browse")).documents[0].ttl).toBeGreaterThan(1100);
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "변경 버리기" }).click();
         await remove("reserved");
         await expect(d.locator("pre")).toContainText("reserved");
         await run("update", entry("reserved", "7"));
@@ -229,3 +249,59 @@ for (const engine of ["redis", "redisCluster"]) {
     },
   );
 }
+
+test("Redis Cluster · 같은 멤버를 추가해도 확인 없이 점수나 TTL을 바꾸지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const p = (await bridge.invoke("add_demos")).find(
+    (p) => p.engine === "redisCluster",
+  );
+  const key = "quarry-score:{0}:" + randomUUID();
+  const run = (action, data) =>
+    bridge.invoke("run", {
+      id: p.id,
+      request: { action, object: key, data, confirmed: true },
+    });
+  const score = (n) => ({ type: "zset", value: "SKU", score: n });
+  await run("insert", { ...score(921), ttl: 1200 });
+  try {
+    await page.goto("/");
+    await page
+      .locator(".source-tree")
+      .getByRole("button", { name: p.name, exact: true })
+      .click();
+    const pattern = page.getByPlaceholder(/SCAN/).first();
+    await pattern.fill(key);
+    await pattern.press("Enter");
+    await page.locator(".leaf", { hasText: key }).click();
+    const w = page.locator(".workspace:not([hidden])"),
+      d = page.getByRole("dialog");
+    const click = (name) =>
+      d.getByRole("button", { name, exact: typeof name === "string" }).click();
+    await w.getByRole("button", { name: "요소 추가" }).click();
+    await d.getByLabel("멤버").fill("SKU");
+    await d.getByLabel("점수").fill("983");
+    await click("5분");
+    await click("항목 추가");
+    await expect(d.getByRole("alert")).toContainText("같은 멤버");
+    await click("수정으로 전환");
+    await expect(d.getByLabel("점수")).toBeFocused();
+    await expect(d.getByLabel("점수")).toHaveValue("983");
+    expect((await run("browse")).rows).toEqual([["SKU", "921"]]);
+    await run("update", score(950));
+    await click("변경 저장");
+    await expect(d.getByRole("button", { name: /현재 DB 950/ })).toBeVisible();
+    expect((await run("browse")).documents[0].ttl).toBeGreaterThan(1100);
+    await click(/내 입력 983/);
+    await click("편집에 반영");
+    await click("변경 저장");
+    await expect(d).toBeHidden();
+    const result = await run("browse");
+    expect(result.rows).toEqual([["SKU", "983"]]);
+    expect(result.documents[0].ttl).toBeGreaterThan(270);
+    expect(result.documents[0].ttl).toBeLessThanOrEqual(300);
+  } finally {
+    await run("delete");
+  }
+});

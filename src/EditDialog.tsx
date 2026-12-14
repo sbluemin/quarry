@@ -38,6 +38,8 @@ import { Brand, Confirm, ErrorBox, IconBtn, Modal, Spinner } from "./ui";
 import { isConflict, prepareConflict, type Conflict } from "./editConflict";
 import { ConflictReview } from "./ConflictReview";
 import { shortcut } from "./platform";
+import { invalidInput } from "./sql-input";
+import { QueryError } from "./QueryError";
 import "./edit.css";
 
 type Set<T> = Dispatch<SetStateAction<T>>;
@@ -82,12 +84,14 @@ function SqlFields({
   setCells,
   search,
   setSearch,
+  invalid,
 }: {
   edit: Edit;
   cells: Cell[];
   setCells: Set<Cell[]>;
   search: string;
   setSearch: (value: string) => void;
+  invalid?: string;
 }) {
   const filter = search.trim().toLowerCase();
   const patch = (index: number, change: Partial<Cell>) => {
@@ -137,6 +141,7 @@ function SqlFields({
         const props = {
           "aria-label": label,
           "data-edit-column": i,
+          "aria-invalid": invalid === label || undefined,
           value: cell.mode === "value" ? cell.text : "",
           placeholder:
             cell.mode === "null"
@@ -653,7 +658,8 @@ export function EditDialog({
   const [search, setSearch] = useState("");
   const [review, setReview] = useState<Difference[]>();
   const lastInput = useRef<HTMLElement | null>(null);
-  const jumpColumn = useRef(initial.column);
+  const [jump, setJump] = useState({ column: initial.column });
+  const [invalid, setInvalid] = useState<string>();
   const reviewButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const root = form.current;
@@ -662,8 +668,7 @@ export function EditDialog({
       reviewButton.current?.focus({ preventScroll: true });
       return;
     }
-    const column = jumpColumn.current;
-    jumpColumn.current = undefined;
+    const { column } = jump;
     if (column == null && lastInput.current?.isConnected) {
       lastInput.current.focus();
       return;
@@ -679,12 +684,19 @@ export function EditDialog({
     field.focus({ preventScroll: true });
     field.closest(".edit-column")?.scrollIntoView({ block: "nearest" });
     if (field.hasAttribute("data-edit-column")) field.select();
-  }, [initial, review]);
+  }, [initial, review, jump]);
   const [conflict, setConflict] = useState<Conflict>();
   const [stale, setStale] = useState(false);
   const { mode, target } = edit;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useLayoutEffect(() => {
+    if (!error || invalid || document.activeElement !== document.body) return;
+    const summary = form.current?.querySelector<HTMLElement>(
+      ".edit-error summary",
+    );
+    (summary ?? (review ? reviewButton.current : lastInput.current))?.focus();
+  }, [error, invalid, review]);
   const [discard, setDiscard] = useState(false);
   const isRedis = redis(p.engine);
   const isSql = sql(p.engine);
@@ -732,6 +744,7 @@ export function EditDialog({
   const noChange =
     !dirty && (mode === "ttl" || (mode === "update" && !addingMember));
   function reset() {
+    setInvalid(undefined);
     setCells(originalCells);
     setSource(originalSource);
     setState(originalState);
@@ -779,8 +792,16 @@ export function EditDialog({
         confirmed: true,
       };
       if (!deleting) {
-        if (isSql) request.data = sqlPatch;
-        else if (isRedis) request.data = redisData(edit, state);
+        if (isSql) {
+          const issue = invalidInput(p.engine, edit.columns, sqlPatch);
+          if (issue) {
+            setInvalid(issue.name);
+            setError(issue.error);
+            resume(issue.name);
+            return;
+          }
+          request.data = sqlPatch;
+        } else if (isRedis) request.data = redisData(edit, state);
         else {
           const doc = parseDocument(source);
           if (mode === "update" && pretty(doc._id) !== pretty(edit.doc?._id))
@@ -835,12 +856,12 @@ export function EditDialog({
   function resume(name?: string) {
     if (busy) return;
     if (name != null) {
-      jumpColumn.current = edit.columns.findIndex(
-        (column) => column.name === name,
-      );
+      setJump({
+        column: edit.columns.findIndex((column) => column.name === name),
+      });
       if (!name.toLowerCase().includes(search.trim().toLowerCase()))
         setSearch("");
-    }
+    } else setJump({ column: undefined });
     setReview(undefined);
   }
   return (
@@ -854,7 +875,10 @@ export function EditDialog({
           ref={form}
           className="edit-dialog"
           data-unsaved={dirty || busy}
-          onChange={() => setError("")}
+          onChange={() => {
+            setError("");
+            setInvalid(undefined);
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
@@ -904,6 +928,7 @@ export function EditDialog({
                   setCells={setCells}
                   search={search}
                   setSearch={setSearch}
+                  invalid={invalid}
                 />
               ) : (
                 <DocumentField
@@ -927,7 +952,11 @@ export function EditDialog({
           )}
           {error && (
             <div className="edit-error">
-              <ErrorBox error={error} />
+              {isSql ? (
+                <QueryError error={error} />
+              ) : (
+                <ErrorBox error={error} />
+              )}
             </div>
           )}
           {conflict ? (

@@ -155,6 +155,12 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
         await expect(field(d, "sku")).toBeFocused();
         await expect(field(d, "id")).toHaveCount(0);
         await expect(d.getByLabel("category 값 설정")).toHaveValue("null");
+        await field(d, "stock").fill("9개");
+        await btn(d, "변경 비교").click();
+        await expect(field(d, "stock")).toBeFocused();
+        await expect(d.getByRole("alert")).toContainText("stock · 정수");
+        await page.keyboard.insertText("17");
+        await expect(d.getByRole("alert")).toHaveCount(0);
         await field(d, "sku").fill(b);
         await field(d, "name").fill("Note XL");
         await btn(d, "변경 비교").click();

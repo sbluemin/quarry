@@ -7,6 +7,18 @@ const sqlServer =
   "Token error: 'Invalid column name 'total_amount'.' on server local executing  on line 2 (code: 207, state: 1, class: 16)";
 const query = "SELECT channel,\n  SUM(total_amount) AS revenue FROM orders;";
 
+it("summarizes duplicate keys without claiming the index is a column", () => {
+  const raw = "ERROR 1062 (23000): Duplicate entry 'A1' for key 'products.sku'";
+  expect(diagnostic("Server error: `" + raw + "': " + raw).summary).toBe(
+    "이미 사용 중인 키입니다 · products.sku",
+  );
+  expect(
+    diagnostic(
+      "Token error: 'Violation of UNIQUE KEY constraint 'IDX_SKU'.' on server local executing  on line 1 (code: 2627)",
+    ).summary,
+  ).toBe("이미 사용 중인 키입니다 · IDX_SKU");
+});
+
 it("identifies schema errors without repeating driver wrappers", () => {
   for (const raw of [wrapped, sqlServer]) {
     const report = diagnostic(raw);

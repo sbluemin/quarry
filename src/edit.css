@@ -135,11 +135,10 @@
   padding-bottom: 0;
 }
 .edit-dialog .edit-column.edited :is(input, textarea):not(:focus) {
-  border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
   background: color-mix(in srgb, var(--accent) 6%, var(--input));
 }
-.edit-dialog .edit-column.edited :is(b, .iconbtn) {
-  color: var(--accent);
+.edit-dialog .edit-column.edited b {
+  color: var(--ink);
 }
 .edit-dialog .edit-name {
   display: grid;

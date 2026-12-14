@@ -32,6 +32,13 @@ export function diagnostic(raw: string): Diagnostic {
   )[0];
   const line =
     Number(server?.[2] ?? / at line (\d+)\b/i.exec(message)?.[1]) || undefined;
+  const duplicate =
+    /^Duplicate entry .* for key '([^']+)'/is.exec(message) ??
+    /^(?:Violation of (?:UNIQUE KEY|PRIMARY KEY) constraint|Cannot insert duplicate key row .*? with unique index) '([^']+)'/is.exec(
+      message,
+    );
+  if (duplicate)
+    return { summary: "이미 사용 중인 키입니다 · " + duplicate[1], line };
   const column = /^(?:Unknown column|Invalid column name) '([^']+)'/i.exec(
     message,
   );

@@ -506,8 +506,13 @@ export function EditDialog({
             : undefined,
         confirmed: true,
       };
-      if (edit.listPosition && request.original)
+      if (edit.listPosition && request.original) {
         Object.assign(request.original, edit.listPosition);
+        // A value-only conflict can rebase the edit. The position proof
+        // still belongs to the snapshot from the first page read.
+        if (edit.listPosition.digest && initial.row?.[1] !== edit.row?.[1])
+          request.original.snapshotValue = initial.row?.[1];
+      }
       if (isRedis && mode === "delete") {
         if (!edit.keySnapshot) throw new Error("키를 다시 조회하세요.");
         request.original = {
@@ -918,7 +923,10 @@ export function EditDialog({
         <Confirm
           title="편집 닫기"
           action="변경 버리기"
-          onCancel={() => setDiscard(false)}
+          onCancel={() => {
+            setDiscard(false);
+            if (listMoved) setJump({ redisValue: true });
+          }}
           onOk={() => close(stale ? "stale" : undefined)}
           body={
             listMoved

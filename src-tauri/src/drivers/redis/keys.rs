@@ -292,9 +292,48 @@ pub(super) async fn browse(session: &Session, r: &Request, protect: bool) -> Res
         }
         "list" => {
             output.source_query = Some(format!("LRANGE {} {} {}", quoted(key), r.offset, end - 1));
-            let items: Vec<Reply> = session
-                .query(cmd("LRANGE").arg(key).arg(r.offset).arg(end - 1))
-                .await?;
+            // Read the page and its proof in one snapshot. Only the requested
+            // page and a fixed-size digest cross the network. A restricted ACL
+            // or a large list can still be browsed with ordinary LRANGE.
+            let snapshot = if protect && size <= 1000 {
+                let script = concat!(
+                    include_str!("snapshot.lua"),
+                    r#"
+local key = KEYS[1]
+if not bounded(key, 'list') then return nil end
+local items = redis.call('LRANGE', key, 0, -1)
+if #items ~= tonumber(ARGV[3]) then return nil end
+local page = {}
+for i = tonumber(ARGV[1]) + 1, math.min(#items, tonumber(ARGV[2])) do
+  page[#page+1] = items[i]
+end
+return {list_digest(items), page}
+"#
+                );
+                session
+                    .query::<Option<(String, Vec<Reply>)>>(
+                        cmd("EVAL_RO")
+                            .arg(script)
+                            .arg(1)
+                            .arg(key)
+                            .arg(r.offset)
+                            .arg(end)
+                            .arg(size),
+                    )
+                    .await
+                    .ok()
+                    .flatten()
+            } else {
+                None
+            };
+            let items = if let Some((digest, items)) = snapshot {
+                output.documents[0]["digest"] = json!(digest);
+                items
+            } else {
+                session
+                    .query::<Vec<Reply>>(cmd("LRANGE").arg(key).arg(r.offset).arg(end - 1))
+                    .await?
+            };
             output.rows = items
                 .into_iter()
                 .enumerate()
@@ -348,7 +387,11 @@ pub(super) async fn browse(session: &Session, r: &Request, protect: bool) -> Res
         }
         _ => unreachable!(),
     }
-    if protect && kind != "string" && size > output.rows.len() && size <= 1000 {
+    if protect
+        && !matches!(kind.as_str(), "string" | "list")
+        && size > output.rows.len()
+        && size <= 1000
+    {
         let script = concat!(
             include_str!("snapshot.lua"),
             "\nreturn fingerprint(KEYS[1], ARGV[1])"

@@ -473,7 +473,12 @@ export function Workspace(props: Props) {
       lastEntry: mode === "removeEntry" && metadata?.size === 1,
       listPosition:
         isRedis && kind === "list" && mode === "update" && selected && sel
-          ? listPosition(Number(metadata?.size), data.rows, sel.row)
+          ? listPosition(
+              Number(metadata?.size),
+              data.rows,
+              sel.row,
+              metadata?.digest as string | undefined,
+            )
           : undefined,
       keySnapshot:
         isRedis && mode === "delete"

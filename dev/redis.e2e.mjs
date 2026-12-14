@@ -492,8 +492,8 @@ for (const engine of ["redis", "redisCluster"]) {
           "RPUSH " +
             key +
             " " +
-            Array.from({ length: 28 }, (_, i) => "v" + (i + 1)).join(" ") +
-            " pending pending",
+            Array.from({ length: 27 }, (_, i) => "v" + (i + 1)).join(" ") +
+            " ready done done pending pending",
         );
         await page.setViewportSize({ width: 1024, height: 680 });
         await page.goto("/");
@@ -544,9 +544,10 @@ for (const engine of ["redis", "redisCluster"]) {
           await btn(d, "편집에 반영").click();
         }
         await query("LPUSH " + key + " inserted");
-        if (engine === "redis") await query("RPOP " + key);
-        const tail = () => query("LRANGE " + key + " 29 31");
+        await query("RPOP " + key);
+        const tail = () => query("LRANGE " + key + " 29 32");
         const original = await tail();
+        expect(original).toEqual([["ready"], ["done"], ["done"], ["pending"]]);
         await save.click();
         await expect(d.getByRole("alert")).toContainText("목록 길이");
         const draft = d.getByRole("textbox", { name: /내 입력/ });
@@ -561,6 +562,15 @@ for (const engine of ["redis", "redisCluster"]) {
         ).toEqual([true, 0, 9]);
         await draft.press("Control+Enter");
         await expect(save).toBeDisabled();
+        await btn(d, "닫고 다시 조회").click();
+        await expect(btn(page, "변경 버리기")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(draft).toBeFocused();
+        expect(
+          await draft.evaluate((e) =>
+            e.value.slice(e.selectionStart, e.selectionEnd),
+          ),
+        ).toBe("processed");
         await btn(d, "닫고 다시 조회").click();
         await btn(page, "변경 버리기").click();
         await expect(

@@ -352,6 +352,16 @@ async fn check_list_position_before_a_guarded_write_or_expiry_change() -> Result
         }
         let before = call(page()).await?;
         let deadline = &before.documents[0]["expiresAt"];
+        let digest = &before.documents[0]["digest"];
+        assert!(digest.is_string());
+        let last_page = || Request {
+            offset: 2,
+            limit: 1,
+            ..page()
+        };
+        let single = call(last_page()).await?;
+        assert_eq!(single.rows, vec![vec![json!(2), json!("pending")]]);
+        assert_eq!(&single.documents[0]["digest"], digest);
         let mut edit = list(
             "update",
             json!({"type":"list","index":2,"value":"processed","ttl":3600,"expiresAt":deadline}),
@@ -375,6 +385,10 @@ async fn check_list_position_before_a_guarded_write_or_expiry_change() -> Result
             assert_eq!(shifted.rows[2][1], "pending");
             let err = call(edit.clone()).await.unwrap_err();
             assert_eq!(dbtool_lib::ui_error(err)["current"]["listMoved"], true);
+            let mut proven = edit.clone();
+            proven.original = json!({"size":3,"index":2,"value":"pending","digest":digest});
+            let err = call(proven).await.unwrap_err();
+            assert_eq!(dbtool_lib::ui_error(err)["current"]["listMoved"], true);
             let unchanged = call(page()).await?;
             assert_eq!(unchanged.rows, shifted.rows);
             assert_eq!(&unchanged.documents[0]["expiresAt"], deadline);
@@ -384,6 +398,34 @@ async fn check_list_position_before_a_guarded_write_or_expiry_change() -> Result
         let updated = call(page()).await?;
         assert_eq!(updated.rows[2][1], "processed");
         assert!(updated.documents[0]["ttl"].as_i64().unwrap() > 3500);
+        // A second value conflict must still be reviewable after accepting
+        // the first. The page never included the independently changed head.
+        let mut rebase = list("update", json!({"type":"list","index":2,"value":"mine"}));
+        rebase.original =
+            json!({"size":3,"index":2,"value":"processed","digest":updated.documents[0]["digest"]});
+        for input in ["external", "다시 변경"] {
+            call(list(
+                "update",
+                json!({"type":"list","index":2,"value":input}),
+            ))
+            .await?;
+            let err = call(rebase.clone()).await.unwrap_err();
+            assert_eq!(dbtool_lib::ui_error(err)["current"]["value"], input);
+            rebase.original["snapshotValue"] = json!("processed");
+            rebase.original["value"] = json!(input);
+        }
+        call(list(
+            "update",
+            json!({"type":"list","index":0,"value":"changed elsewhere"}),
+        ))
+        .await?;
+        let err = call(rebase.clone()).await.unwrap_err();
+        assert_eq!(dbtool_lib::ui_error(err)["current"]["listMoved"], true);
+        let refreshed = call(last_page()).await?;
+        assert_eq!(refreshed.rows[0][1], "다시 변경");
+        rebase.original = json!({"size":3,"index":2,"value":"다시 변경","digest":refreshed.documents[0]["digest"]});
+        call(rebase).await?;
+        assert_eq!(call(last_page()).await?.rows[0][1], "mine");
         call(list("delete", Value::Null)).await?;
     }
     Ok(())
@@ -426,6 +468,8 @@ async fn compare_entries_before_applying_value_and_ttl() -> Result<()> {
             first.original = orig.clone();
             if kind == "list" {
                 first.original["size"] = page.documents[0]["size"].clone();
+                first.original["digest"] = page.documents[0]["digest"].clone();
+                assert!(first.original["digest"].is_string());
             }
             let mut second = first.clone();
             if kind == "zset" {

@@ -178,7 +178,9 @@ pub(super) async fn remove_entry(session: &Session, r: &Request) -> Result<Outpu
 // Keep the existence/type check, write and optional TTL in one single-key Lua
 // script, including on Cluster. Only Rust-selected command names are passed.
 // Key names, fields and values are always opaque RESP arguments.
-const APPLY: &str = r#"
+const APPLY: &str = concat!(
+    include_str!("snapshot.lua"),
+    r#"
 local key, op, expected = KEYS[1], ARGV[1], ARGV[2]
 local ttl, original, command = ARGV[3], ARGV[4], ARGV[5]
 local expiry = table.remove(ARGV)
@@ -191,11 +193,20 @@ else
     return redis.error_reply('WRONGTYPE Key type changed, refresh before editing')
   end
 end
--- Two adjacent list slots can contain identical values. Check the original
--- length and any visible boundary values before presenting either conflict
--- as a choice: a shifted index must never be rebound by accepting a new TTL.
+-- Check position before accepting any value or deadline change. For small
+-- lists, mask only the edited slot with its value at browse time. A change to
+-- that slot alone still goes through the regular conflict review below.
 if op == 'compare' and command == 'LSET' then
   if redis.call('LLEN', key) ~= tonumber(table.remove(ARGV)) then return -2 end
+  local digest = table.remove(ARGV)
+  if digest ~= '' then
+    if not bounded(key, 'list') then return -2 end
+    local items = redis.call('LRANGE', key, 0, -1)
+    local base = original
+    if table.remove(ARGV) == '1' then base = table.remove(ARGV) end
+    items[tonumber(ARGV[6])+1] = base
+    if list_digest(items) ~= digest then return -2 end
+  end
   local nearby = tonumber(table.remove(ARGV))
   for _ = 1, nearby do
     local value = table.remove(ARGV)
@@ -249,7 +260,8 @@ if command ~= '' then redis.call(command, key, unpack(ARGV, 6)) end
 if ttl == '-1' then redis.call('PERSIST', key)
 elseif ttl ~= '' then redis.call('EXPIRE', key, ttl) end
 return 1
-"#;
+"#
+);
 
 // Validate the requested position/identity as well as the previous value.
 fn original_value(r: &Request, kind: &str) -> Result<String> {
@@ -389,7 +401,7 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or_default();
-        ensure!(nearby.len() <= 2, "목록 비교 범위를 확인하세요.");
+        ensure!(nearby.len() <= 6, "목록 비교 범위를 확인하세요.");
         for row in nearby {
             let pos = row[0].as_u64().context("주변 항목의 위치를 확인하세요.")?;
             let value = row[1].as_str().context("주변 항목을 다시 확인하세요.")?;
@@ -399,7 +411,20 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
             );
             command.arg(pos).arg(value);
         }
-        command.arg(nearby.len()).arg(size);
+        command.arg(nearby.len());
+        let digest = r.original["digest"].as_str().unwrap_or_default();
+        if !digest.is_empty() {
+            ensure!(
+                digest.len() == 40 && size <= 1000,
+                "목록을 다시 조회하세요."
+            );
+            if let Some(base) = r.original["snapshotValue"].as_str() {
+                command.arg(base).arg(1);
+            } else {
+                command.arg(0);
+            }
+        }
+        command.arg(digest).arg(size);
     }
     command.arg(deadline(data)?);
     let reply: redis::Value = session.query(&command).await?;

@@ -168,6 +168,11 @@ export function RedisFields({
           {kind === "list" && !row && mode === "update" && (
             <p className="edit-hint">목록 끝에 값을 추가합니다.</p>
           )}
+          {edit.listPosition && !edit.listPosition.digest && (
+            <p className="edit-hint">
+              목록 길이와 현재 위치의 값, 주변의 짧은 값만 확인할 수 있습니다.
+            </p>
+          )}
           {!row &&
             mode === "update" &&
             (kind === "hash" || kind === "zset") && (

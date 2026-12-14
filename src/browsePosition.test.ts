@@ -31,15 +31,34 @@ describe("Redis list position checks", () => {
     expect(listPosition(33, rows, 3)).toEqual({
       size: 33,
       nearby: [
+        [29, "pending"],
         [28, "b"],
+        [31, "pending"],
         [32, "c"],
       ],
     });
     expect(listPosition(31, rows.slice(0, 4), 3)).toEqual({
       size: 31,
-      nearby: [[28, "b"]],
+      nearby: [
+        [29, "pending"],
+        [28, "b"],
+      ],
     });
-    expect(listPosition(33, rows, 1)).toEqual({ size: 33, nearby: [] });
+    expect(listPosition(33, rows, 1, "digest")).toEqual({
+      size: 33,
+      digest: "digest",
+    });
+    const repeated = [
+      [28, "ready"],
+      [29, "done"],
+      [30, "done"],
+      [31, "pending"],
+      [32, "pending"],
+    ];
+    expect(listPosition(33, repeated, 4).nearby).toEqual([
+      [31, "pending"],
+      [30, "done"],
+    ]);
   });
   it("skips unrelated binary or large values and bounds entirely repeated pages", () => {
     expect(
@@ -54,7 +73,10 @@ describe("Redis list position checks", () => {
         ],
         2,
       ).nearby,
-    ).toEqual([]);
+    ).toEqual([
+      [1, "x"],
+      [3, "x"],
+    ]);
     expect(
       listPosition(
         3,

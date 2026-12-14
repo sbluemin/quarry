@@ -1,27 +1,37 @@
 import type { GridData, Request } from "./core";
 import type { Selection } from "./Grid";
 
-// Redis lists have positions, not IDs. For a run of equal values, also
-// remember the visible boundary on each side, bounded to two small strings.
-export function listPosition(size: number, rows: unknown[][], at: number) {
+// A small Redis list has an atomic whole-list digest. For a large list
+// or restricted ACL, keep the adjacent entries and both sides of each
+// visible transition. One boundary alone can land on another equal value.
+export function listPosition(
+  size: number,
+  rows: unknown[][],
+  at: number,
+  digest?: string,
+) {
+  if (digest) return { size, digest };
   const nearby: [number, string][] = [];
   const value = rows[at]?.[1];
-  if (
-    typeof value === "string" &&
-    (rows[at - 1]?.[1] === value || rows[at + 1]?.[1] === value)
-  ) {
+  if (typeof value === "string") {
     for (const direction of [-1, 1]) {
       let pos = at + direction;
-      while (rows[pos]?.[1] === value && rows[pos + direction])
-        pos += direction;
-      const [index, entry] = rows[pos] ?? [];
-      if (
-        typeof index === "number" &&
-        typeof entry === "string" &&
-        entry.length <= 4096 &&
-        new TextEncoder().encode(entry).length <= 4096
-      )
-        nearby.push([index, entry]);
+      const positions = new Set([pos]);
+      if (rows[pos]?.[1] === value) {
+        while (rows[pos + direction]?.[1] === value) pos += direction;
+        positions.add(pos);
+        positions.add(pos + direction);
+      }
+      for (const position of positions) {
+        const [index, entry] = rows[position] ?? [];
+        if (
+          typeof index === "number" &&
+          typeof entry === "string" &&
+          entry.length <= 4096 &&
+          new TextEncoder().encode(entry).length <= 4096
+        )
+          nearby.push([index, entry]);
+      }
     }
   }
   return { size, nearby };

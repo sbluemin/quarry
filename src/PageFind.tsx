@@ -87,7 +87,7 @@ export function PageFind({
   );
   const n = documents?.count ?? matches.length;
   const current = Math.min(index, n - 1);
-  useEffect(() => {
+  useLayoutEffect(() => {
     input.current?.focus();
   }, []);
   useLayoutEffect(() => {

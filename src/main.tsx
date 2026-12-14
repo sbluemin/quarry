@@ -105,6 +105,7 @@ function App() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<Panel>("tree");
+  const [treeSearchRequest, requestTreeSearch] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [width, setWidth] = useState(() => load("sidewidth", 272));
   const [theme, setTheme] = useState<"light" | "dark">(() =>
@@ -221,13 +222,7 @@ function App() {
   function searchTree() {
     setPanel("tree");
     setCollapsed(false);
-    requestAnimationFrame(() => {
-      const field = document.getElementById(
-        "tree-search",
-      ) as HTMLInputElement | null;
-      field?.focus();
-      field?.select();
-    });
+    requestTreeSearch((n) => n + 1);
   }
   function reopen() {
     const [item, ...rest] = closed;
@@ -593,6 +588,7 @@ function App() {
       <aside className="sidebar" inert={collapsed}>
         <div className="side-inner" hidden={panel !== "tree"}>
           <Explorer
+            searchRequest={treeSearchRequest}
             profiles={profiles}
             groups={groups}
             notify={notify}

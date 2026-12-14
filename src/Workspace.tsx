@@ -449,12 +449,12 @@ export function Workspace(props: Props) {
       (lastRun.source !== text || lastRun.limit !== limit || error)
     );
   function findInPage() {
-    setFind(true);
-    requestAnimationFrame(() =>
-      box.current
-        ?.querySelector<HTMLInputElement>(".page-find input")
-        ?.select(),
-    );
+    const field =
+      box.current?.querySelector<HTMLInputElement>(".page-find input");
+    if (!field) return setFind(true);
+    // Select only the old query, before a fast typist can enter a new one.
+    field.focus();
+    field.select();
   }
   function closeFind() {
     setFind(false);

@@ -278,6 +278,7 @@ export function useExplorerCatalog(profiles: Profile[]) {
 
 export function Explorer(
   props: Actions & {
+    searchRequest: number;
     metadata: ReturnType<typeof useExplorerCatalog>;
     profiles: Profile[];
     add: (section?: string) => void;
@@ -418,6 +419,15 @@ export function Explorer(
     });
     return () => cancelAnimationFrame(frame);
   }, [reveal]);
+
+  // Wait for the sidebar to be visible, but never select newly typed text
+  // in a later frame. A pending jump to an earlier hit is now obsolete.
+  useLayoutEffect(() => {
+    if (!props.searchRequest) return;
+    setReveal(undefined);
+    input.current?.focus();
+    input.current?.select();
+  }, [props.searchRequest]);
 
   function reset() {
     setSearch("");

@@ -93,6 +93,31 @@ test("탐색기와 작업 탭 사이 포커스에 맞춰 새 콘솔의 연결과
   expect(calls.filter((c) => c.action === "execute")).toHaveLength(0);
 });
 
+test("표와 탐색기 찾기는 단축키 직후의 첫 글자를 보존하고 다시 열면 기존 검색어를 교체한다", async ({
+  page,
+  bridge,
+}) => {
+  await setup(page, bridge);
+  const w = await orders(page);
+  const find = w.getByRole("search").getByRole("textbox");
+  const tree = page.locator("#tree-search");
+  async function typeImmediately(key, field, prefix, suffix) {
+    await page.keyboard.press("ControlOrMeta+" + key);
+    await page.keyboard.insertText(prefix);
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => done())),
+    );
+    await page.keyboard.insertText(suffix);
+    await expect(field).toHaveValue(prefix + suffix);
+  }
+  await typeImmediately("f", find, "Q-10", "010");
+  await typeImmediately("f", find, "Q-10", "050");
+  await find.press("Escape");
+  await page.keyboard.press("ControlOrMeta+b");
+  await typeImmediately("k", tree, "Local ", "MySQL");
+  await typeImmediately("k", tree, "Local ", "MariaDB");
+});
+
 test("JSON 찾기의 이전 접두어 일치 행은 불일치 시 선택·복사하지 않는다", async ({
   page,
   bridge,
@@ -107,6 +132,7 @@ test("JSON 찾기의 이전 접두어 일치 행은 불일치 시 선택·복사
   const find = w.getByRole("search").getByRole("textbox");
   const copy = w.locator(".jsonview").getByRole("button", { name: /행 복사$/ });
   await find.pressSequentially("Q-10010");
+  await expect(find).toHaveValue("Q-10010");
   await expect(w.getByRole("status")).toContainText("일치 없음");
   await expect(copy).toHaveCount(0);
   await expect(w.locator(".json-entry[aria-current=true]")).toHaveCount(0);

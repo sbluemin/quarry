@@ -238,6 +238,47 @@ test("새 조건 탭과 최근 필터에서 방향키로 곧바로 결과를 탐
   await count(page, 0);
 });
 
+test("최근 필터 · 즉시 반환되는 조회는 표로, Esc는 최근 필터 버튼으로 돌아간다", async ({
+  page,
+  bridge,
+}) => {
+  await setup(page, bridge);
+  const w = await orders(page);
+  // Return an actual page without a second IPC round trip. This exposes the
+  // race with a disabled trigger losing focus on a later browser frame.
+  await page.evaluate(() => {
+    const api = window.__TAURI_INTERNALS__;
+    const invoke = api.invoke;
+    let cached;
+    api.invoke = async (command, args) => {
+      const match =
+        command === "run" && args.request?.filter === "channel = 'iOS'";
+      if (match && cached) return cached;
+      const response = await invoke(command, args);
+      if (match) cached = response;
+      return response;
+    };
+  });
+  await filter(page, "channel = 'iOS'");
+  await expect(cell(w, "Q-10001")).toHaveCount(0);
+  await expect(cell(w, "Q-10002")).toBeVisible();
+  await filter(page, "status = 'refunded'");
+  await count(page, 23);
+  const recent = btn(w, "최근 필터");
+  await recent.click();
+  await page.keyboard.press("Escape");
+  await expect(recent).toBeFocused();
+  await recent.press("Enter");
+  await page.keyboard.press("Enter");
+  await count(page, 100);
+  await expect(w.getByRole("grid")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(w.locator(".current-cell")).toHaveAttribute(
+    "data-grid-row",
+    "1",
+  );
+});
+
 test("차트 원본의 행 번호로 선택해도 원래 표에서 해당 행으로 이동한다", async ({
   page,
   bridge,

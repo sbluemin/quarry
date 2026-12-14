@@ -102,7 +102,9 @@ export function RecentFilters<T extends { filter: string }>({
               key={entry.filter}
               title={entry.filter || "필터 없음"}
               onClick={() => {
-                dismiss();
+                // Only cancellation returns focus to the trigger. A fast
+                // result can arrive before WebKit blurs that disabled button.
+                setOpen(false);
                 choose(entry);
               }}
             >

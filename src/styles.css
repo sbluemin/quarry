@@ -254,7 +254,6 @@ code {
   z-index: 5;
   cursor: col-resize;
 }
-.side-resize:hover,
 .resize-col:hover {
   background: var(--accent);
   opacity: 0.5;

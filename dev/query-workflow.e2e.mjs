@@ -542,7 +542,20 @@ test("저장본 · 행 제한만 다른 초안, 저장본, 수정한 사본을 �
   await list.click();
   await expect(limit).toHaveValue("25");
   await expect(page.locator(".tab")).toHaveCount(5);
-  await page.keyboard.press("ControlOrMeta+4");
+  await limit.selectOption("250");
+  await list.click();
+  await expect(limit).toHaveValue("25");
+  await quick(page, "최신 주문");
+  await expect(results).toHaveCount(4);
+  for (const [i, cap] of [100, 50, 250, 25].entries()) {
+    await expect(results.nth(i)).toHaveAttribute(
+      "title",
+      new RegExp(" · " + cap + "행(?: ·|$)"),
+    );
+  }
+  await jump.fill("최신 50행");
+  await expect(results).toHaveCount(1);
+  await jump.press("Enter");
   await expect(limit).toHaveValue("50");
   await page.keyboard.press("ControlOrMeta+2");
   await expect(limit).toHaveValue("100");
@@ -765,4 +778,58 @@ test("대화상자 · 마우스로 열고 Esc로 닫으면 호출 버튼에 복�
     await expect(trigger).toBeFocused();
   }
   await expect(page.locator(".snippet-open")).toHaveCount(1);
+});
+
+test("패널 크기 변경 · 커서와 선택 범위가 다음 실행까지 유지된다", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const sent = observeCommands(bridge);
+  const editor = await openMySQL(page),
+    work = space(page);
+  const sidebar = page.getByRole("separator", { name: "사이드바 너비" });
+  const pane = page.getByRole("separator", { name: "편집기 높이 조절" });
+  await sidebar.press("Home");
+  await expect(sidebar).toHaveAttribute("aria-valuenow", "208");
+  const lines = Array.from(
+    { length: 95 },
+    (_, i) => "SELECT " + (i + 1) + " AS sample;",
+  );
+  await replace(page, lines.join("\n"));
+  await editor.press("ControlOrMeta+Home");
+  await editor.press("ArrowDown");
+  await button(work, "현재 문장 선택").click();
+  const selection = () => page.evaluate(() => getSelection().toString());
+  await expect.poll(selection).toBe(lines[1]);
+  async function drag(handle, dx, dy) {
+    const rect = await handle.boundingBox();
+    const x = rect.x + rect.width / 2;
+    const y = dx ? 226 : rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 12 });
+    await page.mouse.up();
+    await expect
+      .poll(async () =>
+        Math.round((await handle.boundingBox())[dx ? "x" : "y"]),
+      )
+      .toBe(Math.round(dx ? rect.x + dx : rect.y + dy));
+    await expect(editor).toBeFocused();
+  }
+  await drag(sidebar, 192, 0);
+  await expect.poll(selection).toBe(lines[1]);
+  await drag(pane, 0, 60);
+  await expect.poll(selection).toBe(lines[1]);
+  expect(sent).toHaveLength(0);
+  await work.getByRole("button", { name: /^선택 실행/ }).click();
+  await expect(button(work, "2번째 줄로 이동")).toBeVisible();
+  await editor.press("ControlOrMeta+Home");
+  await editor.press("ArrowDown");
+  await drag(sidebar, -192, 0);
+  await expect.poll(selection).toBe("");
+  await page.keyboard.press("Alt+Enter");
+  await expect
+    .poll(() => sent.map((s) => s.query))
+    .toEqual([lines[1], lines[1]]);
 });

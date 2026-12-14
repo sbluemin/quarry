@@ -43,6 +43,9 @@ export function SidebarResize({
       }}
       onPointerDown={(e) => {
         if (e.button !== 0 || !e.isPrimary) return;
+        // WebKit can start a native text selection in the editor as this
+        // divider moves. Preserve the caret and the pending execution range.
+        e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = { x: e.clientX, width: clamp(width), value: width };
       }}

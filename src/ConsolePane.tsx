@@ -71,6 +71,8 @@ export function ConsolePane({
           title="드래그 또는 ↑ ↓로 높이 조절 · 두 번 클릭해서 자동 높이로 복원"
           onPointerDown={(e) => {
             if (e.button !== 0 || !e.isPrimary) return;
+            // Resizing must not turn selected SQL into a full-script run.
+            e.preventDefault();
             e.currentTarget.setPointerCapture(e.pointerId);
             drag.current = {
               id: e.pointerId,

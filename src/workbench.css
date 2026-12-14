@@ -8,9 +8,38 @@ main {
   font-weight: 590;
   color: var(--text);
 }
-.side-resize:hover {
-  background: var(--focus);
-  opacity: 0.75;
+.side-resize:focus-visible,
+.split:focus-visible {
+  outline: none;
+}
+.side-resize:is(:hover, :active, :focus-visible)::before,
+.side-resize:is(:hover, :active, :focus-visible)::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  right: 1px;
+  transform: translateY(-50%);
+  border-radius: 5px;
+}
+.side-resize::before {
+  width: 9px;
+  height: 26px;
+  background: var(--list-hover);
+}
+.side-resize:is(:hover, :active, :focus-visible)::after {
+  right: 4px;
+  width: 3px;
+  height: 3px;
+  background: var(--text);
+  box-shadow:
+    0 -6px var(--text),
+    0 6px var(--text);
+}
+.side-resize:focus-visible::before,
+.split:focus-visible svg {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
 }
 .add-source {
   background: transparent;
@@ -465,6 +494,12 @@ main {
   display: flex;
   min-width: 0;
   text-align: left;
+  white-space: pre;
+}
+.snippet .saved-name {
+  flex: 1;
+}
+.snippet .saved-name > .ell {
   white-space: pre;
 }
 .snippet .saved-name > mark {

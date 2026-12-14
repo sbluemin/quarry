@@ -113,6 +113,9 @@ export function Switcher({
       openSnapshots.add(s);
     }
   }
+  function rowLimit(limit?: number) {
+    return limit != null ? limit + "행" : "";
+  }
   const groups: Entry[] = [
     ...tabs.map((t, i) => ({
       title: t.title,
@@ -131,11 +134,9 @@ export function Switcher({
       status: [
         t.pinned ? "고정" : "",
         dirty[t.uid] ? "미저장" : "",
-        snapshotTabs.has(t.uid)
-          ? ["저장본", t.limit && t.limit + "행"].filter(Boolean).join(" · ")
-          : "",
-        t.bookmarkId && drafts.has(t.uid)
-          ? drafts.get(t.uid)?.limit + "행"
+        snapshotTabs.has(t.uid) ? "저장본" : "",
+        t.bookmarkId || t.copyOf
+          ? rowLimit(drafts.get(t.uid)?.limit ?? t.limit)
           : "",
         active === t.uid ? "현재 탭" : "",
       ]
@@ -158,10 +159,10 @@ export function Switcher({
             query: s.query,
             snapshotOf,
             status: snapshotOf
-              ? ["저장본", s.limit && s.limit + "행", "사본 열기"]
+              ? ["저장본", rowLimit(s.limit), "사본 열기"]
                   .filter(Boolean)
                   .join(" · ")
-              : undefined,
+              : rowLimit(s.limit),
             icon: Bookmark,
             detail: location(s).filter(Boolean).join(" · "),
             group: "저장한 쿼리",
@@ -189,10 +190,15 @@ export function Switcher({
     ? groups.filter((a) => !a.snapshotOf)
     : groups
         .filter((a) => {
-          const names = [a.title, a.detail, a.status, a.group]
-            .join(" ")
-            .toLowerCase();
-          const bodyTerms = terms.filter((t) => !names.includes(t));
+          const names = [a.title, a.detail, a.group].join(" ").toLowerCase();
+          const status = a.status || "";
+          // 50행 must not also select a copy limited to 250행.
+          const bodyTerms = terms.filter((t) => {
+            if (names.includes(t)) return false;
+            return /^\d+행$/.test(t)
+              ? !status.split(" ").includes(t)
+              : !status.includes(t);
+          });
           if (bodyTerms.length) {
             const sql = a.query?.toLowerCase();
             if (!sql || !bodyTerms.every((t) => sql.includes(t))) return false;

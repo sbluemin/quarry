@@ -1,5 +1,5 @@
 import { shortcut } from "./platform";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -26,7 +26,7 @@ export function PageFind({
   activeRow: number;
   entries?: string[];
   pending: boolean;
-  onMatch: (hit: Selection | undefined) => void;
+  onMatch: (hit: Selection | undefined, hasQuery?: boolean) => void;
   close: () => void;
 }) {
   const [text, setText] = useState("");
@@ -90,8 +90,8 @@ export function PageFind({
   useEffect(() => {
     input.current?.focus();
   }, []);
-  useEffect(() => {
-    if (documents) return onMatch(documents.at(current));
+  useLayoutEffect(() => {
+    if (documents) return onMatch(documents.at(current), !!text);
     const cell = matches[current],
       cols = data.columns.length;
     if (cell == null) return onMatch(undefined);

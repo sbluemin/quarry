@@ -23,6 +23,7 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type SyntheticEvent,
 } from "react";
 import {
   Database,
@@ -122,6 +123,7 @@ function App() {
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
   const [active, setActive] = useState("");
   const [focus, setFocus] = useState<Target>();
+  const [paused, setPaused] = useState<Target>();
   const [connection, setConnection] = useState<Profile>();
   const [addingTo, setAddingTo] = useState("");
   const [edit, setEdit] = useState<Edit>();
@@ -157,6 +159,17 @@ function App() {
   function select(t: Tab) {
     setActive(t.uid);
     setFocus(t);
+    setPaused(undefined);
+  }
+  // WebKit does not always focus a button on pointer down. Either input
+  // method can return the console target from the explorer to the workspace.
+  function resumeWorkspace(event: SyntheticEvent) {
+    if (
+      tab &&
+      focus !== tab &&
+      (event.target as Element).closest(".workspace:not([hidden])")
+    )
+      setFocus(tab);
   }
   function open(t: Target, browse?: BrowseSettings, independent = !!browse) {
     const old =
@@ -299,19 +312,27 @@ function App() {
       .startup()
       .then(([list, autoDemo]) => {
         setProfiles(list);
-        const last = load<Target | null>("last", null);
-        if (autoDemo)
+        const last = load<(Target & { filtered?: boolean }) | null>(
+          "last",
+          null,
+        );
+        const known =
+          last?.object &&
+          last.id.startsWith("demo-") &&
+          list.some((p) => p.id === last.id);
+        if (known && last.filtered) {
+          setPaused({
+            id: last.id,
+            database: last.database,
+            object: last.object,
+          });
+        } else if (autoDemo)
           open({
             id: "demo-13306",
             database: "quarry_demo",
             object: { name: "orders", schema: "", kind: "table" },
           });
-        else if (
-          last?.object &&
-          last.id.startsWith("demo-") &&
-          list.some((p) => p.id === last.id)
-        )
-          open(last);
+        else if (known) open(last);
       })
       .catch((e) => setError(String(e)))
       .finally(() => setReady(true));
@@ -319,11 +340,12 @@ function App() {
   useEffect(() => {
     if (!isTauri()) return;
     // Include edit dialogs and pending console operations without persisting any text.
-    let prev = false;
+    let pending: Element | null = null;
     function sync() {
-      const value = !!document.querySelector('[data-unsaved="true"]');
-      if (prev === value) return;
-      prev = value;
+      const prev = pending;
+      pending = document.querySelector('[data-unsaved="true"]');
+      const value = !!pending;
+      if (!!prev === value) return;
       void invoke("set_unsaved", { value }).catch((e) =>
         console.warn("종료 확인 설정 실패", e),
       );
@@ -331,6 +353,9 @@ function App() {
     const shell = document.querySelector(".shell");
     const observer = new MutationObserver((changes) => {
       if (
+        // Closing a nested dialog removes its form in one mutation on the
+        // parent. The form never gets a final data-unsaved=false attribute.
+        (pending && !pending.isConnected) ||
         changes.some(
           (c) =>
             c.type === "attributes" ||
@@ -361,16 +386,18 @@ function App() {
       console.warn("창 테마 적용 실패", err),
     );
   }, [theme]);
+  const filtered = !!tab?.browse?.filter;
   useEffect(() => {
     if (tab?.object)
       save(
         "last",
         tab.id.startsWith("demo-")
-          ? { id: tab.id, database: tab.database, object: tab.object }
+          ? { id: tab.id, database: tab.database, object: tab.object, filtered }
           : null,
       );
-    else if (ready && !tabs.some((t) => t.object)) save("last", null);
-  }, [active, ready, tabs.length]);
+    else if (ready && !paused && !tabs.some((t) => t.object))
+      save("last", null);
+  }, [active, ready, tabs.length, filtered, paused]);
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (document.querySelector("dialog[open], .tab-menu")) return;
@@ -616,7 +643,10 @@ function App() {
         )}
         <SidebarResize width={width} setWidth={setWidth} />
       </aside>
-      <main>
+      <main
+        onFocusCapture={resumeWorkspace}
+        onPointerDownCapture={resumeWorkspace}
+      >
         <ErrorBox error={error} />
         {!ready ? (
           <div className="center">
@@ -626,6 +656,8 @@ function App() {
           !tab && (
             <Welcome
               profiles={profiles}
+              paused={paused}
+              resume={open}
               console={openConsole}
               connect={(engine) => setConnection(initialProfile(engine))}
               demo={demo}

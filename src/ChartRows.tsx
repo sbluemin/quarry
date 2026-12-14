@@ -49,8 +49,10 @@ export function ChartRows({
     [data, group],
   );
   const caption = group.caption + (group.suffix ? " · " + group.suffix : "");
+  const oneRow =
+    selection && (!selection.anchor || selection.row === selection.anchor.row);
   function jump() {
-    if (selection && !selection.anchor)
+    if (oneRow)
       open({
         row: group.indices[selection.row],
         col: selection.col,
@@ -111,7 +113,7 @@ export function ChartRows({
           내보내기
         </button>
         <span className="spacer" />
-        <button onClick={jump} disabled={!selection || !!selection.anchor}>
+        <button onClick={jump} disabled={!oneRow}>
           <ArrowUpRight size={14} />
           표에서 보기
         </button>

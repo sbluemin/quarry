@@ -18,6 +18,8 @@ import "./welcome.css";
 
 type Props = {
   profiles: Profile[];
+  paused?: Target;
+  resume: (target: Target) => void;
   connect: (engine?: Engine) => void;
   console: (target: Target) => void;
   demo: () => void;
@@ -83,6 +85,8 @@ export function Welcome({
   profiles,
   connect,
   console: openConsole,
+  paused,
+  resume,
   demo,
   prepareDemo,
   help,
@@ -92,6 +96,7 @@ export function Welcome({
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const firstRun = profiles.length === 0;
+  const previous = profiles.find((p) => p.id === paused?.id);
   const canFilter = profiles.length > 6;
   const query = canFilter ? filter.trim().toLowerCase() : "";
   const terms = query.split(/\s+/);
@@ -179,6 +184,23 @@ export function Welcome({
           </>
         ) : (
           <>
+            {previous && paused?.object && (
+              <div className="resume-object">
+                <Brand engine={previous.engine} size={17} />
+                <div>
+                  <strong className="ell">
+                    {previous.name} ·{" "}
+                    {[paused.database, paused.object.schema, paused.object.name]
+                      .filter(Boolean)
+                      .join(".")}
+                  </strong>
+                  <p>이전 필터는 저장되지 않아 자동으로 조회하지 않았습니다.</p>
+                </div>
+                <button onClick={() => resume(paused)}>
+                  필터 없이 첫 페이지 열기
+                </button>
+              </div>
+            )}
             <div className="home-actions">
               <h2>새 콘솔 열기</h2>
               <small role="status">

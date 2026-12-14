@@ -236,6 +236,7 @@ export function Workspace(props: Props) {
     );
   }
   const [resumeFocus, setResumeFocus] = useState<"filter" | "grid">();
+  const focusAfterLookup = useRef(!!t.independent && !!t.browse);
   const [sort, setSort] = useState(t.browse?.sort ?? "");
   const [desc, setDesc] = useState(t.browse?.desc ?? false);
   const [pages, setPages] = useState([{ offset: 0, cursor: "" }]);
@@ -521,6 +522,7 @@ export function Workspace(props: Props) {
     applyFilter("");
   }
   function visit(item: Recent) {
+    focusAfterLookup.current = true;
     const sameOrder = item.order === order;
     revisit.current = sameOrder ? item.position : undefined;
     setFilter(item.filter);
@@ -572,6 +574,8 @@ export function Workspace(props: Props) {
   }
   async function run(request: Request, snapshot?: QuerySnapshot) {
     if (request.action === "browse") rememberPage();
+    const returnFocus = request.action === "browse" && focusAfterLookup.current;
+    focusAfterLookup.current = false;
     const destination = revisit.current;
     revisit.current = undefined;
     const id = uid();
@@ -601,6 +605,10 @@ export function Workspace(props: Props) {
       let restored: Selection | undefined;
       let reopen = false;
       if (request.action === "browse") {
+        if (returnFocus && document.activeElement === document.body) {
+          const hasRows = result.rows.length || result.documents.length;
+          setResumeFocus(hasRows && view === "grid" ? "grid" : "filter");
+        }
         const identity = pageIdentity(request);
         if (
           !isRedis &&
@@ -691,6 +699,8 @@ export function Workspace(props: Props) {
       }
     } catch (e) {
       if (running.current !== id) return;
+      if (returnFocus && document.activeElement === document.body)
+        setResumeFocus("filter");
       if (String(e) === "QUARRY_CONFIRM_REQUIRED" && snapshot)
         setConfirm(snapshot);
       else {
@@ -1439,13 +1449,17 @@ export function Workspace(props: Props) {
           entries={view === "json" ? json().entries : undefined}
           pending={!!job}
           close={closeFind}
-          onMatch={(hit) => {
+          onMatch={(hit, hasQuery) => {
             if (hit)
               setSel(
                 view === "json"
                   ? { row: hit.row, col: sel?.col ?? 0, reveal: true }
                   : hit,
               );
+            // A match on a shorter prefix is no longer safe to copy after
+            // typing the rest of an order number or changing case options.
+            else if (view === "json" && (hasQuery || searchMatch))
+              setSel(undefined);
             setMatch((old) =>
               hit ? { ...hit, seq: (old?.seq ?? 0) + 1 } : undefined,
             );

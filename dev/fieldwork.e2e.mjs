@@ -330,7 +330,11 @@ test("MongoDB JSON에서 중첩 필드를 찾고 해당 문서만 복사, 페이
   await expect(entry.locator("mark")).toBeInViewport();
   await button(w, "대소문자 구분").click();
   await expect(w.getByRole("status")).toContainText("일치 없음");
+  await expect(entry).toHaveCount(0);
   await expect(entry.locator("mark")).toHaveCount(0);
+  await expect(button(json, "156행 복사")).toHaveCount(0);
+  await input.fill("Q-10156");
+  await expect(entry.locator("mark")).toHaveText("Q-10156");
   await input.press("Escape");
   await button(json, "156행 복사").click();
   expect(JSON.parse(await readClipboard()).orderNo).toBe("Q-10156");

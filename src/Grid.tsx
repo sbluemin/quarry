@@ -1,5 +1,6 @@
 import { shortcut } from "./platform";
 import {
+  memo,
   useEffect,
   useEffectEvent,
   useId,
@@ -385,7 +386,10 @@ function RangeSummary({
     </div>
   );
 }
-export function Grid({
+// The console can update on every keystroke above an unchanged result
+// containing thousands of visible cells. Let scrolling and selection update
+// the grid without repeating that work for an editor-only change.
+export const Grid = memo(function Grid({
   layout,
   empty,
   engine,
@@ -1276,7 +1280,7 @@ export function Grid({
       )}
     </>
   );
-}
+});
 function formattedValue(value: unknown) {
   if (value && typeof value === "object") return pretty(value);
   if (typeof value === "string" && /^\s*[\[{]/.test(value)) {

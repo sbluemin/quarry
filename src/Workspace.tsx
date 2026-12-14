@@ -4,6 +4,7 @@ import { useTabStrip, scrollTabs } from "./useTabStrip";
 import { shortcut, platform } from "./platform";
 import {
   Activity,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -284,6 +285,21 @@ export function Workspace(props: Props) {
   const [formats, setFormats] = useState<Record<number, string[]>>({});
   const thousands = formats[resultIndex] ?? noFormats;
   const [inspect, setInspect] = useState(false);
+  const openInspector = useCallback(() => setInspect(true), []);
+  const toggleThousands = useCallback(
+    (name: string) => {
+      setFormats((prev) => {
+        const list = prev[resultIndex] ?? noFormats;
+        return {
+          ...prev,
+          [resultIndex]: list.includes(name)
+            ? list.filter((s) => s !== name)
+            : [...list, name],
+        };
+      });
+    },
+    [resultIndex],
+  );
   const [exporting, setExporting] = useState(false);
   const [group, setGroup] = useState<ChartModel["bars"][number]>();
   const [find, setFind] = useState(false);
@@ -1558,23 +1574,16 @@ export function Workspace(props: Props) {
               <>
                 <Grid
                   layout={layout?.grid}
-                  empty={emptyPage}
+                  empty={count ? undefined : emptyPage}
                   searchMatch={searchMatch}
                   data={data}
                   engine={p.engine}
                   foreignKeys={
                     isSql && editingObject ? out.foreignKeys : undefined
                   }
-                  follow={follow}
+                  follow={isSql && editingObject ? follow : undefined}
                   thousands={describe ? noFormats : thousands}
-                  toggleThousands={(name) =>
-                    setFormats((prev) => ({
-                      ...prev,
-                      [resultIndex]: thousands.includes(name)
-                        ? thousands.filter((s) => s !== name)
-                        : [...thousands, name],
-                    }))
-                  }
+                  toggleThousands={toggleThousands}
                   edit={canEdit ? () => change("update") : undefined}
                   condition={draft.trim()}
                   filter={
@@ -1592,7 +1601,7 @@ export function Workspace(props: Props) {
                   onSort={editingObject && !isRedis ? sortOn : undefined}
                   selection={sel}
                   select={setSel}
-                  inspect={() => setInspect(true)}
+                  inspect={openInspector}
                   notify={notify}
                 />
                 {inspect && sel && row && (

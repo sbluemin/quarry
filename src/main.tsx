@@ -15,6 +15,9 @@ import { Titlebar } from "./Titlebar";
 import { DemoGuide, Welcome } from "./Welcome";
 import { createRoot } from "react-dom/client";
 import {
+  lazy,
+  Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -64,7 +67,6 @@ import { Explorer, useExplorerCatalog } from "./Explorer";
 import { useSections } from "./useSections";
 import { Connection } from "./Connection";
 import { EditDialog } from "./EditDialog";
-import { Workspace } from "./Workspace";
 import "./themes.css";
 import "./styles.css";
 import "./workbench.css";
@@ -72,6 +74,12 @@ import "./shell.css";
 import "./motion.css";
 
 type Panel = "tree" | "saved" | "history";
+
+// Load the query languages and grid when there is a workspace to show.
+// Managing connections or configuring MCP needs only the shell.
+const Workspace = lazy(async () => ({
+  default: (await import("./Workspace")).Workspace,
+}));
 
 // WebKit doesn't focus a button on click. Give the native dialog a return
 // target even when the user opens a guide with a mouse and closes it with Esc.
@@ -140,11 +148,11 @@ function App() {
   const tab = tabs.find((t) => t.uid === active);
   const profile = (id?: string) => profiles.find((p) => p.id === id);
   const p = profile(tab?.id);
-  function notify(text: string) {
+  const notify = useCallback((text: string) => {
     setToast(text);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setToast(""), 3600);
-  }
+  }, []);
   const groups = useSections(profiles, notify);
   function select(t: Tab) {
     setActive(t.uid);
@@ -627,68 +635,76 @@ function App() {
             />
           )
         )}
-        {tabs.map((t) => {
-          const c = profile(t.id);
-          if (!c) return null;
-          return (
-            <Workspace
-              key={t.uid}
-              t={t}
-              p={c}
-              active={active === t.uid}
-              theme={theme}
-              autoAssist={autoAssist}
-              objects={metadata.catalog.get(c)?.objects.get(t.database)}
-              pageSize={t.browse?.limit ?? t.limit ?? pageSize}
-              revision={refresh.key === objectKey(t) ? refresh.seq : 0}
-              edit={setEdit}
-              notify={notify}
-              openConsole={openConsole}
-              openRelated={open}
-              rememberBrowse={(browse) =>
-                setTabs((prev) =>
-                  prev.map((item) =>
-                    item.uid === t.uid ? { ...item, browse } : item,
-                  ),
-                )
-              }
-              configure={() => setConnection(c)}
-              record={(s) => setHistory((prev) => [s, ...prev].slice(0, 100))}
-              busy={(v) => setBusy((prev) => ({ ...prev, [t.uid]: v }))}
-              dirty={(v) =>
-                setDirty((prev) =>
-                  prev[t.uid] === v ? prev : { ...prev, [t.uid]: v },
-                )
-              }
-              bookmark={(s) => {
-                const bookmarkId = t.bookmarkId ?? uid();
-                const ok = storeSnippets([
-                  { ...s, bookmarkId },
-                  ...saved.filter((a) => a.bookmarkId !== bookmarkId),
-                ]);
-                if (!ok) return false;
-                setTabs((prev) =>
-                  prev.map((a) =>
-                    a.uid === t.uid
-                      ? {
-                          ...a,
-                          title: s.label,
-                          bookmarkId,
-                          text: s.query,
-                          limit: s.limit,
-                        }
-                      : a,
-                  ),
-                );
-                notify("‘" + s.label + "’ 쿼리를 저장했습니다.");
-                setPanel("saved");
-                setCollapsed(false);
-                return ok;
-              }}
-              refreshTree={() => setRevision((x) => x + 1)}
-            />
-          );
-        })}
+        <Suspense
+          fallback={
+            <div className="center">
+              <Spinner />
+            </div>
+          }
+        >
+          {tabs.map((t) => {
+            const c = profile(t.id);
+            if (!c) return null;
+            return (
+              <Workspace
+                key={t.uid}
+                t={t}
+                p={c}
+                active={active === t.uid}
+                theme={theme}
+                autoAssist={autoAssist}
+                objects={metadata.catalog.get(c)?.objects.get(t.database)}
+                pageSize={t.browse?.limit ?? t.limit ?? pageSize}
+                revision={refresh.key === objectKey(t) ? refresh.seq : 0}
+                edit={setEdit}
+                notify={notify}
+                openConsole={openConsole}
+                openRelated={open}
+                rememberBrowse={(browse) =>
+                  setTabs((prev) =>
+                    prev.map((item) =>
+                      item.uid === t.uid ? { ...item, browse } : item,
+                    ),
+                  )
+                }
+                configure={() => setConnection(c)}
+                record={(s) => setHistory((prev) => [s, ...prev].slice(0, 100))}
+                busy={(v) => setBusy((prev) => ({ ...prev, [t.uid]: v }))}
+                dirty={(v) =>
+                  setDirty((prev) =>
+                    prev[t.uid] === v ? prev : { ...prev, [t.uid]: v },
+                  )
+                }
+                bookmark={(s) => {
+                  const bookmarkId = t.bookmarkId ?? uid();
+                  const ok = storeSnippets([
+                    { ...s, bookmarkId },
+                    ...saved.filter((a) => a.bookmarkId !== bookmarkId),
+                  ]);
+                  if (!ok) return false;
+                  setTabs((prev) =>
+                    prev.map((a) =>
+                      a.uid === t.uid
+                        ? {
+                            ...a,
+                            title: s.label,
+                            bookmarkId,
+                            text: s.query,
+                            limit: s.limit,
+                          }
+                        : a,
+                    ),
+                  );
+                  notify("‘" + s.label + "’ 쿼리를 저장했습니다.");
+                  setPanel("saved");
+                  setCollapsed(false);
+                  return ok;
+                }}
+                refreshTree={() => setRevision((x) => x + 1)}
+              />
+            );
+          })}
+        </Suspense>
         <div className="statusbar">
           {p ? (
             <>

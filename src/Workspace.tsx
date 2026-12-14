@@ -117,7 +117,7 @@ type Props = {
   revision: number;
   insertedHere: boolean;
   reselectHere: boolean;
-  dirty: (v: boolean) => void;
+  draft: (text?: string) => void;
   edit: (v: Edit) => void;
   notify: (s: string) => void;
   openConsole: (t: Target, query?: string, limit?: number) => void;
@@ -234,7 +234,7 @@ export function Workspace(props: Props) {
   const savedText = useRef(t.text ?? "");
   function markSaved() {
     savedText.current = text;
-    props.dirty(false);
+    props.draft();
   }
   const editor = useRef<EditorHandle>(null);
   const [expanded, setExpanded] = useState(false);
@@ -1299,7 +1299,7 @@ export function Workspace(props: Props) {
               value={text}
               onChange={(value) => {
                 setText(value);
-                props.dirty(value !== savedText.current);
+                props.draft(value !== savedText.current ? value : undefined);
               }}
               selectionChanged={setHasSelection}
               onStatementMiss={() =>

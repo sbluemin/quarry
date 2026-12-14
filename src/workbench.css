@@ -566,6 +566,22 @@ main {
   font-size: 13px;
   font-weight: 520;
 }
+.switcher [role="option"]:has(.switch-query) {
+  flex-wrap: wrap;
+  height: auto;
+  row-gap: 4px;
+  padding-block: 8px;
+}
+.switcher [role="option"]:has(.switch-query) > span.ell {
+  flex: 1 1 0;
+}
+.switch-query {
+  flex: 0 0 100%;
+  padding-left: 24px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
 .switcher .switch-status {
   margin-left: auto;
   flex: none;

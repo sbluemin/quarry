@@ -166,3 +166,51 @@ test("원본과 사본을 분리하고 취소·갱신·재시작해도 각 내�
   await expect(limit).toHaveValue("25");
   expect(sent).toEqual([]);
 });
+
+async function quick(page, term) {
+  await page.keyboard.press("ControlOrMeta+p");
+  const input = page.getByRole("combobox", { name: "탭, 쿼리 및 작업 찾기" });
+  await input.fill(term);
+  return input;
+}
+test("빠른 전환 · 검색된 본문과 열리는 미저장 콘솔 및 원래 저장본이 일치한다", async ({
+  page,
+  bridge,
+}) => {
+  const run = bridge.invoke,
+    sent = [];
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      sent.push(args.request.query);
+    return run(cmd, args);
+  };
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const editor = await openMySQL(page);
+  await replace(page, sales("paid"));
+  await saveQuery(page, "채널별 결제액");
+  await replace(page, sales("shipped"));
+  await page.keyboard.press("ControlOrMeta+t");
+  await expect(page.locator(".tab.active")).toContainText("콘솔 2");
+  await replace(page, "SELECT '문서대조-912' AS note;");
+  const input = await quick(page, "채널별 paid");
+  const match = page.getByRole("option", { name: /채널별 결제액/ });
+  await expect(match).toHaveCount(1);
+  await expect(match).toContainText("저장본");
+  await expect(match.locator("code mark")).toHaveText("paid");
+  await input.press("Enter");
+  await expect(page.locator(".tab.active")).toContainText("사본");
+  await expect(editor).toContainText("'paid'");
+  await quick(page, "mysql shipped");
+  await expect(match).toContainText("미저장");
+  await expect(match.locator("code mark")).toHaveText("shipped");
+  await input.press("Enter");
+  await expect(editor).toContainText("'shipped'");
+  await quick(page, "문서대조-912");
+  await input.press("Enter");
+  await expect(editor).toContainText("문서대조-912");
+  await editor.press("ControlOrMeta+w");
+  await button(page.getByRole("dialog"), "저장하지 않고 닫기").click();
+  await quick(page, "문서대조-912");
+  await expect(page.getByRole("dialog").getByRole("option")).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+});

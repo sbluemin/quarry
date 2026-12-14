@@ -11,6 +11,7 @@ import {
   Table2,
 } from "lucide-react";
 import { Modal } from "./ui";
+import { snippetPreview } from "./SearchPreview";
 import { type Profile, type Tab, type Snippet, redis } from "./core";
 import { hasMember, type Section } from "./sections";
 
@@ -34,11 +35,14 @@ type Entry = {
   icon?: LucideIcon;
   tab?: Tab;
   query?: string;
+  bodyTerms?: string[];
+  snapshotOf?: string;
   p?: Profile;
   run: () => void;
 };
 export function Switcher({
   tabs,
+  drafts,
   profile,
   folders,
   active,
@@ -50,12 +54,13 @@ export function Switcher({
   close,
 }: {
   tabs: Tab[];
+  drafts: ReadonlyMap<string, string>;
   folders: Section[];
   profile: (id: string) => Profile | undefined;
   active: string;
   dirty: Record<string, boolean>;
   saved: Snippet[];
-  open: (s: Snippet) => void;
+  open: (s: Snippet, separate?: boolean) => void;
   select: (t: Tab) => void;
   actions: {
     icon: LucideIcon;
@@ -84,13 +89,14 @@ export function Switcher({
     }
     return names;
   }
+  const savedTabs = new Map(
+    tabs.filter((t) => t.bookmarkId).map((t) => [t.bookmarkId, t.uid]),
+  );
   const groups: Entry[] = [
     ...tabs.map((t, i) => ({
       title: t.title,
       tab: t,
-      query: t.bookmarkId
-        ? saved.find((s) => s.bookmarkId === t.bookmarkId)?.query
-        : undefined,
+      query: !t.object ? (drafts.get(t.uid) ?? t.text) : undefined,
       detail: location(
         t,
         t.browse?.filter ||
@@ -114,19 +120,24 @@ export function Switcher({
       run: () => select(t),
     })),
     ...saved
-      .filter(
-        (s) =>
-          !!profile(s.id) && !tabs.some((t) => t.bookmarkId === s.bookmarkId),
-      )
-      .map((s) => ({
-        title: s.label,
-        query: s.query,
-        icon: Bookmark,
-        detail: location(s).filter(Boolean).join(" · "),
-        group: "저장한 쿼리",
-        p: profile(s.id),
-        run: () => open(s),
-      })),
+      .filter((s) => profile(s.id))
+      .flatMap((s) => {
+        const snapshotOf = savedTabs.get(s.bookmarkId);
+        if (snapshotOf && !drafts.has(snapshotOf)) return [];
+        return [
+          {
+            title: s.label,
+            query: s.query,
+            snapshotOf,
+            status: snapshotOf ? "저장본 · 사본 열기" : undefined,
+            icon: Bookmark,
+            detail: location(s).filter(Boolean).join(" · "),
+            group: "저장한 쿼리",
+            p: profile(s.id),
+            run: () => open(s, !!snapshotOf),
+          },
+        ];
+      }),
     ...actions.map((a) => ({ ...a, detail: "", group: "작업" })),
   ];
   const search = term.toLowerCase().trim();
@@ -140,19 +151,25 @@ export function Switcher({
     return 3;
   }
   const sections = ["열린 탭", "저장한 쿼리", "작업"];
+  // Prefer the live tab. A match found only in its last saved version
+  // must never take the user to different text or replace a draft.
+  const matchedTabs = new Set<string>();
   const matches = !search
-    ? groups
+    ? groups.filter((a) => !a.snapshotOf)
     : groups
         .filter((a) => {
+          if (a.snapshotOf && matchedTabs.has(a.snapshotOf)) return false;
           const names = [a.title, a.detail, a.status, a.group]
             .join(" ")
             .toLowerCase();
-          let sql: string | undefined;
-          return terms.every(
-            (t) =>
-              names.includes(t) ||
-              (sql ??= a.query?.toLowerCase() ?? "").includes(t),
-          );
+          const bodyTerms = terms.filter((t) => !names.includes(t));
+          if (bodyTerms.length) {
+            const sql = a.query?.toLowerCase();
+            if (!sql || !bodyTerms.every((t) => sql.includes(t))) return false;
+            a.bodyTerms = bodyTerms;
+          }
+          if (a.tab) matchedTabs.add(a.tab.uid);
+          return true;
         })
         .sort((a, b) =>
           a.group === b.group
@@ -192,7 +209,7 @@ export function Switcher({
           <input
             ref={ref}
             aria-label="탭, 쿼리 및 작업 찾기"
-            placeholder="탭 이름, 연결, 저장한 쿼리 또는 작업 검색"
+            placeholder="탭 이름, 연결, 쿼리 본문 또는 작업 검색"
             autoComplete="off"
             spellCheck={false}
             value={term}
@@ -251,7 +268,12 @@ export function Switcher({
                 role="option"
                 id={"switch-" + i}
                 aria-selected={selected === i}
-                aria-label={[a.title, a.detail, a.status]
+                aria-label={[
+                  a.title,
+                  a.detail,
+                  a.status,
+                  a.bodyTerms?.join(" "),
+                ]
                   .filter(Boolean)
                   .join(" ")}
                 title={[a.title, a.detail, a.status]
@@ -273,6 +295,11 @@ export function Switcher({
                 <span className="ell">{highlight(a.detail)}</span>
                 {a.status && <span className="switch-status">{a.status}</span>}
                 {a.shortcut && <kbd>{shortcut(a.shortcut)}</kbd>}
+                {a.bodyTerms && a.query && (
+                  <code className="ell switch-query">
+                    {snippetPreview(a.query, a.bodyTerms)}
+                  </code>
+                )}
               </button>
             </div>
           ))}

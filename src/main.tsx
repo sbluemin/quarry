@@ -145,7 +145,13 @@ function App() {
     if (origin?.isConnected && document.activeElement === document.body)
       origin.focus({ preventScroll: true });
   }, [edit]);
-  const [switching, setSwitching] = useState(false);
+  // An editor can change on every keystroke. Snapshot unsaved text only
+  // when opening the switcher, never in persistent or closed-tab state.
+  const drafts = useRef(new Map<string, string>());
+  const [switching, setSwitching] = useState<ReadonlyMap<string, string>>();
+  function showSwitcher() {
+    setSwitching(new Map(drafts.current));
+  }
   const [mcp, setMcp] = useState(false);
   const [settings, setSettings] = useState(false);
   const [demoGuide, setDemoGuide] = useState(false);
@@ -229,6 +235,7 @@ function App() {
     query?: string,
     limit?: number,
     snippet?: Snippet,
+    title?: string,
   ) {
     if (snippet?.bookmarkId) {
       const existing = tabs.find((a) => a.bookmarkId === snippet.bookmarkId);
@@ -246,7 +253,9 @@ function App() {
       uid: uid(),
       id: c.id,
       database: target?.id === c.id ? target.database : c.database,
-      title: snippet?.bookmarkId ? snippet.label : "콘솔 " + ++count.current,
+      title:
+        title ??
+        (snippet?.bookmarkId ? snippet.label : "콘솔 " + ++count.current),
       priorIssue: snippet?.issue,
       bookmarkId: snippet?.bookmarkId,
       limit,
@@ -255,7 +264,9 @@ function App() {
     setTabs((prev) => [...prev, item]);
     select(item);
   }
-  function openSnippet(s: Snippet) {
+  function openSnippet(s: Snippet, separate = false) {
+    if (separate)
+      return openConsole(s, s.query, s.limit, undefined, s.label + " · 사본");
     openConsole(s, s.query, s.limit, s);
   }
   function searchTree() {
@@ -296,6 +307,7 @@ function App() {
       setClosed((prev) => [...closing, ...prev].slice(0, 10));
     } else setClosed((prev) => prev.filter((item) => !by(item)));
     const remaining = tabs.filter((t) => !by(t));
+    for (const t of tabs) if (by(t)) drafts.current.delete(t.uid);
     if (tab && by(tab)) {
       const next = remaining[Math.min(remaining.length - 1, tabs.indexOf(tab))];
       if (next) select(next);
@@ -468,7 +480,7 @@ function App() {
       }
       if (["k", "t", "b", "w", ",", "n", "p"].includes(k)) {
         e.preventDefault();
-        if (k === "p") setSwitching(true);
+        if (k === "p") showSwitcher();
         if (k === "k") searchTree();
         if (k === "t") openConsole();
         if (k === "b") setCollapsed(!collapsed);
@@ -600,7 +612,7 @@ function App() {
           canReopen: !!closed.length,
         }}
         toggleSidebar={() => setCollapsed(!collapsed)}
-        openSwitcher={() => setSwitching(true)}
+        openSwitcher={showSwitcher}
       />
       <nav className="rail">
         {(
@@ -760,11 +772,14 @@ function App() {
                 configure={() => setConnection(c)}
                 record={(s) => setHistory((prev) => [s, ...prev].slice(0, 100))}
                 busy={(v) => setBusy((prev) => ({ ...prev, [t.uid]: v }))}
-                dirty={(v) =>
+                draft={(value) => {
+                  if (value === undefined) drafts.current.delete(t.uid);
+                  else drafts.current.set(t.uid, value);
+                  const v = value !== undefined;
                   setDirty((prev) =>
                     prev[t.uid] === v ? prev : { ...prev, [t.uid]: v },
-                  )
-                }
+                  );
+                }}
                 saved={saved}
                 bookmark={(s) => {
                   const bookmarkId = s.bookmarkId ?? uid();
@@ -826,7 +841,7 @@ function App() {
           <button
             className="plain tab-count"
             title={shortcut("빠른 전환 (⌘P)")}
-            onClick={() => setSwitching(true)}
+            onClick={showSwitcher}
           >
             {tabs.length}개 탭
           </button>
@@ -929,6 +944,7 @@ function App() {
       {switching && (
         <Switcher
           tabs={tabs}
+          drafts={switching}
           folders={groups.sections}
           active={active}
           dirty={dirty}
@@ -936,7 +952,7 @@ function App() {
           select={select}
           open={openSnippet}
           profile={profile}
-          close={() => setSwitching(false)}
+          close={() => setSwitching(undefined)}
           actions={[
             {
               icon: Search,

@@ -6,6 +6,16 @@
   padding-inline: 8px;
   gap: 5px;
 }
+.grid .g-row > [data-frozen] {
+  position: sticky;
+  z-index: 1;
+}
+.grid .g-row > .g-index {
+  z-index: 2;
+}
+.grid .g-head [data-frozen] button {
+  font-weight: 610;
+}
 .grid .g-head .in-range {
   background: var(--cell-selection);
 }

@@ -27,6 +27,8 @@ import {
   Copy,
   Hash,
   KeyRound,
+  Pin,
+  PinOff,
   Pencil,
   Trash2,
   Type,
@@ -68,6 +70,7 @@ import {
   useResultScroll,
   type GridLayout,
   type ResultPosition,
+  frozenOffsets,
 } from "./resultLayout";
 import "./grid.css";
 
@@ -527,9 +530,13 @@ export function Grid({
   const [manual, setManual] = useState<Map<string, number>>(
     () => layout?.widths ?? new Map(),
   );
+  const [frozen, setFrozen] = useState<string[]>(() => layout?.frozen ?? []);
   useLayoutEffect(() => {
-    if (layout) layout.widths = manual;
-  }, [layout, manual]);
+    if (layout) {
+      layout.widths = manual;
+      layout.frozen = frozen;
+    }
+  }, [layout, manual, frozen]);
   const [fontsReady, setFontsReady] = useState(false);
   useLayoutEffect(() => {
     // The first result can arrive while the bundled fonts are still loading.
@@ -594,6 +601,15 @@ export function Grid({
       };
     },
   });
+  const offsets = frozenOffsets(widths, v.scrollRect?.width ?? 0);
+  const samePrefix = frozen.every((name, i) => columns[i]?.name === name);
+  const fixed = samePrefix ? Math.min(frozen.length, offsets.length) : 0;
+  const fixedWidth = fixed ? offsets[fixed - 1] + widths[fixed] : indexWidth;
+  const sticky = offsets.slice(0, fixed).map((left) => ({ left }));
+  function freeze(count: number) {
+    setFrozen(columns.slice(0, count).map((c) => c.name));
+    if (scroller.current) scroller.current.scrollLeft = 0;
+  }
   function reveal({ row, col }: Point) {
     const root = scroller.current;
     // Headers exist even if the row has not been virtualized into view yet.
@@ -602,13 +618,15 @@ export function Grid({
       return;
     const rect = head.getBoundingClientRect();
     const left = root.getBoundingClientRect().left;
-    if (
-      rect.left < left + indexWidth ||
-      rect.width > root.clientWidth - indexWidth
-    )
-      root.scrollLeft += rect.left - left - indexWidth;
-    else if (rect.right > left + root.clientWidth)
-      root.scrollLeft += rect.right - left - root.clientWidth;
+    if (col >= fixed) {
+      if (
+        rect.left < left + fixedWidth ||
+        rect.width > root.clientWidth - fixedWidth
+      )
+        root.scrollLeft += rect.left - left - fixedWidth;
+      else if (rect.right > left + root.clientWidth)
+        root.scrollLeft += rect.right - left - root.clientWidth;
+    }
     v.scrollToIndex(row, { align: "auto" });
   }
   useLayoutEffect(() => {
@@ -628,12 +646,12 @@ export function Grid({
         if (top >= HEADER_HEIGHT && top < oldHeight)
           root.scrollTop += Math.max(0, top + ROW_HEIGHT - root.clientHeight);
       }
-      if (root.clientWidth < oldWidth) {
+      if (root.clientWidth < oldWidth && col >= fixed) {
         const left =
           widths.slice(0, col + 1).reduce((a, b) => a + b, 0) - root.scrollLeft;
-        if (left >= indexWidth && left < oldWidth)
+        if (left >= fixedWidth && left < oldWidth)
           root.scrollLeft += Math.min(
-            left - indexWidth,
+            left - fixedWidth,
             Math.max(0, left + widths[col + 1] - root.clientWidth),
           );
       }
@@ -828,7 +846,7 @@ export function Grid({
       }}
       style={
         {
-          scrollPaddingLeft: indexWidth + 1,
+          scrollPaddingLeft: fixedWidth + 1,
           scrollPaddingTop: HEADER_HEIGHT + 1,
           "--rowh": ROW_HEIGHT + "px",
           "--headh": HEADER_HEIGHT + "px",
@@ -869,23 +887,37 @@ export function Grid({
             </button>
           </div>
           {columns.map((c, i) => {
-            const Icon = c.primary
-              ? KeyRound
-              : numeric(c.kind)
-                ? Hash
-                : /date|time/i.test(c.kind)
-                  ? CalendarDays
-                  : /json|object|array/i.test(c.kind)
-                    ? Braces
-                    : Type;
+            const Icon =
+              i === fixed - 1
+                ? Pin
+                : c.primary
+                  ? KeyRound
+                  : numeric(c.kind)
+                    ? Hash
+                    : /date|time/i.test(c.kind)
+                      ? CalendarDays
+                      : /json|object|array/i.test(c.kind)
+                        ? Braces
+                        : Type;
             return (
               <div
                 key={i}
                 role="columnheader"
+                style={sticky[i]}
+                data-frozen={i < fixed || undefined}
                 onContextMenu={(e) => {
-                  if (!numeric(c.kind)) return;
                   e.preventDefault();
                   showMenu(e.clientX, e.clientY, i);
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "ContextMenu" ||
+                    (e.shiftKey && e.key === "F10")
+                  ) {
+                    e.preventDefault();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    showMenu(rect.left, rect.bottom, i);
+                  }
                 }}
                 aria-sort={
                   sort === c.name
@@ -907,7 +939,8 @@ export function Grid({
                   " · " +
                   c.kind +
                   (c.primary ? " · PK" : "") +
-                  (numeric(c.kind) ? " · 우클릭으로 천 단위 구분" : "") +
+                  (i < fixed ? " · 고정됨" : "") +
+                  " · 우클릭으로 열 작업" +
                   (rows.length
                     ? onSort
                       ? " · Shift+클릭으로 열 선택"
@@ -922,7 +955,12 @@ export function Grid({
                     else onSort?.(c.name);
                   }}
                 >
-                  <Icon size={13} className={c.primary ? "primary-key" : ""} />
+                  <Icon
+                    size={13}
+                    className={
+                      c.primary && i !== fixed - 1 ? "primary-key" : ""
+                    }
+                  />
                   <span className="ell">{c.name}</span>
                   {sort === c.name &&
                     (desc ? <ArrowDown size={14} /> : <ArrowUp size={14} />)}
@@ -985,6 +1023,8 @@ export function Grid({
                     aria-selected={inRange}
                     data-grid-row={r}
                     data-grid-col={i}
+                    style={sticky[i]}
+                    data-frozen={i < fixed || undefined}
                     onPointerDown={(e) => begin(e, { row: r, col: i })}
                     className={
                       (numeric(c.kind) || typeof value === "number"
@@ -1086,6 +1126,28 @@ export function Grid({
                 <Columns2 size={14} />이 열 선택
               </button>
               {formatAction}
+              {columns.length > 1 &&
+                header !== fixed - 1 &&
+                header < columns.length - 1 && (
+                  <button
+                    role="menuitem"
+                    disabled={header >= offsets.length}
+                    title={
+                      header >= offsets.length
+                        ? "고정할 열의 너비를 줄이거나 창을 넓혀주세요"
+                        : columns[header].name + " 열까지 고정"
+                    }
+                    onClick={() => freeze(header + 1)}
+                  >
+                    <Pin size={14} />
+                    여기까지 열 고정
+                  </button>
+                )}
+              {frozen.length > 0 && (
+                <button role="menuitem" onClick={() => freeze(0)}>
+                  <PinOff size={14} />열 고정 해제
+                </button>
+              )}
             </>
           ) : (
             selection && (

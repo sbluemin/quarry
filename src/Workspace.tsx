@@ -612,9 +612,10 @@ export function Workspace(props: Props) {
             ? {
                 ...saved.layout,
                 widths: tableLayout.widths,
+                frozen: tableLayout.frozen,
                 search: reopen ? saved.layout.search : undefined,
               }
-            : { widths: tableLayout.widths },
+            : { widths: tableLayout.widths, frozen: tableLayout.frozen },
         );
       }
       setOut(result);
@@ -1332,6 +1333,7 @@ export function Workspace(props: Props) {
       {find && (
         <PageFind
           data={data}
+          activeRow={sel?.row ?? 0}
           entries={view === "json" ? json().entries : undefined}
           pending={!!job}
           close={closeFind}

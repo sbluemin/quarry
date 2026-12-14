@@ -17,6 +17,107 @@ async function open(page, bridge, db = "MySQL", table = "orders") {
   return w;
 }
 test.use({ viewport: { width: 1152, height: 720 } });
+
+async function wideResult(page, bridge) {
+  const w = await open(page, bridge, "SQL Server");
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(`SELECT o.*, c.*, i.*, p.*, t.*, s.*
+FROM orders o LEFT JOIN customers c ON c.id=o.customer_id
+LEFT JOIN order_items i ON i.order_id=o.id LEFT JOIN products p ON p.id=i.product_id
+LEFT JOIN payments t ON t.order_id=o.id LEFT JOIN shipments s ON s.order_id=o.id
+ORDER BY o.id, i.id;`);
+  await editor.press("ControlOrMeta+Enter");
+  await expect(
+    w.getByRole("columnheader", { name: "tracking_no" }),
+  ).toHaveCount(1);
+  return w;
+}
+async function freezeThrough(w, name) {
+  await w
+    .getByRole("columnheader", { name, exact: true })
+    .click({ button: "right" });
+  await w.getByRole("menuitem", { name: "여기까지 열 고정" }).click();
+}
+
+test("34열 JOIN · 주문 번호를 고정하고 같은 행에서 중복 열로 이동, 표와 헤더 정렬", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const w = await wideResult(page, bridge);
+  const g = w.getByRole("grid");
+  const order = cell(w, "Q-10004");
+  await order.click();
+  const left = (await order.boundingBox()).x;
+  await freezeThrough(w, "order_no");
+  const selected = g.locator(".current-cell");
+  const pinned = g.locator('[role="columnheader"][data-frozen]');
+  await expect(pinned).toHaveText(["id", "order_no"]);
+  await g.press("End");
+  await expect(selected).toHaveAttribute("data-grid-col", "33");
+  await expect(selected).toBeInViewport({ ratio: 0.98 });
+  await expect(order).toBeInViewport();
+  expect((await order.boundingBox()).x).toBeCloseTo(left, 0);
+  await g.press("ControlOrMeta+f");
+  await button(w, "열 이름").click();
+  const field = w.locator(".page-find input");
+  await field.fill("order_id");
+  await expect(w.locator(".page-find")).toContainText("전체 34열 · 1 / 3");
+  for (const [key, index] of [
+    ["Enter", 26],
+    ["Enter", 31],
+    ["Enter", 15],
+    ["Shift+Enter", 31],
+  ]) {
+    await field.press(key);
+    await expect(selected).toHaveAttribute("data-grid-col", String(index));
+    await expect(selected).toHaveAttribute("data-grid-row", "6");
+    await expect(selected).toBeInViewport({ ratio: 0.98 });
+    const pin = await pinned.last().boundingBox();
+    expect((await selected.boundingBox()).x).toBeGreaterThanOrEqual(
+      pin.x + pin.width - 1,
+    );
+  }
+  await field.fill("TRACKING_NO");
+  await expect(selected).toHaveAttribute("data-grid-col", "33");
+  await field.press("Escape");
+  await g.press("Enter");
+  await expect(w.locator(".inspector")).toBeVisible();
+  await expect(selected).toBeInViewport({ ratio: 0.98 });
+  await expect(order).toBeInViewport();
+  await g.press("Home");
+  await g.press("ArrowRight");
+  await g.press("ArrowRight");
+  await expect(selected).toHaveAttribute("data-grid-col", "2");
+  await expect.poll(() => g.evaluate((el) => el.scrollLeft)).toBe(0);
+  await pinned.last().getByRole("button").press("Shift+F10");
+  await w.getByRole("menuitem", { name: "열 고정 해제" }).click();
+  await expect(pinned).toHaveCount(0);
+});
+
+test("테이블 열 고정 · 너비와 페이지가 바뀌어도 겹치지 않고 원래 폭에서 복귀", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge);
+  const pinned = w.locator('[role="columnheader"][data-frozen]');
+  await freezeThrough(w, "status");
+  await expect(pinned).toHaveCount(4);
+  await button(w, "다음 페이지").click();
+  await expect(cell(w, "Q-10101")).toBeVisible();
+  await expect(pinned).toHaveCount(4);
+  await cell(w, "Q-10101").dblclick();
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await expect.poll(() => pinned.count()).toBeLessThan(4);
+  await page.setViewportSize({ width: 1450, height: 850 });
+  await expect(pinned).toHaveCount(4);
+  await button(w, "구조").click();
+  await expect(pinned).toHaveCount(0);
+  await button(w, "데이터").click();
+  await expect(pinned).toHaveCount(4);
+});
 test("주문 확인 중 새로고침과 구조 왕복 후 마지막 행, 상세 검색, 수동 너비 유지", async ({
   page,
   bridge,

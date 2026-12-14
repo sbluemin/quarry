@@ -4,8 +4,23 @@ import type { Output } from "./core";
 export type ResultPosition = { x?: number; y?: number };
 export type GridLayout = ResultPosition & {
   widths?: Map<string, number>;
+  frozen?: string[];
   search?: string;
 };
+
+// widths[0] is the row number. Leave room for scrolling through the rest
+// of the result, even with the inspector open or a wide manually sized cell.
+export function frozenOffsets(widths: number[], viewport: number) {
+  const offsets: number[] = [];
+  const limit = viewport - Math.max(120, Math.ceil(viewport / 3));
+  let left = widths[0];
+  for (let i = 1; i < widths.length - 1; i++) {
+    if (left + widths[i] > limit) break;
+    offsets.push(left);
+    left += widths[i];
+  }
+  return offsets;
+}
 
 // One small record per result, discarded on a new response. Keeping the
 // rendered JSON, inspector and virtualized grids of 32 tabs mounted is costly.

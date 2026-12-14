@@ -300,6 +300,16 @@ main {
 .page-find input:focus {
   border-color: var(--accent);
 }
+.page-find .find-columns {
+  height: 27px;
+  padding: 0 7px;
+  font-size: 12px;
+  gap: 5px;
+}
+.page-find .find-columns[aria-pressed="true"] {
+  background: var(--list-selected);
+  color: var(--ink);
+}
 .page-find span {
   min-width: 72px;
   text-align: center;

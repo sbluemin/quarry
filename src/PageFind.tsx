@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   CaseSensitive,
+  Columns2,
   Equal,
   Search,
   X,
@@ -15,12 +16,14 @@ import { jsonMatches } from "./jsonSearch";
 
 export function PageFind({
   data,
+  activeRow,
   entries,
   pending,
   onMatch,
   close,
 }: {
   data: GridData;
+  activeRow: number;
   entries?: string[];
   pending: boolean;
   onMatch: (hit: Selection | undefined) => void;
@@ -38,8 +41,10 @@ export function PageFind({
   const input = useRef<HTMLInputElement>(null);
   const [sensitive, setSensitive] = useState(false);
   const [exact, setExact] = useState(false);
+  const [headers, setHeaders] = useState(false);
+  const byColumn = headers && !entries;
   const query = sensitive ? text : text.toLowerCase();
-  const searching = !!query && !entries;
+  const searching = !!query && !entries && !byColumn;
   // Cache only while searching this page. Stringifying every nested document
   // on every keypress makes a large MongoDB page noticeably slower to edit.
   const values = useMemo(() => {
@@ -53,6 +58,13 @@ export function PageFind({
   }, [data, sensitive, searching]);
   const matches = useMemo(() => {
     const hits: number[] = [];
+    if (byColumn && query && data.rows.length) {
+      data.columns.forEach(({ name }, col) => {
+        const label = sensitive ? name : name.toLowerCase();
+        if (exact ? label === query : label.includes(query)) hits.push(col);
+      });
+      return hits;
+    }
     values.forEach((row, r) =>
       row.forEach((cell, c) => {
         if (exact ? cell === query : cell.includes(query))
@@ -60,7 +72,15 @@ export function PageFind({
       }),
     );
     return hits;
-  }, [values, data.columns.length, query, exact]);
+  }, [
+    values,
+    data.columns,
+    data.rows.length,
+    query,
+    exact,
+    byColumn,
+    sensitive,
+  ]);
   const documents = useMemo(
     () => entries && jsonMatches(entries, text, sensitive),
     [entries, text, sensitive],
@@ -75,6 +95,11 @@ export function PageFind({
     const cell = matches[current],
       cols = data.columns.length;
     if (cell == null) return onMatch(undefined);
+    if (byColumn)
+      return onMatch({
+        row: Math.min(activeRow, data.rows.length - 1),
+        col: cell,
+      });
     const row = Math.floor(cell / cols),
       col = cell % cols;
     const start = values[row][col].indexOf(query);
@@ -92,7 +117,11 @@ export function PageFind({
         aria-label="현재 페이지에서 찾기"
         ref={input}
         placeholder={
-          entries ? "현재 페이지 JSON에서 찾기" : "현재 페이지에서 값 찾기"
+          entries
+            ? "현재 페이지 JSON에서 찾기"
+            : byColumn
+              ? "열 이름으로 이동"
+              : "현재 페이지에서 값 찾기"
         }
         value={text}
         spellCheck={false}
@@ -112,6 +141,20 @@ export function PageFind({
           }
         }}
       />
+      {!entries && (
+        <button
+          className={"plain find-columns" + (byColumn ? " on" : "")}
+          title="현재 행에서 열 이름으로 이동"
+          aria-pressed={byColumn}
+          onClick={() => {
+            setHeaders(!headers);
+            setIndex(0);
+            input.current?.focus();
+          }}
+        >
+          <Columns2 size={14} />열 이름
+        </button>
+      )}
       <IconBtn
         title="대소문자 구분"
         aria-pressed={sensitive}
@@ -126,7 +169,7 @@ export function PageFind({
       </IconBtn>
       {!entries && (
         <IconBtn
-          title="셀 전체 일치"
+          title={byColumn ? "열 이름 전체 일치" : "셀 전체 일치"}
           aria-pressed={exact}
           className={exact ? "on" : ""}
           onClick={() => {
@@ -143,7 +186,9 @@ export function PageFind({
           "불러오는 중…"
         ) : (
           <>
-            현재 {data.rows.length.toLocaleString()}행
+            {byColumn
+              ? "전체 " + data.columns.length.toLocaleString() + "열"
+              : "현재 " + data.rows.length.toLocaleString() + "행"}
             {text &&
               (n
                 ? " · " +

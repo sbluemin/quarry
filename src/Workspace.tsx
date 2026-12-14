@@ -291,6 +291,10 @@ export function Workspace(props: Props) {
   const [outputId, setOutputId] = useState(0);
   const prevRev = useRef(props.revision);
   const box = useRef<HTMLElement>(null);
+  // Keep a logical destination rather than a DOM node. A new response can
+  // replace the whole grid, and retaining a detached grid retains its rows.
+  const focusPart = useRef<string>(undefined);
+  const previousExpansion = useRef(expanded);
   function focusGrid() {
     box.current
       ?.querySelector<HTMLElement>(".grid")
@@ -718,10 +722,29 @@ export function Workspace(props: Props) {
       reload();
     }
   }, [props.revision]);
-  useEffect(() => {
-    if (!active || object) return;
-    if (expanded) focusGrid();
-    else editor.current?.focus();
+  useLayoutEffect(() => {
+    if (!active) return;
+    const resized = previousExpansion.current !== expanded;
+    previousExpansion.current = expanded;
+    if (resized) {
+      if (expanded) focusGrid();
+      else editor.current?.focus();
+      return;
+    }
+    const part = focusPart.current;
+    if (part) {
+      const dest = box.current?.querySelector<HTMLElement>(part);
+      if (dest?.getClientRects().length) {
+        if (part === ".cm-content") editor.current?.focus();
+        else dest.focus({ preventScroll: true });
+        return;
+      }
+      if (view === "grid" && out) {
+        focusGrid();
+        return;
+      }
+    }
+    if (!object && !expanded) editor.current?.focus();
   }, [active, expanded]);
   useEffect(() => {
     if (!active) return;
@@ -854,7 +877,26 @@ export function Workspace(props: Props) {
     ["structure", ListTree, isMongo ? "인덱스" : "구조"],
   ] as const;
   return (
-    <section className="workspace" hidden={!active} ref={box}>
+    <section
+      className="workspace"
+      hidden={!active}
+      ref={box}
+      onFocusCapture={(e) => {
+        const target = e.target;
+        if (!e.currentTarget.contains(target) || target.closest("dialog"))
+          return;
+        const part = [
+          ".cm-content",
+          ".cm-search input[name=search]",
+          ".cm-search input[name=replace]",
+          ".grid",
+          ".page-find input",
+          ".jsonview pre",
+          ".inspector input",
+        ].find((selector) => target.matches(selector));
+        if (part) focusPart.current = part;
+      }}
+    >
       <div className="worktop">
         <button
           className="crumb"

@@ -118,6 +118,81 @@ test("테이블 열 고정 · 너비와 페이지가 바뀌어도 겹치지 않�
   await button(w, "데이터").click();
   await expect(pinned).toHaveCount(4);
 });
+test("탭 왕복 · 쿼리 원문, 표, 값 찾기와 미적용 필터 사이에 포커스를 섞지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const w = await wideResult(page, bridge);
+  const editor = w.getByLabel("쿼리 편집기");
+  const original = await editor.textContent();
+  const tabs = page.locator(".tabstrip .tab > button:first-child");
+  await cell(w, "Q-10004").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("ControlOrMeta+l");
+  await page.keyboard.insertText("total_krw > 1000");
+  await tabs.nth(1).click();
+  const grid = w.getByRole("grid");
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(w.locator(".current-cell")).toHaveAttribute(
+    "data-grid-col",
+    "32",
+  );
+  expect(await editor.textContent()).toBe(original);
+  await page.keyboard.press("ControlOrMeta+f");
+  const field = w.locator(".page-find input");
+  await field.fill("Q-10008");
+  await tabs.first().click();
+  await expect(w.getByLabel("필터 조건")).toBeFocused();
+  await expect(w.getByLabel("필터 조건")).toHaveText("total_krw > 1000");
+  await page.keyboard.press("ControlOrMeta+p");
+  await page
+    .getByRole("combobox", { name: "탭, 쿼리 및 작업 찾기" })
+    .fill("콘솔 1");
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Q-10008");
+  await expect(w.locator(".current-cell")).toHaveText("Q-10008");
+  await field.press("Escape");
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(editor).toBeFocused();
+  await expect(w.getByRole("button", { name: /^선택 실행/ })).toBeVisible();
+});
+
+test("편집기 최소 높이 · 찾기/바꾸기 패널이 코드 공간을 가리지 않고 원래 높이로 복귀", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const w = await open(page, bridge);
+  await button(w, "콘솔 열기").click();
+  await page.getByRole("separator", { name: "사이드바 너비" }).press("End");
+  await page.getByRole("separator", { name: "편집기 높이 조절" }).press("Home");
+  const height = (loc) => loc.evaluate((el) => el.clientHeight);
+  const pane = w.locator(".editorbox");
+  await expect.poll(() => height(pane)).toBe(96);
+  const editor = w.getByLabel("쿼리 편집기");
+  await editor.press("ControlOrMeta+f");
+  const search = pane.locator("input[name=search]");
+  await expect(search).toBeFocused();
+  await search.fill("SELECT");
+  const replace = pane.locator("input[name=replace]");
+  await replace.fill("select");
+  await expect
+    .poll(() => height(pane.locator(".cm-scroller")))
+    .toBeGreaterThanOrEqual(95);
+  await page.keyboard.press("ControlOrMeta+1");
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(replace).toBeFocused();
+  await expect(replace).toHaveValue("select");
+  await replace.press("Escape");
+  await expect(editor).toBeFocused();
+  await expect.poll(() => height(pane)).toBe(96);
+});
+
 test("주문 확인 중 새로고침과 구조 왕복 후 마지막 행, 상세 검색, 수동 너비 유지", async ({
   page,
   bridge,

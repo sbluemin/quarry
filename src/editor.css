@@ -152,10 +152,18 @@
   padding: 0 8px;
 }
 .quarry-editor .cm-panel.cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline: 3px 6px;
+  cursor: pointer;
   font-size: 12px;
 }
 .quarry-editor .cm-panel.cm-search input[type="checkbox"] {
+  margin: 0;
+  width: 13px;
   height: 14px;
+  cursor: pointer;
   vertical-align: middle;
   accent-color: var(--primary);
 }
@@ -165,6 +173,13 @@
   width: 26px;
   height: 26px;
   font-size: 17px;
+}
+.quarry-editor .cm-panel.cm-search .cm-textfield {
+  width: clamp(120px, 24%, 320px);
+}
+.quarry-editor .cm-panel.cm-search .cm-button {
+  border-color: transparent;
+  background: var(--soft);
 }
 .quarry-editor .cm-panel.cm-search button:enabled:hover {
   background: var(--hover);

@@ -264,6 +264,10 @@
   }
 }
 @container sources (max-width: 236px) {
+  /* WebView2 uses a non-overlay scrollbar even with scrollbar-width: thin. */
+  .side-inner .source-tree {
+    padding-inline: 4px;
+  }
   .side-inner .section-title.explorer-title {
     padding-inline: 10px 4px;
   }

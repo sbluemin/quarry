@@ -441,6 +441,12 @@ test("더보기에서 Esc로 돌아와 연결·DB·바로가기·섹션의 키�
   const reads = await setup(page, bridge);
   await create(page, "주문", "MySQL", "MariaDB");
   await page.getByRole("separator", { name: "사이드바 너비" }).press("Home");
+  // Reserve the same space as the Windows WebView2 scrollbar, including on
+  // hosts with overlay scrollbars. Do not double-count a real gutter.
+  await page.locator(".source-tree").evaluate((tree) => {
+    const gutter = tree.offsetWidth - tree.clientWidth;
+    tree.style.marginInlineEnd = Math.max(0, 10 - gutter) + "px";
+  });
   const mysql = src(page, "MySQL");
   const toggle = btn(mysql, "Local MySQL");
   const more = btn(mysql, "Local MySQL 연결 메뉴");

@@ -55,7 +55,13 @@ import {
   type Tab,
   type DbObject,
 } from "./core";
-import { Brand, IconBtn, Spinner, ErrorBox } from "./ui";
+import { Brand, IconBtn, Spinner } from "./ui";
+import {
+  connectionIssue,
+  sameIssue,
+  type ConnectionIssue,
+} from "./connection-error";
+import { TreeIssue } from "./TreeIssue";
 import "./explorer.css";
 import "./sections.css";
 
@@ -900,13 +906,37 @@ type SourceProps = Actions & {
   toggle: (id: string, open: boolean) => void;
   reveal?: Reveal;
 };
+// A collapsed row keeps its last error, but never across a profile change
+// or a new metadata request.
+function useLoadIssue(p: Profile, revision: number) {
+  const [failure, setFailure] = useState<{
+    p: Profile;
+    revision: number;
+    issue: ConnectionIssue;
+  }>();
+  const error =
+    failure?.p === p && failure.revision === revision
+      ? failure.issue
+      : undefined;
+  const report = useCallback(
+    (reason?: unknown) => {
+      setFailure(
+        reason === undefined
+          ? undefined
+          : { p, revision, issue: connectionIssue(String(reason)) },
+      );
+    },
+    [p, revision],
+  );
+  return [error, report] as const;
+}
+
 // Keep a hidden tree of potentially thousands of objects out of search renders.
 const Source = memo(function Source(props: SourceProps) {
   const {
     p,
     active,
     console: openConsole,
-    revision,
     reveal,
     info,
     update,
@@ -914,7 +944,9 @@ const Source = memo(function Source(props: SourceProps) {
   } = props;
   const [all, setAll] = useState(!p.database);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const revision = props.revision + attempt;
+  const [error, report] = useLoadIssue(p, revision);
   const selected = active?.id === p.id;
   const target = sourceTarget(p, active);
   const current = target.database;
@@ -928,7 +960,7 @@ const Source = memo(function Source(props: SourceProps) {
     if (loaded.current?.p === p && loaded.current.revision === revision) return;
     let live = true;
     setBusy(true);
-    setError("");
+    report();
     api
       .run(p.id, { action: "databases" })
       .then((o) => {
@@ -944,7 +976,7 @@ const Source = memo(function Source(props: SourceProps) {
         }));
       })
       .catch((e) => {
-        if (live) setError(String(e));
+        if (live) report(e);
       })
       .finally(() => {
         if (live) setBusy(false);
@@ -952,7 +984,7 @@ const Source = memo(function Source(props: SourceProps) {
     return () => {
       live = false;
     };
-  }, [open, p, revision, update]);
+  }, [open, p, revision, update, report]);
   const tooltip =
     p.name + " · " + p.host + ":" + p.port + (p.readOnly ? " · 읽기 전용" : "");
   const dbNames = [
@@ -978,6 +1010,7 @@ const Source = memo(function Source(props: SourceProps) {
           data-reveal={reveal ? "" : undefined}
           title={tooltip}
           aria-label={p.name}
+          aria-description={error && (error.title || "DB 목록 조회 실패")}
           aria-expanded={open}
           onClick={(e) => {
             props.toggle(p.id, !open);
@@ -989,12 +1022,20 @@ const Source = memo(function Source(props: SourceProps) {
           <Brand engine={p.engine} />
           <TreeLabel name={p.name} title={tooltip} />
           {p.readOnly && <LockKeyhole size={12} />}
-          {busy && open ? (
-            <Spinner />
-          ) : (
-            open && <i className={"dot " + (error ? "offline" : "")} />
-          )}
+          {busy && open ? <Spinner /> : open && !error && <i className="dot" />}
         </button>
+        {error && (
+          <TreeIssue
+            profile={p}
+            issue={error}
+            notify={props.notify}
+            configure={props.configure}
+            retry={() => {
+              setAttempt((value) => value + 1);
+              if (!open) props.toggle(p.id, true);
+            }}
+          />
+        )}
         <div className="tree-tools">
           <IconBtn title={p.name + " 콘솔"} onClick={() => openConsole(target)}>
             <SquareTerminal />
@@ -1012,7 +1053,6 @@ const Source = memo(function Source(props: SourceProps) {
         </div>
       </div>
       <div hidden={!open}>
-        <ErrorBox error={error} />
         {dbNames
           .filter((db) => shown.has(db) || info.objects.has(db))
           .map((db) => (
@@ -1025,6 +1065,8 @@ const Source = memo(function Source(props: SourceProps) {
               }
               db={db}
               key={db}
+              checking={busy}
+              parentIssue={error}
               visible={open && shown.has(db)}
               reveal={reveal?.db === db ? reveal : undefined}
             />
@@ -1042,7 +1084,14 @@ const Source = memo(function Source(props: SourceProps) {
     </div>
   );
 });
-function Branch(props: SourceProps & { db: string; visible: boolean }) {
+function Branch(
+  props: SourceProps & {
+    db: string;
+    visible: boolean;
+    checking: boolean;
+    parentIssue?: ConnectionIssue;
+  },
+) {
   const { active, p, db, visible, reveal, revision, update } = props;
   const target = { id: p.id, database: db };
   const isRedis = redis(p.engine);
@@ -1055,7 +1104,15 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
   const [glob, setGlob] = useState("");
   const pending = pattern !== glob;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, report] = useLoadIssue(p, revision);
+  // Listing databases and their objects runs concurrently. Allow access to a
+  // known database even if listing the others is forbidden.
+  const localIssue =
+    !props.checking &&
+    error &&
+    (!props.parentIssue || !sameIssue(props.parentIssue, error))
+      ? error
+      : undefined;
   const token = useRef(0);
   // Collapsing or relocating must not discard additional Redis SCAN pages.
   // A refresh, profile change, applied pattern or write invalidates this snapshot.
@@ -1070,7 +1127,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
     loaded.current = null;
     setCursor("");
     setNote("");
-    setError("");
+    report();
     update(p, (prev) => ({
       ...prev,
       objects: new Map(prev.objects).set(db, []),
@@ -1081,7 +1138,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
     const stamp = ++token.current;
     loaded.current = null;
     setBusy(true);
-    setError("");
+    report();
     api
       .run(p.id, {
         action: "objects",
@@ -1108,7 +1165,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
         setNote(o.message);
       })
       .catch((e) => {
-        if (stamp === token.current) setError(String(e));
+        if (stamp === token.current) report(e);
       })
       .finally(() => {
         if (stamp === token.current) setBusy(false);
@@ -1143,9 +1200,11 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
           title={databaseLabel(p, db)}
           aria-label={databaseLabel(p, db)}
           aria-description={
-            open && !busy && !error
-              ? objects.length + (cursor ? "개 이상" : "개")
-              : undefined
+            localIssue
+              ? localIssue.title || "객체 목록 조회 실패"
+              : open && !busy && !error
+                ? objects.length + (cursor ? "개 이상" : "개")
+                : undefined
           }
           data-reveal={reveal ? "" : undefined}
           aria-expanded={open}
@@ -1170,6 +1229,16 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
             )
           )}
         </button>
+        {localIssue && (
+          <TreeIssue
+            profile={p}
+            issue={localIssue}
+            database={databaseLabel(p, db)}
+            notify={props.notify}
+            configure={props.configure}
+            retry={() => (open ? get() : setOpen(true))}
+          />
+        )}
         <div className="tree-tools">
           {isRedis && !p.readOnly && (
             <IconBtn title="키 추가" onClick={() => props.addKey(target)}>
@@ -1191,6 +1260,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
             <Ellipsis />
           </IconBtn>
           <IconBtn
+            className="db-refresh"
             title="객체 새로고침"
             onClick={() => {
               if (open) get();
@@ -1255,7 +1325,6 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
               <span>미적용</span> Enter 적용 · Esc 복원
             </small>
           )}
-          <ErrorBox error={error} />
           {note && <small>{note}</small>}
           {!busy && !error && !objects.length && (
             <small>

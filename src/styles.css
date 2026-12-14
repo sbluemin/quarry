@@ -217,9 +217,6 @@ code {
   background: var(--positive);
   flex: none;
 }
-.dot.offline {
-  background: var(--red);
-}
 .spin {
   animation: spin 1s linear infinite;
 }

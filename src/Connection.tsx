@@ -1,3 +1,4 @@
+import { connectionIssue } from "./connection-error";
 import { credentialStore } from "./platform";
 import { useRef, useState } from "react";
 import {
@@ -60,19 +61,8 @@ type InvalidField =
   "name" | "host" | "port" | "database" | "password" | "username";
 
 function connectionError(message: string) {
-  const hint =
-    /access denied|login failed|authentication failed|wrongpass|noauth/i.test(
-      message,
-    )
-      ? "계정과 비밀번호, 해당 DB의 접근 권한을 확인하세요."
-      : /connection refused|actively refused|os error 61/i.test(message)
-        ? "서버가 연결을 거부했습니다. 서버 실행 상태와 포트를 확인하세요."
-        : /timed? out|초과했습니다|초과되었/.test(message)
-          ? "서버 응답이 지연됩니다. 호스트와 네트워크 연결을 확인하세요."
-          : /certificate|인증서/i.test(message)
-            ? "서버 인증서와 호스트 이름, 인증서 신뢰 설정을 확인하세요."
-            : "";
-  return hint ? hint + "\n" + message : message;
+  const issue = connectionIssue(message);
+  return issue.hint ? issue.hint + "\n" + issue.message : issue.message;
 }
 
 export function Connection({

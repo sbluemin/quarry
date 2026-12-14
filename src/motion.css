@@ -53,6 +53,7 @@
     }
     & .workspace:not([hidden]),
     & .result-body > :is(.grid, .chart, .jsonview),
+    & .tree-issue,
     & .source-tree .objects {
       animation: surface-in 130ms var(--ease-out);
     }

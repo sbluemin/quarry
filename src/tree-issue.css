@@ -1,0 +1,92 @@
+.tree-issue-anchor {
+  display: flex;
+  flex: none;
+  order: 1;
+}
+.source-tree .issue-trigger {
+  width: 23px;
+  height: 24px;
+  padding: 0;
+  color: var(--red);
+  border-radius: var(--radius-sm);
+}
+.source-tree .issue-trigger:is(:hover, [aria-expanded="true"]) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.tree-issue {
+  position: fixed;
+  z-index: 7;
+  width: max-content;
+  max-width: min(300px, 100vw - 16px);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--widget);
+  box-shadow: 0 5px 18px color-mix(in srgb, var(--shadow) 16%, transparent);
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+}
+.tree-issue::before {
+  content: "";
+  position: absolute;
+  inset: 0 100% 0 -10px;
+}
+.tree-issue header,
+.tree-issue footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tree-issue header {
+  gap: 22px;
+}
+.tree-issue strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+.tree-issue small {
+  margin-left: auto;
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.tree-issue p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+  word-break: keep-all;
+}
+.tree-issue[role="dialog"] {
+  width: 330px;
+  max-width: calc(100vw - 16px);
+}
+.tree-issue pre {
+  user-select: text;
+  -webkit-user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 9px 0;
+  padding: 8px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font: 11.5px/1.5 var(--mono);
+  max-height: min(180px, 40vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tree-issue footer button {
+  height: 26px;
+  padding-inline: 8px;
+}
+.tree-issue footer .iconbtn {
+  margin-right: auto;
+  padding: 0;
+  width: 26px;
+}
+.tree-issue .iconbtn svg {
+  width: 14px;
+}

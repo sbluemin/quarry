@@ -1,4 +1,4 @@
-import { test, expect } from "./ui-fixture.mjs";
+import { test, expect, buttonTab } from "./ui-fixture.mjs";
 
 test("탐색기 · 로컬 검색, 방향키 탐색, 접어 둔 소스에서 테이블 열기", async ({
   page,
@@ -267,14 +267,157 @@ test("Redis · SCAN 조건 변경 실패 시 이전 키나 커서가 남지 않�
   const pattern = tree.getByLabel("SCAN 패턴");
   await pattern.fill("queue:*");
   await pattern.press("Enter");
-  await expect(tree.getByText(/테스트 연결 끊김/)).toBeVisible();
+  const error = tree.getByRole("button", { name: "DB 0 오류" });
+  await error.hover();
+  await expect(page.getByRole("tooltip")).toContainText("테스트 연결 끊김");
   await expect(tree.locator(".leaf")).toHaveCount(0);
   await expect(more).toHaveCount(0);
   const field = page.getByRole("combobox", { name: "소스 및 객체 검색" });
   await field.fill("SKU-210");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await expect(page.getByText("검색 결과가 없습니다")).toBeVisible();
   await field.press("Escape");
   await pattern.press("Enter");
   await expect(tree.getByTitle("queue:shipping")).toBeVisible();
+  await expect(error).toHaveCount(0);
   expect(cursors).toEqual(["", "", ""]);
+});
+
+test("탐색기 · 1045를 연결 한 곳에만 표시하고 키보드·마우스로 진단 및 재시도", async ({
+  page,
+  bridge,
+  browserName,
+  readClipboard,
+}) => {
+  const profiles = await bridge.invoke("add_demos");
+  const mysql = profiles.find((p) => p.engine === "mysql");
+  const raw =
+    "ERROR 1045 (28000): Access denied for user 'demo'@'localhost' (using password: YES)";
+  const invoke = bridge.invoke;
+  let reject = true;
+  const reads = [];
+  bridge.invoke = async (command, args) => {
+    if (command === "run") {
+      reads.push(args.id);
+      if (reject && args.id === mysql.id) {
+        if (args.request.action === "databases") {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          throw new Error("Server error: `" + raw + "': " + raw);
+        }
+        throw new Error(raw);
+      }
+    }
+    return invoke(command, args);
+  };
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await page.goto("/");
+  const tree = page.locator(".source-tree");
+  const source = tree.getByRole("button", { name: mysql.name, exact: true });
+  const marker = tree.getByRole("button", { name: "Local MySQL 오류" });
+  const preview = page.getByRole("tooltip");
+  const details = page.getByRole("dialog", { name: "Local MySQL 오류" });
+  await page.getByRole("separator", { name: "사이드바 너비" }).press("Home");
+  await source.click();
+  await expect(marker).toBeVisible();
+  await expect(tree.locator(".issue-trigger")).toHaveCount(1);
+  await expect(tree.locator(".error, .source-row .dot")).toHaveCount(0);
+  await expect(tree).not.toContainText("Access denied");
+  const other = tree.getByRole("button", {
+    name: "Local MariaDB",
+    exact: true,
+  });
+  await other.hover();
+  const height = (await other.boundingBox()).y;
+  const pos = await marker.boundingBox();
+  await marker.hover();
+  await expect(preview).toContainText("인증 실패");
+  await expect(preview).toContainText("MySQL 1045");
+  await expect(preview).not.toContainText("Access denied");
+  expect(await marker.boundingBox()).toEqual(pos);
+  expect((await other.boundingBox()).y).toBe(height);
+  await other.hover();
+  await expect(preview).toHaveCount(0);
+  await source.focus();
+  await page.keyboard.press(buttonTab(browserName));
+  await expect(marker).toBeFocused();
+  await expect(preview).toContainText("비밀번호");
+  await page.keyboard.press("Enter");
+  await expect(details.locator("pre")).toHaveText(raw);
+  await details.getByRole("button", { name: "오류 원문 복사" }).click();
+  expect(await readClipboard()).toBe(raw);
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(source).toBeFocused();
+  await marker.click();
+  await details.getByRole("button", { name: "연결 설정" }).click();
+  await expect(page.locator("dialog[open]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(source).toBeFocused();
+  await source.press("ArrowLeft");
+  await expect(source).toHaveAttribute("aria-expanded", "false");
+  await marker.click();
+  reject = false;
+  await details.getByRole("button", { name: "다시 시도" }).click();
+  await expect(
+    tree.getByRole("button", { name: "orders", exact: true }),
+  ).toBeVisible();
+  await expect(source).toBeFocused();
+  await expect(tree.locator(".issue-trigger")).toHaveCount(0);
+  await expect(source.locator(".dot")).toBeVisible();
+  expect(new Set(reads)).toEqual(new Set([mysql.id]));
+});
+
+test("탐색기 · DB마다 다른 오류의 원문을 보존하고 해당 DB만 다시 조회", async ({
+  page,
+  bridge,
+}) => {
+  const profiles = await bridge.invoke("add_demos");
+  const mysql = profiles.find((p) => p.engine === "mysql");
+  const invoke = bridge.invoke;
+  const reads = [];
+  let attempt = 0;
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.id === mysql.id) {
+      reads.push(args.request.action);
+      if (args.request.action === "databases")
+        throw new Error(
+          "ERROR 1044 (42000): Access denied for user 'demo' to database 'other'",
+        );
+      if (args.request.action === "objects" && !attempt++)
+        throw new Error("DB 목록 외의 문제 " + "미확인 메시지 ".repeat(200));
+    }
+    return invoke(cmd, args);
+  };
+  await page.goto("/");
+  await page.getByRole("separator", { name: "사이드바 너비" }).press("Home");
+  const tree = page.locator(".source-tree");
+  await tree.getByRole("button", { name: mysql.name, exact: true }).click();
+  await expect(tree.locator(".issue-trigger")).toHaveCount(2);
+  const source = tree.getByRole("button", { name: "Local MySQL 오류" });
+  const db = tree.getByRole("button", { name: "quarry_demo 오류" });
+  await source.focus();
+  await source.hover();
+  await expect(page.getByRole("tooltip")).toContainText("MySQL 1044");
+  await db.hover();
+  await expect(page.getByRole("tooltip")).toContainText("DB 목록 외의 문제");
+  const label = tree.locator(".branch .node .ell");
+  expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await db.click();
+  const details = page.getByRole("dialog", { name: "quarry_demo 오류" });
+  const raw = details.locator("pre");
+  await expect(raw).toBeInViewport();
+  await raw.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(
+    details.getByRole("button", { name: "다시 시도" }),
+  ).toBeInViewport();
+  reads.length = 0;
+  await details.getByRole("button", { name: "다시 시도" }).click();
+  await expect(
+    tree.getByRole("button", { name: "orders", exact: true }),
+  ).toBeVisible();
+  await expect(db).toHaveCount(0);
+  await expect(source).toBeVisible();
+  expect(reads).toEqual(["objects"]);
 });

@@ -104,10 +104,6 @@
   color: var(--warning);
   margin-right: 4px;
 }
-.source-tree .error {
-  margin: 4px 0 8px;
-  font-size: 12px;
-}
 .nav-search .iconbtn {
   width: 20px;
 }

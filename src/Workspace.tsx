@@ -107,6 +107,7 @@ type Props = {
   objects?: Output["objects"];
   pageSize: number;
   revision: number;
+  insertedHere: boolean;
   dirty: (v: boolean) => void;
   edit: (v: Edit) => void;
   notify: (s: string) => void;
@@ -251,6 +252,9 @@ export function Workspace(props: Props) {
     "filter" | "grid" | "emptySelection"
   >();
   const focusAfterLookup = useRef(!!t.independent && !!t.browse);
+  // A new Redis key has its own tab. Empty SQL/MongoDB results have no
+  // grid to give focus back to when the insert dialog closes.
+  const firstInsert = useRef(props.insertedHere);
   const [sort, setSort] = useState(t.browse?.sort ?? "");
   const [desc, setDesc] = useState(t.browse?.desc ?? false);
   const [pages, setPages] = useState([{ offset: 0, cursor: "" }]);
@@ -623,6 +627,9 @@ export function Workspace(props: Props) {
     if (request.action === "browse") rememberPage();
     const returnFocus = request.action === "browse" && focusAfterLookup.current;
     focusAfterLookup.current = false;
+    const focusNewRow = request.action === "browse" && firstInsert.current;
+    const origin = focusNewRow ? document.activeElement : null;
+    firstInsert.current = false;
     const destination = revisit.current;
     revisit.current = undefined;
     const id = uid();
@@ -704,6 +711,13 @@ export function Workspace(props: Props) {
             document.activeElement === box.current?.querySelector(".grid"))
         )
           setResumeFocus(restored ? "grid" : "emptySelection");
+        if (
+          focusNewRow &&
+          view === "grid" &&
+          (result.rows.length || (isMongo && result.documents.length)) &&
+          (canFocusLookup() || document.activeElement === origin)
+        )
+          setResumeFocus("grid");
         setTableLayout(
           samePage
             ? {
@@ -813,6 +827,7 @@ export function Workspace(props: Props) {
   useEffect(() => {
     if (props.revision > 0 && prevRev.current !== props.revision) {
       prevRev.current = props.revision;
+      firstInsert.current = props.insertedHere && !data.rows.length;
       reload();
     }
   }, [props.revision]);

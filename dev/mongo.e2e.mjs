@@ -217,6 +217,12 @@ test("MongoDB · Extended JSON 문서 추가, 수정, 삭제", async ({
     await create.getByRole("button", { name: "정렬" }).click();
     await create.getByRole("button", { name: "문서 추가" }).click();
     await expect(create).toBeHidden();
+    await expect(workspace.getByRole("grid")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(workspace.locator(".current-cell")).toHaveText(key.orderNo);
+    await page.keyboard.press("F2");
+    await expect(page.getByRole("dialog", { name: "문서 수정" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "새 문서 보기" }).click();
     await expect(workspace.getByLabel("필터 조건")).toHaveText(
       JSON.stringify({ _id: { $eq: key._id } }),
@@ -328,4 +334,59 @@ test("MongoDB · 조회한 문서의 중첩 경로만 제안하고 Decimal128 �
   await expect(
     w.locator(".bar-line").filter({ hasText: "서울" }),
   ).toContainText("34");
+});
+
+test("MongoDB · 첫 문서 저장 후 늦게 도착한 결과가 탐색기 포커스를 뺏지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const { workspace, profile } = await openOrders(page, bridge);
+  const key = { _id: "quarry-focus-" + randomBytes(12).toString("hex") };
+  await filterBy(workspace, key);
+  await expect(workspace.locator(".result-count")).toHaveText("0행");
+  const invoke = bridge.invoke;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let pending = false;
+  bridge.invoke = async (cmd, args) => {
+    const reply = await invoke(cmd, args);
+    if (cmd === "run" && args.request.action === "browse") {
+      pending = true;
+      await gate;
+    }
+    return reply;
+  };
+  try {
+    await workspace.getByRole("button", { name: "문서 추가" }).click();
+    const create = page.getByRole("dialog", { name: "문서 추가" });
+    await create
+      .getByLabel("Extended JSON")
+      .fill(JSON.stringify({ ...key, status: "sample" }));
+    await create.getByRole("button", { name: "문서 추가" }).click();
+    await expect.poll(() => pending).toBe(true);
+    const search = page.getByRole("combobox", { name: "소스 및 객체 검색" });
+    await search.fill("orders");
+    release();
+    await expect(
+      workspace.getByRole("gridcell", { name: "sample" }),
+    ).toBeVisible();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("orders");
+  } finally {
+    release();
+    await invoke("run", {
+      id: profile.id,
+      request: {
+        action: "execute",
+        database: profile.database,
+        confirmed: true,
+        query: JSON.stringify({
+          delete: "orders",
+          deletes: [{ q: key, limit: 1 }],
+        }),
+      },
+    });
+  }
 });

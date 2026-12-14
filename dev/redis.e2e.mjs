@@ -39,6 +39,10 @@ for (const name of ["Local Redis", "Local Redis Cluster"]) {
         const cell = (name) =>
           active.getByRole("gridcell", { name, exact: true });
         await expect(cell("준비")).toBeVisible();
+        await expect(active.getByRole("grid")).toBeFocused();
+        await expect(active.locator(".current-cell")).toHaveText("상태");
+        await page.keyboard.press("ArrowRight");
+        await expect(active.locator(".current-cell")).toHaveText("준비");
         await expect(active.locator(".redismeta")).toContainText(
           /hash.*TTL 1\d{3}초/,
         );

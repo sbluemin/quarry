@@ -155,7 +155,11 @@ function App() {
     const key = memberKey({ id, database });
     setRevisions((prev) => new Map(prev).set(key, (prev.get(key) ?? 0) + 1));
   }
-  const [refresh, setRefresh] = useState<{ key: string; seq: number }>({
+  const [refresh, setRefresh] = useState<{
+    key: string;
+    seq: number;
+    insertedIn?: string;
+  }>({
     key: "",
     seq: 0,
   });
@@ -212,11 +216,12 @@ function App() {
       );
     if (old) {
       select(old);
-      return;
+      return old.uid;
     }
     const item = { ...tabFor(t), browse, independent };
     setTabs((prev) => [...prev, item]);
     select(item);
+    return item.uid;
   }
   function openConsole(
     target: Target | undefined = focus ?? tab,
@@ -527,6 +532,7 @@ function App() {
     };
     const key = objectKey(t);
     setEdit(undefined);
+    let insertedIn = edit.mode === "insert" ? tab?.uid : undefined;
     const engine = profile(t.id)!.engine;
     const entries = Object.entries(insertedKey ?? {});
     const filter =
@@ -554,9 +560,9 @@ function App() {
         removeTabs((a) => objectKey(a) === key);
         return;
       }
-      if (edit.mode === "insert") open(t);
+      if (edit.mode === "insert") insertedIn = open(t);
     }
-    setRefresh((prev) => ({ key, seq: prev.seq + 1 }));
+    setRefresh((prev) => ({ key, seq: prev.seq + 1, insertedIn }));
   }
   return (
     <div
@@ -736,6 +742,7 @@ function App() {
                 objects={metadata.catalog.get(c)?.objects.get(t.database)}
                 pageSize={t.browse?.limit ?? t.limit ?? pageSize}
                 revision={refresh.key === objectKey(t) ? refresh.seq : 0}
+                insertedHere={refresh.insertedIn === t.uid}
                 edit={openEdit}
                 notify={notify}
                 openConsole={openConsole}

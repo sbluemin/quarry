@@ -478,6 +478,12 @@ function DeleteReview({ p, edit }: { p: Profile; edit: Edit }) {
     );
   }
   const isRedis = redis(p.engine);
+  const snapshot = edit.keySnapshot;
+  const size = snapshot?.size.toLocaleString("ko-KR");
+  const partial =
+    snapshot &&
+    snapshot.type !== "string" &&
+    snapshot.size > snapshot.rows.length;
   const summary = isRedis
     ? edit.target.object?.name
     : p.engine === "mongodb"
@@ -490,14 +496,22 @@ function DeleteReview({ p, edit }: { p: Profile; edit: Edit }) {
   return (
     <div className="edit-delete">
       <p>
-        {isRedis
-          ? "이 키와 저장된 값 전체를 삭제합니다."
+        {snapshot
+          ? snapshot.type === "string"
+            ? "이 키와 값 전체(" + size + "바이트)를 삭제합니다."
+            : "이 키와 항목 " + size + "개를 모두 삭제합니다."
           : p.engine === "mongodb"
             ? "이 문서를 삭제합니다."
             : "이 행을 삭제합니다."}{" "}
         삭제 후에는 되돌릴 수 없습니다.
       </p>
       <pre>{summary}</pre>
+      {partial && (
+        <p className="edit-hint">
+          전체 개수와 현재 페이지 {snapshot.rows.length}개 항목의 값을 다시
+          확인합니다.
+        </p>
+      )}
     </div>
   );
 }
@@ -755,6 +769,8 @@ export function EditDialog({
         : source !== originalSource);
   const noChange =
     !dirty && (mode === "ttl" || (mode === "update" && !addingMember));
+  const recheck = deleting && stale;
+  const blocked = busy || p.readOnly || noChange || edit.lastEntry || recheck;
   function reset() {
     setInvalid(undefined);
     setCells(originalCells);
@@ -780,7 +796,7 @@ export function EditDialog({
           .join(" · ")
       : "";
   const submit = async (preview = false) => {
-    if (busy || conflict || p.readOnly || noChange || edit.lastEntry) return;
+    if (blocked || conflict) return;
     setError("");
     let sent: Doc | undefined;
     try {
@@ -805,6 +821,10 @@ export function EditDialog({
             : undefined,
         confirmed: true,
       };
+      if (isRedis && mode === "delete") {
+        if (!edit.keySnapshot) throw new Error("키를 다시 조회하세요.");
+        request.original = edit.keySnapshot;
+      }
       if (mode === "removeEntry") request.data = { type: state.kind };
       if (!deleting) {
         if (isSql) {
@@ -840,7 +860,7 @@ export function EditDialog({
       done(object, out.insertedKey);
     } catch (err) {
       setBusy(false);
-      if (mode === "removeEntry") setStale(true);
+      if (isRedis && deleting) setStale(true);
       if (err instanceof DocumentIssue)
         documentEditor.current?.focusRange(err.range);
       if (isConflict(err) && sent) {
@@ -1061,12 +1081,12 @@ export function EditDialog({
                 </button>
               )}
               <button type="button" onClick={dismiss} disabled={busy}>
-                취소
+                {recheck ? "닫고 다시 조회" : "취소"}
               </button>
               <button
                 className={deleting ? "danger" : "primary"}
                 type="submit"
-                disabled={busy || p.readOnly || noChange || edit.lastEntry}
+                disabled={blocked}
               >
                 {busy ? (
                   <Spinner />

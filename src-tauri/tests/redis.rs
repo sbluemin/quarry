@@ -203,7 +203,22 @@ async fn exercise(p: Profile) -> Result<()> {
         scan.cursor = page.cursor;
     }
     for key in expected.keys() {
-        let delete = request("delete", key, Value::Null);
+        let mut delete = request("delete", key, Value::Null);
+        let page = call(request("browse", key, Value::Null)).await?;
+        delete.original = page.documents[0].clone();
+        delete.original["rows"] = json!(page.rows);
+        let mut changed = delete.clone();
+        changed.original["size"] = json!(9876);
+        assert!(call(changed).await.is_err());
+        let mut stale = delete.clone();
+        if expected[key] == "list" {
+            stale.original["rows"][0][1] = json!("different");
+        } else if expected[key] == "stream" {
+            stale.original["rows"][0][1][0][1] = json!("different");
+        } else {
+            stale.original["rows"][0][0] = json!("different");
+        }
+        assert!(call(stale).await.is_err());
         let readonly = Profile {
             read_only: true,
             ..p.clone()

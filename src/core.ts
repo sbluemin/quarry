@@ -134,6 +134,7 @@ export type Edit = {
   row?: unknown[];
   template?: unknown[];
   lastEntry?: boolean;
+  keySnapshot?: { type: string; size: number; rows: unknown[][] };
   doc?: Doc;
   ttl?: number;
 };

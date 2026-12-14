@@ -83,6 +83,34 @@ for (const name of ["Local Redis", "Local Redis Cluster"]) {
         await leaf.click();
         await active.getByRole("button", { name: "키 삭제" }).click();
         await expect(dialog).toContainText(key);
+        await expect(dialog).toContainText("항목 1개");
+        const change = async (field, value) =>
+          run({
+            action: "update",
+            object: key,
+            data: { type: "hash", field, value },
+            confirmed: true,
+          });
+        await change("예약", "1");
+        await dialog.getByRole("button", { name: "키 삭제" }).click();
+        await expect(
+          dialog.getByRole("button", { name: "키 삭제" }),
+        ).toBeDisabled();
+        await expect(dialog.getByRole("alert")).toContainText(
+          "삭제하지 않았습니다",
+        );
+        await page.keyboard.press("Escape");
+        await expect(cell("예약")).toBeVisible();
+        await active.getByRole("button", { name: "키 삭제" }).click();
+        await expect(dialog).toContainText("항목 2개");
+        await change("예약", "2");
+        await dialog.getByRole("button", { name: "키 삭제" }).click();
+        await expect(dialog.getByRole("alert")).toContainText(
+          "삭제하지 않았습니다",
+        );
+        await page.keyboard.press("Escape");
+        await expect(cell("2")).toBeVisible();
+        await active.getByRole("button", { name: "키 삭제" }).click();
         await dialog.getByRole("button", { name: "키 삭제" }).click();
         await expect(dialog).toHaveCount(0);
         await expect(leaf).toHaveCount(0);

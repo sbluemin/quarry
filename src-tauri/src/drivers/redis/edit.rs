@@ -3,6 +3,86 @@ use anyhow::{Context, Result, bail, ensure};
 use redis::cmd;
 use serde_json::Value;
 
+fn append_bytes(command: &mut redis::Cmd, value: &Value) -> Result<()> {
+    if let Some(s) = value.as_str() {
+        command.arg(s);
+    } else {
+        let hex = value["$binaryHex"]
+            .as_str()
+            .context("원래 값을 확인할 수 없습니다.")?;
+        ensure!(
+            hex.len() % 2 == 0 && hex.is_ascii(),
+            "잘못된 이진 데이터입니다."
+        );
+        command.arg(
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+    }
+    Ok(())
+}
+
+// The editor sends the same bounded rows it rendered, never a list of commands.
+fn guarded_delete(r: &Request) -> Result<redis::Cmd> {
+    let original = &r.original;
+    let kind = original["type"].as_str().unwrap_or_default();
+    let size = original["size"]
+        .as_u64()
+        .context("키 크기를 확인할 수 없습니다.")?;
+    let rows = original["rows"]
+        .as_array()
+        .context("조회한 값이 필요합니다.")?;
+    ensure!(
+        rows.len() <= 1000 && (!rows.is_empty() || (size == 0 && kind == "stream")),
+        "항목이 있는 페이지에서 키를 삭제하세요."
+    );
+    let mut command = cmd("EVAL");
+    command
+        .arg(include_str!("delete_key.lua"))
+        .arg(1)
+        .arg(&r.object)
+        .arg(kind)
+        .arg(size);
+    for (index, row) in rows.iter().enumerate() {
+        match kind {
+            "string" | "set" => append_bytes(&mut command, &row[0])?,
+            "list" => {
+                let first = rows[0][0].as_u64().context("목록 인덱스가 필요합니다.")?;
+                if index == 0 {
+                    command.arg(first);
+                }
+                ensure!(
+                    row[0].as_u64() == first.checked_add(index as u64),
+                    "목록 순서를 확인하세요."
+                );
+                append_bytes(&mut command, &row[1])?;
+            }
+            "hash" | "zset" => {
+                append_bytes(&mut command, &row[0])?;
+                if kind == "zset" && row[1].is_number() {
+                    command.arg(row[1].to_string());
+                } else {
+                    append_bytes(&mut command, &row[1])?;
+                }
+            }
+            "stream" => {
+                let fields = row[1].as_array().context("스트림 필드를 확인하세요.")?;
+                command
+                    .arg(row[0].as_str().context("스트림 ID를 확인하세요.")?)
+                    .arg(fields.len() * 2);
+                for pair in fields {
+                    append_bytes(&mut command, &pair[0])?;
+                    append_bytes(&mut command, &pair[1])?;
+                }
+            }
+            _ => bail!("키 유형을 확인하세요."),
+        }
+    }
+    Ok(command)
+}
+
 // Removing the last member also deletes the key. Check membership, value
 // and cardinality together, even when the grid only contains one SCAN page.
 const REMOVE_ENTRY: &str = r#"
@@ -145,7 +225,16 @@ fn original_value(r: &Request, kind: &str) -> Result<String> {
 pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
     ensure!(!r.object.is_empty(), "키 이름을 입력해 주세요.");
     if r.action == "delete" {
-        let affected: u64 = session.query(cmd("DEL").arg(&r.object)).await?;
+        let affected: u64 = if r.original.is_null() {
+            session.query(cmd("DEL").arg(&r.object)).await?
+        } else {
+            let removed: u64 = session.query(&guarded_delete(r)?).await?;
+            ensure!(
+                removed == 1,
+                "조회 후 키가 변경되었거나 만료되어 삭제하지 않았습니다. 닫으면 다시 조회합니다."
+            );
+            removed
+        };
         return Ok(Output {
             affected: Some(affected),
             ..Default::default()

@@ -461,6 +461,14 @@ export function Workspace(props: Props) {
       row: selected && mode !== "insert" ? row : undefined,
       template: selected && mode === "insert" ? row : undefined,
       lastEntry: mode === "removeEntry" && metadata?.size === 1,
+      keySnapshot:
+        isRedis && mode === "delete"
+          ? {
+              type: kind!,
+              size: Number(metadata?.size),
+              rows: data.rows,
+            }
+          : undefined,
       doc: sel && isMongo && selected ? out?.documents[sel.row] : undefined,
       ttl: metadata?.ttl as number | undefined,
     });

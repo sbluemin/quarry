@@ -97,3 +97,34 @@ test("맨 끝의 NULL 필드와 잠긴 기본 키에서 편집을 시작한다",
   await page.keyboard.press("ArrowRight");
   await expect(w.locator(".current-cell")).toHaveText("Q-10012");
 });
+
+test("변경 비교에서 Esc로 입력을 이어가고 숨긴 열로 바로 이동한다", async ({
+  page,
+  bridge,
+}) => {
+  const { w } = await table(page, bridge, "mysql", "orders");
+  await cell(w, "Q-10008").click();
+  await page.keyboard.press("F2");
+  const d = dialog(page);
+  const status = field(d, "status"),
+    note = field(d, "note");
+  await status.fill("확인 중");
+  await note.fill("입금 확인 · 2회");
+  await note.press("Meta+Enter");
+  await expect(btn(d, "편집으로")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue("입금 확인 · 2회");
+  const search = d.getByLabel("열 이름 검색");
+  await search.fill("note");
+  await expect(status).toBeHidden();
+  await search.press("Control+Enter");
+  await page.keyboard.press("Control+Enter");
+  await btn(d, "status 편집").click();
+  await expect(status).toBeFocused();
+  await expect(status).toHaveValue("확인 중");
+  await expect(search).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await btn(dialog(page), "변경 버리기").click();
+  await expect(w.getByRole("grid")).toBeFocused();
+});

@@ -278,8 +278,22 @@
 .edit-dialog .comparison > div:first-child b:last-child svg {
   color: var(--positive);
 }
-.edit-dialog .comparison > div:not(:first-child) b {
+.edit-dialog .comparison > div:not(:first-child) b,
+.edit-dialog .comparison button {
   font: 12px var(--mono);
+}
+.edit-dialog .comparison button {
+  justify-self: start;
+  justify-content: flex-start;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  color: var(--ink);
+  padding: 4px;
+}
+.edit-dialog .comparison button svg {
+  color: var(--muted);
+  flex: none;
 }
 .edit-dialog .comparison pre {
   padding: 6px 8px;

@@ -14,6 +14,7 @@ import {
   KeyRound,
   LockKeyhole,
   Minus,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -36,6 +37,7 @@ import {
 import { Brand, Confirm, ErrorBox, IconBtn, Modal, Spinner } from "./ui";
 import { isConflict, prepareConflict, type Conflict } from "./editConflict";
 import { ConflictReview } from "./ConflictReview";
+import { shortcut } from "./platform";
 import "./edit.css";
 
 type Set<T> = Dispatch<SetStateAction<T>>;
@@ -75,12 +77,15 @@ function SqlFields({
   edit,
   cells,
   setCells,
+  search,
+  setSearch,
 }: {
   edit: Edit;
   cells: Cell[];
   setCells: Set<Cell[]>;
+  search: string;
+  setSearch: (value: string) => void;
 }) {
-  const [search, setSearch] = useState("");
   const filter = search.trim().toLowerCase();
   const patch = (index: number, change: Partial<Cell>) => {
     setCells((prev) =>
@@ -584,7 +589,13 @@ function differences(
   return diff;
 }
 
-function Comparison({ rows }: { rows: Difference[] }) {
+function Comparison({
+  rows,
+  jump,
+}: {
+  rows: Difference[];
+  jump?: (name: string) => void;
+}) {
   return (
     <section className="comparison" aria-label="변경 미리 보기">
       <div>
@@ -598,7 +609,20 @@ function Comparison({ rows }: { rows: Difference[] }) {
       </div>
       {rows.map(({ name, before, after }, i) => (
         <div key={i}>
-          <b>{name}</b>
+          {jump ? (
+            <button
+              type="button"
+              className="plain"
+              onClick={() => jump(name)}
+              aria-label={name + " 편집"}
+              title={name + " 편집"}
+            >
+              <span>{name}</span>
+              <Pencil size={12} />
+            </button>
+          ) : (
+            <b>{name}</b>
+          )}
           {before == null ? <small>—</small> : <pre>{before}</pre>}
           {after == null ? <strong>필드 삭제</strong> : <pre>{after}</pre>}
         </div>
@@ -621,12 +645,27 @@ export function EditDialog({
 }) {
   const [edit, setEdit] = useState(initial);
   const form = useRef<HTMLFormElement>(null);
+  const [search, setSearch] = useState("");
+  const [review, setReview] = useState<Difference[]>();
+  const lastInput = useRef<HTMLElement | null>(null);
+  const jumpColumn = useRef(initial.column);
+  const reviewButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const root = form.current;
     if (!root || initial.mode === "delete") return;
+    if (review) {
+      reviewButton.current?.focus({ preventScroll: true });
+      return;
+    }
+    const column = jumpColumn.current;
+    jumpColumn.current = undefined;
+    if (column == null && lastInput.current?.isConnected) {
+      lastInput.current.focus();
+      return;
+    }
     const field =
       root.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-        `[data-edit-column="${initial.column}"]`,
+        `[data-edit-column="${column}"]`,
       ) ??
       root.querySelector<HTMLInputElement | HTMLTextAreaElement>(
         "[data-edit-column], .edit-document textarea, .edit-redis :is(input,textarea):not([readonly])",
@@ -635,14 +674,13 @@ export function EditDialog({
     field.focus({ preventScroll: true });
     field.closest(".edit-column")?.scrollIntoView({ block: "nearest" });
     if (field.hasAttribute("data-edit-column")) field.select();
-  }, [initial]);
+  }, [initial, review]);
   const [conflict, setConflict] = useState<Conflict>();
   const [stale, setStale] = useState(false);
   const { mode, target } = edit;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [discard, setDiscard] = useState(false);
-  const [review, setReview] = useState<Difference[]>();
   const isRedis = redis(p.engine);
   const isSql = sql(p.engine);
   const deleting = mode === "delete";
@@ -781,9 +819,24 @@ export function EditDialog({
     if (dirty) setDiscard(true);
     else close(stale ? "stale" : undefined);
   };
+  function resume(name?: string) {
+    if (busy) return;
+    if (name != null) {
+      jumpColumn.current = edit.columns.findIndex(
+        (column) => column.name === name,
+      );
+      if (!name.toLowerCase().includes(search.trim().toLowerCase()))
+        setSearch("");
+    }
+    setReview(undefined);
+  }
   return (
     <>
-      <Modal title={title} close={dismiss} wide={!deleting && !isRedis}>
+      <Modal
+        title={title}
+        close={review ? () => resume() : dismiss}
+        wide={!deleting && !isRedis}
+      >
         <form
           ref={form}
           className="edit-dialog"
@@ -794,12 +847,17 @@ export function EditDialog({
             void submit();
           }}
           onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.nativeEvent.isComposing &&
-              e.target instanceof HTMLInputElement
-            )
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            if (e.metaKey || e.ctrlKey) {
               e.preventDefault();
+              if (
+                dirty &&
+                !review &&
+                !e.repeat &&
+                e.currentTarget.reportValidity()
+              )
+                void submit(true);
+            } else if (e.target instanceof HTMLInputElement) e.preventDefault();
           }}
         >
           <div className="edit-target">
@@ -816,13 +874,24 @@ export function EditDialog({
             {isRedis && mode !== "insert" && <code>{state.kind}</code>}
           </div>
           <section className="modalbody" hidden={!!review || !!conflict}>
-            <fieldset disabled={busy}>
+            <fieldset
+              disabled={busy}
+              onFocus={(event) => {
+                lastInput.current = event.target;
+              }}
+            >
               {deleting ? (
                 <DeleteReview p={p} edit={edit} />
               ) : isRedis ? (
                 <RedisFields edit={edit} state={state} setState={setState} />
               ) : isSql ? (
-                <SqlFields edit={edit} cells={cells} setCells={setCells} />
+                <SqlFields
+                  edit={edit}
+                  cells={cells}
+                  setCells={setCells}
+                  search={search}
+                  setSearch={setSearch}
+                />
               ) : (
                 <DocumentField
                   edit={edit}
@@ -835,7 +904,7 @@ export function EditDialog({
           </section>
           {review && (
             <section className="modalbody">
-              <Comparison rows={review} />
+              <Comparison rows={review} jump={isSql ? resume : undefined} />
               {p.engine === "mongodb" && mode === "update" && (
                 <p className="edit-hint">
                   최상위 필드 단위로 비교합니다. 저장 시 문서 전체를 교체합니다.
@@ -858,10 +927,15 @@ export function EditDialog({
             <footer>
               {dirty && (
                 <button
+                  ref={reviewButton}
                   type="button"
                   disabled={busy}
+                  title={review ? "편집으로 (Esc)" : shortcut("변경 비교 (⌘↵)")}
+                  aria-keyshortcuts={
+                    review ? "Escape" : "Control+Enter Meta+Enter"
+                  }
                   onClick={(e) => {
-                    if (review) setReview(undefined);
+                    if (review) resume();
                     else if (e.currentTarget.form?.reportValidity())
                       void submit(true);
                   }}

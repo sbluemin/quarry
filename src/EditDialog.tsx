@@ -1,23 +1,14 @@
-import {
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Braces,
   Check,
   Columns2,
   KeyRound,
-  LockKeyhole,
   Minus,
   Pencil,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -27,14 +18,13 @@ import {
   pretty,
   redis,
   sql,
-  type Column,
   type DbObject,
   type Doc,
   type Edit,
   type Profile,
   type Request,
 } from "./core";
-import { Brand, Confirm, ErrorBox, IconBtn, Modal, Spinner } from "./ui";
+import { Brand, Confirm, ErrorBox, Modal, Spinner } from "./ui";
 import { isConflict, prepareConflict, type Conflict } from "./editConflict";
 import { ConflictReview } from "./ConflictReview";
 import { shortcut } from "./platform";
@@ -48,413 +38,21 @@ import {
   documentPosition,
   parseDocument,
 } from "./documentInput";
+import {
+  SqlFields,
+  sqlData,
+  valueCell,
+  initialCell,
+  type Cell,
+} from "./SqlFields";
+import {
+  RedisFields,
+  redisData,
+  initialRedis,
+  expiryBaseline,
+  type RedisState,
+} from "./RedisFields";
 import "./edit.css";
-
-type Set<T> = Dispatch<SetStateAction<T>>;
-type Cell = { mode: "default" | "null" | "value"; text: string };
-
-function initialCell(edit: Edit, index: number): Cell {
-  if (edit.mode === "insert") return { mode: "default", text: "" };
-  return valueCell(edit.row?.[index]);
-}
-
-function valueCell(value: unknown): Cell {
-  if (value == null) return { mode: "null", text: "" };
-  return { mode: "value", text: display(value) };
-}
-
-function immutable(edit: Edit, column: Column) {
-  return column.generated || (edit.mode === "update" && column.primary);
-}
-
-function changed(edit: Edit, index: number, cell: Cell) {
-  if (immutable(edit, edit.columns[index])) return false;
-  const original = initialCell(edit, index);
-  return (
-    original.mode !== cell.mode ||
-    (cell.mode === "value" && cell.text !== original.text)
-  );
-}
-
-function sqlData(edit: Edit, cells: Cell[]): Doc {
-  return Object.fromEntries(
-    cells.flatMap((cell, index) =>
-      changed(edit, index, cell)
-        ? [[edit.columns[index].name, cell.mode === "null" ? null : cell.text]]
-        : [],
-    ),
-  );
-}
-
-function SqlFields({
-  edit,
-  cells,
-  setCells,
-  search,
-  setSearch,
-  onRevert,
-  invalid,
-}: {
-  edit: Edit;
-  cells: Cell[];
-  setCells: Set<Cell[]>;
-  search: string;
-  setSearch: (value: string) => void;
-  onRevert: (column: string) => void;
-  invalid?: string;
-}) {
-  const filter = search.trim().toLowerCase();
-  const patch = (index: number, change: Partial<Cell>) => {
-    setCells((prev) =>
-      prev.map((cell, i) => (i === index ? { ...cell, ...change } : cell)),
-    );
-  };
-  return (
-    <div className="edit-sql">
-      <div className="edit-tools">
-        <p className="edit-hint">
-          {edit.template
-            ? "기본 키와 자동 생성 열은 제외했습니다. 고유한 값은 바꿔 주세요."
-            : edit.mode === "insert"
-              ? "입력하지 않은 열은 기본값을 사용합니다. 빈 문자열은 ‘값’을 선택하세요."
-              : "변경한 열만 저장합니다. 기본 키와 자동 생성 열은 잠겨 있습니다."}
-        </p>
-        {edit.columns.length >= 8 && (
-          <div className="column-search">
-            <Search size={13} />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="열 이름 검색"
-              placeholder="열 이름 검색"
-            />
-          </div>
-        )}
-      </div>
-      {filter &&
-        !edit.columns.some((c) => c.name.toLowerCase().includes(filter)) && (
-          <p className="edit-hint">일치하는 열이 없습니다.</p>
-        )}
-      {edit.columns.map((column, i) => {
-        const cell = cells[i];
-        const locked = immutable(edit, column);
-        const label = column.name;
-        if (!label.toLowerCase().includes(filter)) return null;
-        const edited = changed(edit, i, cell);
-        // Preserve the focused element while characters are inserted or removed.
-        const original = initialCell(edit, i).text;
-        const multiline =
-          /text|json|xml/i.test(column.kind) ||
-          original.includes("\n") ||
-          original.length > 80;
-        const props = {
-          "aria-label": label,
-          "data-edit-column": i,
-          "aria-invalid": invalid === label || undefined,
-          value: cell.mode === "value" ? cell.text : "",
-          placeholder:
-            cell.mode === "null"
-              ? "NULL"
-              : cell.mode === "default"
-                ? "DEFAULT"
-                : "빈 문자열",
-          onChange: (event: { target: { value: string } }) =>
-            patch(i, { mode: "value", text: event.target.value }),
-          spellCheck: false,
-        };
-        return (
-          <div
-            key={label}
-            className={"edit-column" + (edited ? " edited" : "")}
-          >
-            <div className="edit-name">
-              <b title={label}>
-                {column.primary && <KeyRound size={13} />}
-                <span>{label}</span>
-              </b>
-              <small title={column.kind}>{column.kind}</small>
-            </div>
-            {locked ? (
-              <div className="edit-locked">
-                <LockKeyhole size={13} />
-                <code>
-                  {edit.mode === "insert"
-                    ? "자동 생성"
-                    : cell.mode === "null"
-                      ? "NULL"
-                      : cell.text}
-                </code>
-              </div>
-            ) : (
-              <>
-                {multiline ? (
-                  <textarea {...props} rows={3} />
-                ) : (
-                  <input {...props} />
-                )}
-                <select
-                  aria-label={label + " 값 설정"}
-                  value={cell.mode}
-                  onChange={(e) =>
-                    patch(i, { mode: e.target.value as Cell["mode"] })
-                  }
-                >
-                  <option value="value">값</option>
-                  {edit.mode === "insert" && (
-                    <option value="default">기본값</option>
-                  )}
-                  {column.nullable && <option value="null">NULL</option>}
-                </select>
-                {edited && (
-                  <IconBtn
-                    type="button"
-                    title={label + " 되돌리기"}
-                    onClick={() => {
-                      patch(i, initialCell(edit, i));
-                      onRevert(label);
-                    }}
-                  >
-                    <Undo2 />
-                  </IconBtn>
-                )}
-              </>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-const kinds = ["string", "hash", "list", "set", "zset", "stream"];
-function initialRedis(edit: Edit) {
-  const { mode, row, target, ttl } = edit;
-  const kind = mode === "insert" ? "string" : target.object?.kind || "string";
-  const existing =
-    mode === "update" && row && !["set", "stream"].includes(kind);
-  const expiry =
-    mode === "insert" || (mode === "ttl" && ttl === -1)
-      ? "persist"
-      : mode === "ttl"
-        ? "seconds"
-        : "keep";
-  return {
-    key: mode === "insert" ? "" : (target.object?.name ?? ""),
-    kind,
-    value: existing
-      ? display(row[["list", "hash"].includes(kind) ? 1 : 0])
-      : "",
-    field: existing && kind === "hash" ? display(row[0]) : "",
-    score: existing && kind === "zset" ? display(row[1]) : "0",
-    expiry,
-    seconds: mode === "ttl" && ttl && ttl > 0 ? String(ttl) : "3600",
-  };
-}
-type RedisState = ReturnType<typeof initialRedis>;
-
-function expiryBaseline(edit: Edit) {
-  if (edit.expiresAt == null)
-    throw new Error(
-      "만료 시각을 확인할 수 없습니다. Redis의 PEXPIRETIME 권한을 확인하고 다시 조회하세요.",
-    );
-  return edit.expiresAt;
-}
-
-function redisData(edit: Edit, state: RedisState): Doc {
-  const { kind, value, field, score, seconds, expiry } = state;
-  const data: Doc = { type: kind };
-  if (expiry === "persist" && edit.mode !== "insert") data.ttl = -1;
-  if (expiry === "seconds") {
-    const ttl = Number(seconds);
-    if (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > 9_000_000_000_000)
-      throw new Error(
-        "만료 시간은 1~9,000,000,000,000초 사이의 정수로 입력하세요.",
-      );
-    data.ttl = ttl;
-  }
-  if (data.ttl != null && edit.mode !== "insert")
-    data.expiresAt = expiryBaseline(edit);
-  if (edit.mode === "ttl") return data;
-  if (
-    edit.mode === "update" &&
-    !edit.row &&
-    ["hash", "set", "zset"].includes(kind)
-  )
-    data.onlyIfAbsent = true;
-  // TTL-only changes must not rewrite an old value that may have changed since browsing.
-  if (edit.mode === "update" && edit.row && data.ttl != null) {
-    const original = initialRedis(edit);
-    if (
-      value === original.value &&
-      field === original.field &&
-      score === original.score
-    )
-      return data;
-  }
-  if (
-    edit.mode === "update" &&
-    edit.row?.some((v) => typeof v === "object" && v !== null) &&
-    !["stream", "set"].includes(kind)
-  ) {
-    throw new Error("바이너리 값은 콘솔에서 수정하세요.");
-  }
-  data.value = value;
-  if (kind === "hash" || kind === "stream") data.field = field;
-  if (kind === "zset") {
-    if (!score.trim() || !Number.isFinite(Number(score)))
-      throw new Error("점수를 숫자로 입력하세요.");
-    data.score = Number(score);
-  }
-  if (kind === "list" && edit.row) data.index = edit.row[0];
-  return data;
-}
-
-function RedisFields({
-  edit,
-  state,
-  setState,
-}: {
-  edit: Edit;
-  state: RedisState;
-  setState: Set<RedisState>;
-}) {
-  const { mode, row, ttl } = edit;
-  const { kind } = state;
-  const input = (key: keyof RedisState) => ({
-    value: state[key],
-    spellCheck: false,
-    onChange: (event: { target: { value: string } }) =>
-      setState((old) => ({ ...old, [key]: event.target.value })),
-  });
-  return (
-    <div className="edit-redis">
-      {mode === "insert" && (
-        <div className="edit-redis-line">
-          <label>
-            키 이름
-            <input {...input("key")} placeholder="예) session:1001" required />
-          </label>
-          <label>
-            유형
-            <select {...input("kind")}>
-              {kinds.map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      {mode !== "ttl" && (
-        <>
-          {(kind === "hash" || kind === "stream") && (
-            <label>
-              필드
-              <input
-                {...input("field")}
-                readOnly={kind === "hash" && !!row}
-                required
-              />
-            </label>
-          )}
-          <label>
-            {["set", "zset"].includes(kind)
-              ? "멤버"
-              : kind === "list" && row
-                ? "값 · 인덱스 " + display(row[0])
-                : "값"}
-            <textarea
-              {...input("value")}
-              rows={kind === "string" ? 6 : 3}
-              readOnly={kind === "zset" && !!row}
-            />
-          </label>
-          {kind === "zset" && (
-            <label>
-              점수
-              <input {...input("score")} type="number" step="any" required />
-            </label>
-          )}
-          {kind === "stream" && (
-            <p className="edit-hint">
-              현재 시각으로 새 스트림 항목을 추가합니다.
-            </p>
-          )}
-          {kind === "list" && !row && mode === "update" && (
-            <p className="edit-hint">목록 끝에 값을 추가합니다.</p>
-          )}
-          {!row &&
-            mode === "update" &&
-            (kind === "hash" || kind === "zset") && (
-              <p className="edit-hint">
-                {kind === "hash"
-                  ? "같은 필드가 있으면 먼저 기존 값을 보여줍니다."
-                  : "같은 멤버가 있으면 먼저 기존 점수를 보여줍니다."}
-              </p>
-            )}
-        </>
-      )}
-      <div className="edit-redis-line">
-        <label>
-          만료 시간
-          {mode === "ttl" && typeof ttl === "number"
-            ? " · 조회 시 " + (ttl === -1 ? "무기한" : ttl + "초")
-            : ""}
-          <select {...input("expiry")}>
-            {mode === "update" && (
-              <option value="keep">기존 만료 시간 유지</option>
-            )}
-            <option value="persist">무기한</option>
-            <option value="seconds">초 단위 지정</option>
-          </select>
-        </label>
-        {state.expiry === "seconds" && (
-          <label>
-            저장 후 만료까지 (초)
-            <input
-              {...input("seconds")}
-              type="number"
-              min={1}
-              step={1}
-              required
-            />
-          </label>
-        )}
-      </div>
-      <div
-        className="ttl-shortcuts"
-        role="group"
-        aria-label="만료 시간 바로 설정"
-      >
-        {(
-          [
-            ["5분", 300],
-            ["1시간", 3600],
-            ["1일", 86400],
-            ["7일", 604800],
-          ] as const
-        ).map(([label, seconds]) => (
-          <button
-            key={label}
-            type="button"
-            aria-pressed={
-              state.expiry === "seconds" && state.seconds === String(seconds)
-            }
-            onClick={() =>
-              setState((s) => ({
-                ...s,
-                expiry: "seconds",
-                seconds: String(seconds),
-              }))
-            }
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function identity(p: Profile, edit: Edit): Doc | undefined {
   if (edit.mode === "insert" || redis(p.engine)) return;

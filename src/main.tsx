@@ -159,6 +159,7 @@ function App() {
     key: string;
     seq: number;
     insertedIn?: string;
+    reselectIn?: string;
   }>({
     key: "",
     seq: 0,
@@ -743,6 +744,7 @@ function App() {
                 pageSize={t.browse?.limit ?? t.limit ?? pageSize}
                 revision={refresh.key === objectKey(t) ? refresh.seq : 0}
                 insertedHere={refresh.insertedIn === t.uid}
+                reselectHere={refresh.reselectIn === t.uid}
                 edit={openEdit}
                 notify={notify}
                 openConsole={openConsole}
@@ -906,18 +908,16 @@ function App() {
             setEdit(undefined);
             if (reason === "converged")
               notify("이미 같은 값이 저장되어 있습니다.");
-            else if (
-              reason === "stale" &&
-              edit.target.object?.kind === "list" &&
-              edit.row
-            )
-              notify(
-                "목록 순서가 바뀌었을 수 있습니다. 수정할 항목을 다시 선택하세요.",
-              );
             if (reason)
               setRefresh((prev) => ({
                 key: objectKey(edit.target),
                 seq: prev.seq + 1,
+                reselectIn:
+                  reason === "stale" &&
+                  edit.target.object?.kind === "list" &&
+                  edit.row
+                    ? tab?.uid
+                    : undefined,
               }));
           }}
           done={edited}

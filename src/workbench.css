@@ -120,6 +120,10 @@ main {
   padding-inline: 6px;
   font-size: 12px;
 }
+.redismeta .list-reselect {
+  font: 12px var(--sans);
+  color: var(--text);
+}
 .redismeta .delete-key {
   font: 12px var(--sans);
   color: var(--muted);

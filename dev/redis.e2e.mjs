@@ -470,6 +470,7 @@ for (const engine of ["redis", "redisCluster"]) {
         (p) => p.engine === engine,
       );
       const key = "quarry-list:{0}:" + randomUUID();
+      const size = engine === "redisCluster" ? 50 : 33;
       const run = (request) =>
         bridge.invoke("run", {
           id: p.id,
@@ -492,10 +493,16 @@ for (const engine of ["redis", "redisCluster"]) {
           "RPUSH " +
             key +
             " " +
-            Array.from({ length: 27 }, (_, i) => "v" + (i + 1)).join(" ") +
+            Array.from({ length: size - 6 }, (_, i) => "v" + (i + 1)).join(
+              " ",
+            ) +
             " ready done done pending pending",
         );
-        await page.setViewportSize({ width: 1024, height: 680 });
+        await page.setViewportSize(
+          size === 50
+            ? { width: 1300, height: 800 }
+            : { width: 1024, height: 680 },
+        );
         await page.goto("/");
         await btn(page.locator(".source-tree"), p.name).click();
         const pattern = page.getByPlaceholder(/SCAN/).first();
@@ -525,13 +532,35 @@ for (const engine of ["redis", "redisCluster"]) {
           .selectOption({ label: "25행씩" });
         await expect(w.locator(".result-count")).toHaveText("25행");
         await btn(w, "다음 페이지").click();
+        await expect(
+          w.getByRole("gridcell", { name: "v25", exact: true }),
+        ).toBeVisible();
+        await w
+          .getByRole("grid")
+          .evaluate((e) => (e.scrollTop = e.scrollHeight));
         const item = w
           .getByRole("gridcell", { name: "pending", exact: true })
           .last();
+        const center = () =>
+          item.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const x = r.x + r.width / 2,
+              y = r.y + r.height / 2;
+            return el.contains(document.elementFromPoint(x, y))
+              ? { x, y }
+              : null;
+          });
+        await expect.poll(center).not.toBeNull();
+        const point = await center();
         const editLast = async () => {
-          await item.click();
+          await page.mouse.click(point.x, point.y);
           await page.keyboard.press("F2");
-          await d.getByRole("textbox", { name: /인덱스/ }).fill("processed");
+          await d
+            .getByRole("textbox", {
+              name: "값 · 인덱스 " + (size - 1),
+              exact: true,
+            })
+            .fill("processed");
         };
         await editLast();
         await btn(d, "1시간").click();
@@ -545,7 +574,7 @@ for (const engine of ["redis", "redisCluster"]) {
         }
         await query("LPUSH " + key + " inserted");
         await query("RPOP " + key);
-        const tail = () => query("LRANGE " + key + " 29 32");
+        const tail = () => query("LRANGE " + key + " -4 -1");
         const original = await tail();
         expect(original).toEqual([["ready"], ["done"], ["done"], ["pending"]]);
         await save.click();
@@ -573,13 +602,16 @@ for (const engine of ["redis", "redisCluster"]) {
         ).toBe("processed");
         await btn(d, "닫고 다시 조회").click();
         await btn(page, "변경 버리기").click();
-        await expect(
-          page.getByText(/수정할 항목을 다시 선택하세요/),
-        ).toBeVisible();
+        const notice = w
+          .locator(".redismeta")
+          .getByText(/수정할 항목을 다시 선택하세요/);
+        await expect(notice).toBeVisible();
         await expect(w.locator(".current-cell")).toHaveCount(0);
+        expect(await center()).toEqual(point);
+        await editLast();
+        await expect(notice).toBeHidden();
         expect(await tail()).toEqual(original);
         expect((await browse()).expiresAt).toBe(changed);
-        await editLast();
         await save.click();
         await expect(
           w.getByRole("gridcell", { name: "processed" }),

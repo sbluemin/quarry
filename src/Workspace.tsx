@@ -113,6 +113,7 @@ type Props = {
   pageSize: number;
   revision: number;
   insertedHere: boolean;
+  reselectHere: boolean;
   dirty: (v: boolean) => void;
   edit: (v: Edit) => void;
   notify: (s: string) => void;
@@ -332,6 +333,7 @@ export function Workspace(props: Props) {
   const [preview, setPreview] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
   const [outputId, setOutputId] = useState(0);
+  const [reselectOn, setReselectOn] = useState<number>();
   const prevRev = useRef(props.revision);
   const box = useRef<HTMLElement>(null);
   // Keep a logical destination rather than a DOM node. A new response can
@@ -842,6 +844,7 @@ export function Workspace(props: Props) {
     if (props.revision > 0 && prevRev.current !== props.revision) {
       prevRev.current = props.revision;
       firstInsert.current = props.insertedHere && !data.rows.length;
+      setReselectOn(props.reselectHere ? outputId + 1 : undefined);
       reload();
     }
   }, [props.revision]);
@@ -1414,6 +1417,15 @@ export function Workspace(props: Props) {
         (isRedis ? (
           <div className="redismeta">
             <KeyDisplay message={out?.message ?? ""} />
+            {reselectOn === outputId &&
+              !sel &&
+              kind === "list" &&
+              view === "grid" &&
+              data.rows.length > 0 && (
+                <span className="ell list-reselect" role="status">
+                  수정할 항목을 다시 선택하세요.
+                </span>
+              )}
             {kind === "zset" && view !== "chart" && (
               <button className="plain" onClick={() => sortOn("score")}>
                 {desc ? "높은 점수순" : "낮은 점수순"}

@@ -603,9 +603,6 @@ main {
   border-block: 1px solid var(--line);
   flex: none;
 }
-.split:hover {
-  background: var(--soft);
-}
 .results-bar {
   height: 41px;
   padding: 0 13px;

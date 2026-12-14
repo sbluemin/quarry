@@ -37,7 +37,7 @@ main {
     0 6px var(--text);
 }
 .side-resize:focus-visible::before,
-.split:focus-visible svg {
+.split:focus-visible::before {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
@@ -256,6 +256,7 @@ main {
   opacity: 0.86;
 }
 .split {
+  position: relative;
   height: 9px;
   touch-action: none;
   display: flex;
@@ -264,11 +265,21 @@ main {
   overflow: hidden;
   color: var(--hint);
 }
-.split:hover,
-.split:active,
-.split:focus-visible {
+.split svg {
+  position: relative;
+  pointer-events: none;
+}
+.split:is(:hover, :active, :focus-visible) {
   color: var(--ink);
-  background: var(--soft);
+}
+.split:is(:hover, :active, :focus-visible)::before {
+  content: "";
+  position: absolute;
+  width: 26px;
+  height: 7px;
+  border-radius: 5px;
+  background: var(--list-hover);
+  pointer-events: none;
 }
 .results-bar {
   background: var(--bg);

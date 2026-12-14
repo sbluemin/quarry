@@ -804,11 +804,16 @@ test("패널 크기 변경 · 커서와 선택 범위가 다음 실행까지 유
   await expect.poll(selection).toBe(lines[1]);
   async function drag(handle, dx, dy) {
     const rect = await handle.boundingBox();
+    const background = await handle.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
     const x = rect.x + rect.width / 2;
     const y = dx ? 226 : rect.y + rect.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + dx, y + dy, { steps: 12 });
+    // Only the small central handle should change on hover or drag.
+    await expect(handle).toHaveCSS("background-color", background);
     await page.mouse.up();
     await expect
       .poll(async () =>

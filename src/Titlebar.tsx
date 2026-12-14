@@ -20,7 +20,12 @@ import {
   X,
 } from "lucide-react";
 import { TabMenu, type TabActions, type MenuAnchor } from "./TabMenu";
-import { closableTabs, comparisonLabel, shortCondition } from "./tabActions";
+import {
+  closableTabs,
+  comparisonLabel,
+  sameFilterColumn,
+  shortCondition,
+} from "./tabActions";
 import logo from "./logo.svg";
 import type { Profile, Tab } from "./core";
 import { TabIcon } from "./Switcher";
@@ -235,9 +240,10 @@ export function Titlebar({
       .join(" · ");
     const filtered =
       t.object && (t.browse?.filter || peers.some((o) => o.browse?.filter));
+    const valueOnly = !!source && !!filtered && sameFilterColumn(t, peers);
     const condition =
-      comparisonLabel(t, tabs) ??
-      (filtered ? shortCondition(t.browse?.filter ?? "") : "");
+      comparisonLabel(t, tabs, valueOnly) ??
+      (filtered ? shortCondition(t.browse?.filter ?? "", valueOnly) : "");
     return (
       <small className="tab-context ell">
         {source && <span className="ell">{source}</span>}

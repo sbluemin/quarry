@@ -4,6 +4,8 @@ import {
   closableTabs,
   comparisonLabel,
   moveTab,
+  sameFilterColumn,
+  shortCondition,
   togglePin,
 } from "./tabActions";
 const tabs: Tab[] = ["a", "b", "c", "d", "e", "f"].map((uid) => ({
@@ -46,6 +48,27 @@ it("distinguishes conditions only on the same table and keeps long values exact"
     browse: { filter: "amount > 900719925474099" + uid },
   }));
   expect(comparisonLabel(long[1], long)).toMatch(/4740993$/);
+});
+it("only hides a shared comparison field and keeps identifiers and complex predicates intact", () => {
+  const order = (filter: string) => ({ ...tabs[0], browse: { filter } });
+  const value = "order_no = 'Q-10230'";
+  const first = order(value);
+  const next = order("order_no = 'Q-10231'");
+  expect(sameFilterColumn(first, [next])).toBe(true);
+  expect(shortCondition(value, true)).toBe("Q-10230");
+  for (const other of [
+    "",
+    "other = 'Q-10231'",
+    "order_no <> 'Q-10231'",
+    value + " AND active = 1",
+  ]) {
+    expect(sameFilterColumn(first, [next, order(other)])).toBe(false);
+  }
+  expect(shortCondition("customer_id = 9007199254740993", true)).toBe(
+    "9007199254740993",
+  );
+  expect(shortCondition('{"customer.name":"김민서"}', true)).toBe("김민서");
+  expect(shortCondition(value + " OR id=1", true)).toBe(value + " OR id=1");
 });
 it("moves only inside a pin group without losing query identity", () => {
   const pinned = togglePin(tabs, tabs[4]);

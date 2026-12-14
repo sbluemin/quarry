@@ -141,6 +141,18 @@ type Browsed = {
   order: string;
 };
 type Recent = Browsed & { position?: PagePosition };
+
+// A fast lookup can finish before Chrome blurs the editor in the old tab.
+// Leave focus alone if the user has already moved to another visible control.
+function canFocusLookup() {
+  const current = document.activeElement;
+  return (
+    !current ||
+    current === document.body ||
+    !!current.closest(".workspace[hidden]")
+  );
+}
+
 // Keep the scroll position, resized columns and chart choices for just this
 // result. Never mount the JSON or chart views until the user asks for them.
 function ResultView({
@@ -605,7 +617,7 @@ export function Workspace(props: Props) {
       let restored: Selection | undefined;
       let reopen = false;
       if (request.action === "browse") {
-        if (returnFocus && document.activeElement === document.body) {
+        if (returnFocus && canFocusLookup()) {
           const hasRows = result.rows.length || result.documents.length;
           setResumeFocus(hasRows && view === "grid" ? "grid" : "filter");
         }
@@ -699,8 +711,7 @@ export function Workspace(props: Props) {
       }
     } catch (e) {
       if (running.current !== id) return;
-      if (returnFocus && document.activeElement === document.body)
-        setResumeFocus("filter");
+      if (returnFocus && canFocusLookup()) setResumeFocus("filter");
       if (String(e) === "QUARRY_CONFIRM_REQUIRED" && snapshot)
         setConfirm(snapshot);
       else {

@@ -397,3 +397,131 @@ test("긴 섹션 목록에서 이동한 연결 및 새 빈 섹션을 포커스�
   await expect(btn(page, "빈 섹션")).toBeInViewport({ ratio: 0.98 });
   await expect(btn(page, "빈 섹션")).toBeFocused();
 });
+
+test("폭 208에서도 Redis와 Cluster의 이름을 읽고 연결 메뉴로 콘솔을 연다", async ({
+  page,
+  bridge,
+}) => {
+  await setup(page, bridge);
+  await create(page, "캐시", "Redis", "Redis Cluster");
+  await page.getByRole("separator", { name: "사이드바 너비" }).press("Home");
+  const cluster = src(page, "Redis Cluster");
+  for (const name of ["Redis", "Redis Cluster", "MariaDB"]) {
+    const source = src(page, name);
+    const button = btn(source, "Local " + name);
+    await button.hover();
+    await button.focus();
+    await expect(
+      source.locator(".source-row .tree-tools button:visible"),
+    ).toHaveCount(1);
+    const tail = button.locator(
+      ".ell:not(.section-label), .section-label > span:last-child",
+    );
+    await expect(tail).toContainText(name.split(" ").at(-1));
+    expect(
+      await tail.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+  }
+  await btn(cluster, "Local Redis Cluster").hover();
+  await btn(cluster, "Local Redis Cluster 연결 메뉴").click();
+  await menu(page, "연결 설정").click();
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await btn(cluster, "Local Redis Cluster").press("Shift+F10");
+  await menu(page, "콘솔 열기").click();
+  await expect(btn(work(page), "Local Redis Cluster")).toBeVisible();
+  await expect(work(page).getByLabel("쿼리 편집기")).toBeFocused();
+});
+
+test("두 연결에서 같은 열로 주문을 비교할 때 네 탭 모두 주문번호 끝까지 표시한다", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1580, height: 920 });
+  await setup(page, bridge);
+  for (const db of ["MySQL", "MariaDB"]) {
+    await orders(page, db);
+    await filter(page, "order_no = 'Q-10230'");
+    await count(page, 1);
+  }
+  const tabs = page.locator(".tab-context");
+  for (const i of [2, 1]) {
+    await page.keyboard.press("ControlOrMeta+" + i);
+    await filter(page, "order_no = 'Q-10231'", true);
+    await expect(cell(work(page), "Q-10231")).toBeVisible();
+    await expect(tabs).toHaveCount(5 - i);
+    await expect
+      .poll(() =>
+        page
+          .locator(".tab-label .ell")
+          .evaluateAll((es) =>
+            es.every((el) => el.scrollWidth <= el.clientWidth + 1),
+          ),
+      )
+      .toBe(true);
+  }
+  await expect(tabs).toHaveText([
+    "Local MySQL · Q-10230",
+    "Local MariaDB · Q-10230",
+    "Local MariaDB · Q-10231",
+    "Local MySQL · Q-10231",
+  ]);
+  await expect(page.locator(".tab").last()).toHaveAttribute(
+    "title",
+    /order_no = 'Q-10231'/,
+  );
+  await expect(page.locator(".tab").first()).toBeInViewport({ ratio: 0.98 });
+});
+
+test("빠른 비교 조회도 표로 포커스를 넘기고 느린 결과는 탐색기 입력을 방해하지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  await setup(page, bridge);
+  const w = await orders(page);
+  await filter(page, "status = 'paid'");
+  await count(page, 70);
+  // Replay a real page in the same task, before Chrome blurs the editor
+  // in the now hidden tab, then hold the next response during navigation.
+  await page.evaluate(async () => {
+    const api = window.__TAURI_INTERNALS__;
+    const run = api.invoke.bind(api);
+    const output = await run("run", {
+      id: "demo-13306",
+      job: crypto.randomUUID(),
+      request: {
+        action: "browse",
+        database: "quarry_demo",
+        object: "orders",
+        filter: "status = 'paid'",
+        limit: 100,
+      },
+    });
+    let fast = true;
+    api.invoke = async (cmd, args) => {
+      if (cmd !== "run" || args.request.action !== "browse")
+        return run(cmd, args);
+      if (fast) {
+        fast = false;
+        return output;
+      }
+      return new Promise((resolve) => {
+        window.releaseLookup = () => resolve(output);
+      });
+    };
+  });
+  await filter(page, "status = 'paid'", true);
+  await expect(page.locator(".tab")).toHaveCount(2);
+  await expect(w.getByRole("grid")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(w.locator(".current-cell")).toHaveText("4");
+  await filter(page, "status = 'paid'", true);
+  await expect(page.locator(".tab")).toHaveCount(3);
+  await page.keyboard.press("ControlOrMeta+k");
+  const search = page.getByRole("combobox", { name: "소스 및 객체 검색" });
+  await search.fill("Maria");
+  await page.evaluate(() => window.releaseLookup());
+  await count(page, 70);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Maria");
+});

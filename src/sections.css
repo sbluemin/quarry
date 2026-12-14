@@ -130,6 +130,11 @@
   font-size: 11.5px;
   font-weight: 520;
 }
+.source-menu .connection-menu-name {
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .source-menu.tab-menu button[aria-current] svg {
   color: var(--accent);
 }
@@ -227,6 +232,13 @@
   text-align: center;
 }
 @container sources (max-width: 260px) {
+  .source-tree .source-row .tree-tools .iconbtn:not(.arrange) {
+    display: none;
+  }
+  .source-tree .source-row .node {
+    padding-left: 4px;
+    gap: 4px;
+  }
   .section-shortcut {
     height: 40px;
   }

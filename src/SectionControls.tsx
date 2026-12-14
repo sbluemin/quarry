@@ -7,6 +7,8 @@ import {
   FolderPlus,
   Pencil,
   Plus,
+  Settings2,
+  SquareTerminal,
   Trash2,
 } from "lucide-react";
 import { type Profile, uid, redis } from "./core";
@@ -32,17 +34,23 @@ export type SectionPopup = MenuAnchor & {
 export type SectionDraft = { initial?: Section; selected?: Member };
 
 // Reserve the tail for environment names that differ only at the end.
-export function SectionName({ name }: { name: string }) {
+export function TreeLabel({
+  name,
+  title = name,
+}: {
+  name: string;
+  title?: string;
+}) {
   const chars = Array.from(name);
   if (chars.length <= 12)
     return (
-      <span className="ell" title={name}>
+      <span className="ell" title={title}>
         {name}
       </span>
     );
   const tail = 7;
   return (
-    <span className="ell section-label" title={name}>
+    <span className="ell section-label" title={title}>
       <span>{chars.slice(0, chars.length - tail).join("")}</span>
       <span>{chars.slice(chars.length - tail).join("")}</span>
     </span>
@@ -59,6 +67,8 @@ type Controls = {
   reveal: (id: string, member?: Member) => void;
   profiles: Profile[];
   add: (section: string) => void;
+  configure: (profile: Profile) => void;
+  openConsole: (profile: Profile) => void;
   menu?: SectionPopup;
   edit?: SectionDraft;
   showMenu: (menu?: SectionPopup) => void;
@@ -72,6 +82,8 @@ export function SectionControls({
   menu,
   edit,
   add,
+  configure,
+  openConsole,
   showMenu,
   showEditor,
 }: Controls) {
@@ -121,6 +133,8 @@ export function SectionControls({
   const section = "members" in target ? target : undefined;
   const item = "members" in target ? undefined : target;
   const owner = item && !item.database ? groups.owner.get(item.id) : undefined;
+  const connection =
+    item && !item.database ? profiles.find((p) => p.id === item.id) : undefined;
   function unpin(member: Member, id: string) {
     update(removeShortcut(sections, member, id));
     if (menu?.pinSection === id) reveal(id);
@@ -135,7 +149,7 @@ export function SectionControls({
     <TreeMenu
       key={JSON.stringify([menu.x, menu.y])}
       menu={menu}
-      title={title}
+      title={connection ? connection.name + " 연결 메뉴" : title}
       close={close}
     >
       {section && (
@@ -181,6 +195,20 @@ export function SectionControls({
       )}
       {item && (
         <>
+          {connection && (
+            <>
+              <strong className="connection-menu-name">
+                {connection.name}
+              </strong>
+              <button role="menuitem" onClick={() => openConsole(connection)}>
+                <SquareTerminal /> 콘솔 열기
+              </button>
+              <button role="menuitem" onClick={() => configure(connection)}>
+                <Settings2 /> 연결 설정
+              </button>
+              <div role="separator" />
+            </>
+          )}
           <strong className="ell">{title}</strong>
           {sections
             .filter((s) => s.id || (!item.database && sections.length > 1))
@@ -411,10 +439,10 @@ function SectionEditor({
                         onChange={() => toggle(item)}
                       />
                       <Brand engine={p.engine} size={15} />
-                      <SectionName name={label} />
+                      <TreeLabel name={label} />
                       {hint && (
                         <small>
-                          <SectionName name={hint} />
+                          <TreeLabel name={hint} />
                         </small>
                       )}
                     </label>

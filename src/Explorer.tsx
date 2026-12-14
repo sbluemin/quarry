@@ -38,7 +38,7 @@ import type { SourceSections } from "./useSections";
 import { memberKey, type Member, type Section } from "./sections";
 import {
   SectionControls,
-  SectionName,
+  TreeLabel,
   type SectionPopup,
   type SectionDraft,
 } from "./SectionControls";
@@ -320,54 +320,59 @@ export function Explorer(
   const [cursor, setCursor] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const tree = useRef<HTMLDivElement>(null);
+  const placement = useRef<{ id: string; member?: Member } | null>(null);
   function showPlacement(id: string, member?: Member) {
-    // Focus the new row after the menu or native dialog has returned focus
-    // to its old trigger. Scroll only this tree, keeping the group in view.
-    requestAnimationFrame(() => {
-      const root = tree.current;
-      if (!root?.clientHeight) return;
-      const rows = Array.from(
-        root.querySelectorAll<HTMLElement>("[data-organize]"),
-      ).filter((row) => row.dataset.bucket === id);
-      const heading = rows.find((row) =>
-        row.classList.contains("section-heading"),
-      );
-      const target =
-        member &&
-        rows.find(
-          (row) =>
-            row.classList.contains(
-              member.database ? "shortcut-row" : "source-row",
-            ) &&
-            row.dataset.profile === member.id &&
-            row.dataset.db === member.database &&
-            row.clientHeight,
-        );
-      const row = target ?? heading;
-      if (!row) return;
-      row.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
-      const bounds = root.getBoundingClientRect();
-      const rect = row.getBoundingClientRect();
-      const title = heading?.getBoundingClientRect().top;
-      const top =
-        title !== undefined && rect.bottom - title <= bounds.height
-          ? title
-          : rect.top;
-      if (top < bounds.top) root.scrollTop += top - bounds.top;
-      else {
-        let bottom = rect.bottom;
-        if (!target && heading) {
-          for (const next of rows.slice(1, 5)) {
-            if (!next.clientHeight) continue;
-            const end = next.getBoundingClientRect().bottom;
-            if (end - top > bounds.height) break;
-            bottom = Math.max(end, bottom);
-          }
-        }
-        if (bottom > bounds.bottom) root.scrollTop += bottom - bounds.bottom;
-      }
-    });
+    placement.current = { id, member };
   }
+  // Apply the move as soon as the menu or native dialog unmounts. A later
+  // frame could steal focus from a shortcut the user already navigated to.
+  useLayoutEffect(() => {
+    if (!placement.current) return;
+    const { id, member } = placement.current;
+    placement.current = null;
+    const root = tree.current;
+    if (!root?.clientHeight) return;
+    const rows = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-organize]"),
+    ).filter((row) => row.dataset.bucket === id);
+    const heading = rows.find((row) =>
+      row.classList.contains("section-heading"),
+    );
+    const target =
+      member &&
+      rows.find(
+        (row) =>
+          row.classList.contains(
+            member.database ? "shortcut-row" : "source-row",
+          ) &&
+          row.dataset.profile === member.id &&
+          row.dataset.db === member.database &&
+          row.clientHeight,
+      );
+    const row = target ?? heading;
+    if (!row) return;
+    row.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    const bounds = root.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    const title = heading?.getBoundingClientRect().top;
+    const top =
+      title !== undefined && rect.bottom - title <= bounds.height
+        ? title
+        : rect.top;
+    if (top < bounds.top) root.scrollTop += top - bounds.top;
+    else {
+      let bottom = rect.bottom;
+      if (!target && heading) {
+        for (const next of rows.slice(1, 5)) {
+          if (!next.clientHeight) continue;
+          const end = next.getBoundingClientRect().bottom;
+          if (end - top > bounds.height) break;
+          bottom = Math.max(end, bottom);
+        }
+      }
+      if (bottom > bounds.bottom) root.scrollTop += bottom - bounds.bottom;
+    }
+  });
   const results = useRef<HTMLDivElement>(null);
   const query = search.trim().toLowerCase();
   const matches = useMemo(
@@ -709,7 +714,7 @@ export function Explorer(
                     className={collapsed ? "" : "rotated"}
                     size={14}
                   />
-                  <SectionName name={name} />
+                  <TreeLabel name={name} />
                   <small>{members.length}</small>
                   {collapsed && selected && (
                     <i aria-hidden="true" className="section-current" />
@@ -750,9 +755,9 @@ export function Explorer(
                       <ArrowUpRight size={13} />
                       <Brand engine={p.engine} size={15} />
                       <span className="shortcut-label">
-                        <SectionName name={databaseLabel(p, db)} />
+                        <TreeLabel name={databaseLabel(p, db)} />
                         <small>
-                          <SectionName name={p.name} />
+                          <TreeLabel name={p.name} />
                         </small>
                       </span>
                     </button>
@@ -795,6 +800,8 @@ export function Explorer(
         reveal={showPlacement}
         profiles={props.profiles}
         add={props.add}
+        configure={props.configure}
+        openConsole={(p) => props.console(sourceTarget(p, props.active))}
         menu={popup}
         edit={edit}
         showMenu={showMenu}
@@ -852,6 +859,13 @@ export function Explorer(
   );
 }
 
+function sourceTarget(p: Profile, active?: Tab) {
+  return {
+    id: p.id,
+    database: active?.id === p.id ? active.database : p.database,
+  };
+}
+
 type SourceProps = Actions & {
   showObjectMenu: (menu: ObjectPopup) => void;
   section: string;
@@ -880,7 +894,8 @@ const Source = memo(function Source(props: SourceProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const selected = active?.id === p.id;
-  const current = selected ? active.database : p.database;
+  const target = sourceTarget(p, active);
+  const current = target.database;
   const loaded = useRef<{ p: Profile; revision: number } | null>(null);
   useLayoutEffect(() => {
     if (reveal?.db && reveal.db !== p.database && reveal.db !== current)
@@ -916,7 +931,8 @@ const Source = memo(function Source(props: SourceProps) {
       live = false;
     };
   }, [open, p, revision, update]);
-  const target = { id: p.id, database: current };
+  const tooltip =
+    p.name + " · " + p.host + ":" + p.port + (p.readOnly ? " · 읽기 전용" : "");
   const dbNames = [
     ...new Set([p.database, current, ...info.databases].filter(Boolean)),
   ];
@@ -938,14 +954,7 @@ const Source = memo(function Source(props: SourceProps) {
         <button
           className="node"
           data-reveal={reveal ? "" : undefined}
-          title={
-            p.name +
-            " · " +
-            p.host +
-            ":" +
-            p.port +
-            (p.readOnly ? " · 읽기 전용" : "")
-          }
+          title={tooltip}
           aria-label={p.name}
           aria-expanded={open}
           onClick={(e) => {
@@ -956,7 +965,7 @@ const Source = memo(function Source(props: SourceProps) {
         >
           <ChevronRight className={open ? "rotated" : ""} size={14} />
           <Brand engine={p.engine} />
-          <span className="ell">{p.name}</span>
+          <TreeLabel name={p.name} title={tooltip} />
           {p.readOnly && <LockKeyhole size={12} />}
           {busy && open ? (
             <Spinner />
@@ -972,7 +981,7 @@ const Source = memo(function Source(props: SourceProps) {
             <Settings2 />
           </IconBtn>
           <IconBtn
-            title={p.name + " 섹션 이동"}
+            title={p.name + " 연결 메뉴"}
             className="arrange"
             data-arrange=""
           >

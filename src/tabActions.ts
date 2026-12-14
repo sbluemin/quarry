@@ -2,8 +2,7 @@ import type { Tab } from "./core";
 
 export type CloseRange = "other" | "right";
 
-export function shortCondition(text: string) {
-  if (!text) return "전체";
+function equality(text: string) {
   // Only compact plain equality. Keep escapes, unusual identifiers and
   // compound conditions verbatim rather than parsing an SQL expression.
   const simple =
@@ -13,12 +12,28 @@ export function shortCondition(text: string) {
     text.match(
       /^\{\s*"([^"\\]+)"\s*:\s*(?:"([^"\\]+)"|(-?\d+(?:\.\d+)?))\s*\}$/,
     );
-  return simple ? simple[1] + "=" + (simple[2] ?? simple[3]) : text;
+  if (simple) return { column: simple[1], value: simple[2] ?? simple[3] };
+}
+
+export function shortCondition(text: string, valueOnly = false) {
+  if (!text) return "전체";
+  const eq = equality(text);
+  return eq ? (valueOnly ? eq.value : eq.column + "=" + eq.value) : text;
+}
+
+// When the source already takes up part of the tab, show the comparison
+// value in full if every sibling filters on exactly the same field.
+export function sameFilterColumn(t: Tab, peers: Tab[]) {
+  const column = equality(t.browse?.filter ?? "")?.column;
+  return (
+    !!column &&
+    peers.every((o) => equality(o.browse?.filter ?? "")?.column === column)
+  );
 }
 
 // Prefer the distinguishing part of the predicate when several tabs show
 // exactly the same table. Keep the full predicate available in the tooltip.
-export function comparisonLabel(t: Tab, tabs: Tab[]) {
+export function comparisonLabel(t: Tab, tabs: Tab[], valueOnly = false) {
   const table = t.object;
   if (!table) return;
   const same = tabs.filter(
@@ -29,13 +44,15 @@ export function comparisonLabel(t: Tab, tabs: Tab[]) {
       o.object.schema === table.schema,
   );
   if (same.length < 2) return;
-  const labels = same.map((o) => shortCondition(o.browse?.filter ?? ""));
+  const labels = same.map((o) =>
+    shortCondition(o.browse?.filter ?? "", valueOnly),
+  );
   const i = same.findIndex((o) => o.uid === t.uid);
   if (i === -1) return;
   const label = labels[i];
   if (labels.some((other, j) => i !== j && other === label))
     return i + 1 + " · " + label;
-  if (label.length <= 16) return label;
+  if (label.length <= (valueOnly ? 12 : 16)) return label;
   let shared = 0;
   for (const other of labels) {
     if (other === label) continue;

@@ -450,6 +450,27 @@ function identity(p: Profile, edit: Edit): Doc | undefined {
 }
 
 function DeleteReview({ p, edit }: { p: Profile; edit: Edit }) {
+  if (edit.mode === "removeEntry") {
+    const noun = edit.target.object?.kind === "hash" ? "필드" : "멤버";
+    return (
+      <div className="edit-delete">
+        <p>
+          {edit.lastEntry
+            ? "마지막 항목은 키와 함께 삭제됩니다. 키를 지우려면 ‘키 삭제’를 사용하세요."
+            : "선택한 " +
+              noun +
+              " 하나만 삭제합니다. 키와 만료 시간은 유지합니다."}
+        </p>
+        <pre>
+          {pretty(
+            Object.fromEntries(
+              edit.columns.map((column, i) => [column.name, edit.row?.[i]]),
+            ),
+          )}
+        </pre>
+      </div>
+    );
+  }
   const isRedis = redis(p.engine);
   const summary = isRedis
     ? edit.target.object?.name
@@ -588,7 +609,8 @@ export function EditDialog({
   const reviewButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const root = form.current;
-    if (!root || initial.mode === "delete") return;
+    if (!root || initial.mode === "delete" || initial.mode === "removeEntry")
+      return;
     if (review) {
       reviewButton.current?.focus({ preventScroll: true });
       return;
@@ -632,12 +654,16 @@ export function EditDialog({
     const summary = form.current?.querySelector<HTMLElement>(
       ".edit-error summary",
     );
-    (summary ?? (review ? reviewButton.current : lastInput.current))?.focus();
+    (
+      summary ??
+      (review ? reviewButton.current : lastInput.current) ??
+      form.current?.querySelector<HTMLElement>("footer button")
+    )?.focus();
   }, [error, invalid, review]);
   const [discard, setDiscard] = useState(false);
   const isRedis = redis(p.engine);
   const isSql = sql(p.engine);
-  const deleting = mode === "delete";
+  const deleting = mode === "delete" || mode === "removeEntry";
   const originalCells = useMemo(
     () => (isSql ? edit.columns.map((_, i) => initialCell(edit, i)) : []),
     [edit, isSql],
@@ -669,7 +695,16 @@ export function EditDialog({
     }
   }
   const [state, setState] = useState(originalState);
-  const noun = isRedis ? "키" : isSql ? "행" : "문서";
+  const noun =
+    mode === "removeEntry"
+      ? state.kind === "hash"
+        ? "필드"
+        : "멤버"
+      : isRedis
+        ? "키"
+        : isSql
+          ? "행"
+          : "문서";
   const addingMember =
     isRedis && mode === "update" && !edit.row && state.kind !== "string";
   const title =
@@ -677,7 +712,14 @@ export function EditDialog({
       ? "만료 시간 변경"
       : addingMember
         ? "항목 추가"
-        : noun + " " + { insert: "추가", update: "수정", delete: "삭제" }[mode];
+        : noun +
+          " " +
+          {
+            insert: "추가",
+            update: "수정",
+            delete: "삭제",
+            removeEntry: "삭제",
+          }[mode];
   const sqlPatch = isSql && mode !== "delete" ? sqlData(edit, cells) : {};
   const dirtyCount = Object.keys(sqlPatch).length;
   const dirty =
@@ -716,7 +758,7 @@ export function EditDialog({
           .join(" · ")
       : "";
   const submit = async (preview = false) => {
-    if (busy || conflict || p.readOnly || noChange) return;
+    if (busy || conflict || p.readOnly || noChange || edit.lastEntry) return;
     setError("");
     let sent: Doc | undefined;
     try {
@@ -732,13 +774,16 @@ export function EditDialog({
         action: mode === "ttl" ? "update" : mode,
         key: identity(p, edit),
         original:
-          (isSql || (isRedis && mode === "update")) && edit.row
+          (isSql ||
+            (isRedis && (mode === "update" || mode === "removeEntry"))) &&
+          edit.row
             ? Object.fromEntries(
                 edit.columns.map((c, i) => [c.name, edit.row![i]]),
               )
             : undefined,
         confirmed: true,
       };
+      if (mode === "removeEntry") request.data = { type: state.kind };
       if (!deleting) {
         if (isSql) {
           const issue = invalidInput(p.engine, edit.columns, sqlPatch);
@@ -773,6 +818,7 @@ export function EditDialog({
       done(object, out.insertedKey);
     } catch (err) {
       setBusy(false);
+      if (mode === "removeEntry") setStale(true);
       if (err instanceof DocumentIssue)
         documentEditor.current?.focusRange(err.range);
       if (isConflict(err) && sent) {
@@ -997,7 +1043,7 @@ export function EditDialog({
               <button
                 className={deleting ? "danger" : "primary"}
                 type="submit"
-                disabled={busy || p.readOnly || noChange}
+                disabled={busy || p.readOnly || noChange || edit.lastEntry}
               >
                 {busy ? (
                   <Spinner />

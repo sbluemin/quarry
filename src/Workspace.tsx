@@ -247,7 +247,9 @@ export function Workspace(props: Props) {
       { filter: condition },
     );
   }
-  const [resumeFocus, setResumeFocus] = useState<"filter" | "grid">();
+  const [resumeFocus, setResumeFocus] = useState<
+    "filter" | "grid" | "emptySelection"
+  >();
   const focusAfterLookup = useRef(!!t.independent && !!t.browse);
   const [sort, setSort] = useState(t.browse?.sort ?? "");
   const [desc, setDesc] = useState(t.browse?.desc ?? false);
@@ -338,7 +340,12 @@ export function Workspace(props: Props) {
     setResumeFocus(undefined);
     if (!active) return;
     if (resumeFocus === "filter") editor.current?.focusEnd();
-    else focusGrid();
+    else {
+      focusGrid();
+      // Grid focus normally selects the first cell. A removed record has no
+      // successor we can safely select on behalf of the user.
+      if (resumeFocus === "emptySelection") setSel(undefined);
+    }
   }, [resumeFocus, active]);
   const data = useMemo(
     () => (out ? (describe ? structure(out) : asGrid(out, isMongo)) : empty),
@@ -426,6 +433,11 @@ export function Workspace(props: Props) {
     hasKey &&
     (isRedis || (view === "grid" && !!row));
   const canInsert = canWrite && ready && (!isRedis || kind !== "string");
+  const canRemoveEntry =
+    isRedis &&
+    canRemove &&
+    ["hash", "set", "zset"].includes(kind!) &&
+    row?.every((v) => typeof v === "string" || typeof v === "number");
   const canDuplicate =
     isSql &&
     canInsert &&
@@ -448,6 +460,7 @@ export function Workspace(props: Props) {
       column: selected ? sel?.col : undefined,
       row: selected && mode !== "insert" ? row : undefined,
       template: selected && mode === "insert" ? row : undefined,
+      lastEntry: mode === "removeEntry" && metadata?.size === 1,
       doc: sel && isMongo && selected ? out?.documents[sel.row] : undefined,
       ttl: metadata?.ttl as number | undefined,
     });
@@ -670,11 +683,11 @@ export function Workspace(props: Props) {
           );
           reopen = !!restored && saved.inspect;
           if (
-            restored &&
             saved.focused &&
-            document.activeElement === document.body
+            (document.activeElement === document.body ||
+              document.activeElement === box.current?.querySelector(".grid"))
           )
-            setResumeFocus("grid");
+            setResumeFocus(restored ? "grid" : "emptySelection");
         }
         setTableLayout(
           samePage
@@ -1628,6 +1641,15 @@ export function Workspace(props: Props) {
                   toggleThousands={toggleThousands}
                   edit={canEdit ? () => change("update") : undefined}
                   duplicate={canDuplicate ? () => change("insert") : undefined}
+                  removeEntry={
+                    canRemoveEntry
+                      ? {
+                          label:
+                            kind === "hash" ? "이 필드 삭제" : "이 멤버 삭제",
+                          run: () => change("removeEntry"),
+                        }
+                      : undefined
+                  }
                   condition={draft.trim()}
                   filter={
                     editingObject && !isRedis

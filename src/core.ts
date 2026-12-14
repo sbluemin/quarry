@@ -67,6 +67,7 @@ export type Action =
   | "execute"
   | "insert"
   | "update"
+  | "removeEntry"
   | "delete";
 export type Request = {
   action: Action;
@@ -126,12 +127,13 @@ export type Snippet = Target & {
   ms?: number;
 };
 export type Edit = {
-  mode: "insert" | "update" | "delete" | "ttl";
+  mode: "insert" | "update" | "delete" | "ttl" | "removeEntry";
   target: Target;
   columns: Column[];
   column?: number;
   row?: unknown[];
   template?: unknown[];
+  lastEntry?: boolean;
   doc?: Doc;
   ttl?: number;
 };

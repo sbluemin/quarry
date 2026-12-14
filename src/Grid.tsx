@@ -99,6 +99,7 @@ type Props = {
   condition?: string;
   edit?: () => void;
   duplicate?: () => void;
+  removeEntry?: { label: string; run: () => void };
   data: GridData;
   start: number;
   sort: string;
@@ -403,6 +404,7 @@ export const Grid = memo(function Grid({
   condition = "",
   edit,
   duplicate,
+  removeEntry,
   data,
   selection,
   searchMatch,
@@ -1292,6 +1294,12 @@ export const Grid = memo(function Grid({
                 {duplicate && (
                   <button role="menuitem" onClick={duplicate}>
                     <CopyPlus size={14} />이 행으로 새 행 작성
+                  </button>
+                )}
+                {removeEntry && (
+                  <button role="menuitem" onClick={removeEntry.run}>
+                    <Trash2 size={14} />
+                    {removeEntry.label}
                   </button>
                 )}
               </>

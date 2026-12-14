@@ -3,6 +3,80 @@ use anyhow::{Context, Result, bail, ensure};
 use redis::cmd;
 use serde_json::Value;
 
+// Removing the last member also deletes the key. Check membership, value
+// and cardinality together, even when the grid only contains one SCAN page.
+const REMOVE_ENTRY: &str = r#"
+local key, kind, member, expected = KEYS[1], ARGV[1], ARGV[2], ARGV[3]
+if redis.call('TYPE', key).ok ~= kind then return 0 end
+if kind == 'hash' then
+  if redis.call('HGET', key, member) ~= expected then return 0 end
+  if redis.call('HLEN', key) <= 1 then return -1 end
+  return redis.call('HDEL', key, member)
+elseif kind == 'zset' then
+  local score = redis.call('ZSCORE', key, member)
+  if not score or (score ~= expected and not
+    (tonumber(score) and tonumber(score) == tonumber(expected))) then return 0 end
+  if redis.call('ZCARD', key) <= 1 then return -1 end
+  return redis.call('ZREM', key, member)
+elseif kind == 'set' then
+  if redis.call('SISMEMBER', key, member) == 0 then return 0 end
+  if redis.call('SCARD', key) <= 1 then return -1 end
+  return redis.call('SREM', key, member)
+end
+return 0
+"#;
+
+pub(super) async fn remove_entry(session: &Session, r: &Request) -> Result<Output> {
+    ensure!(!r.object.is_empty(), "키 이름을 입력해 주세요.");
+    let kind = r.data["type"].as_str().unwrap_or_default();
+    let old = &r.original;
+    let (field, expected) = match kind {
+        "hash" => (
+            "field",
+            old["value"]
+                .as_str()
+                .context("원래 필드 값이 필요합니다.")?
+                .to_owned(),
+        ),
+        "set" => ("member", String::new()),
+        "zset" => (
+            "member",
+            match &old["score"] {
+                Value::String(s) => s.clone(),
+                Value::Number(n) => n.to_string(),
+                _ => bail!("원래 점수가 필요합니다."),
+            },
+        ),
+        _ => bail!("이 유형은 개별 항목을 삭제할 수 없습니다."),
+    };
+    let member = old[field]
+        .as_str()
+        .context("삭제할 항목의 원본이 필요합니다.")?;
+    let removed: i64 = session
+        .query(
+            cmd("EVAL")
+                .arg(REMOVE_ENTRY)
+                .arg(1)
+                .arg(&r.object)
+                .arg(kind)
+                .arg(member)
+                .arg(expected),
+        )
+        .await?;
+    ensure!(
+        removed != -1,
+        "마지막 항목은 키와 함께 삭제됩니다. 키를 지우려면 ‘키 삭제’를 사용하세요."
+    );
+    ensure!(
+        removed == 1,
+        "키 또는 항목이 변경되었습니다. 새로고침 후 확인하세요."
+    );
+    Ok(Output {
+        affected: Some(1),
+        ..Default::default()
+    })
+}
+
 // Keep the existence/type check, write and optional TTL in one single-key Lua
 // script, including on Cluster. Only Rust-selected command names are passed.
 // Key names, fields and values are always opaque RESP arguments.

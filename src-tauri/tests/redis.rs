@@ -110,6 +110,44 @@ async fn exercise(p: Profile) -> Result<()> {
             assert!(!next.more);
             assert_eq!(next.rows.len(), 1);
             assert_ne!(page.rows, next.rows);
+            if matches!(*kind, "hash" | "set" | "zset") {
+                let remove = |name: &str, score: i32| Request {
+                    original: json!({"field":name,"member":name,"value":name,"score":score}),
+                    ..request("removeEntry", &key, json!({"type":kind}))
+                };
+                let mut denied = remove("first", 1);
+                denied.confirmed = false;
+                assert!(call(denied).await.is_err());
+                assert!(
+                    dispatch(
+                        &Profile {
+                            read_only: true,
+                            ..p.clone()
+                        },
+                        "",
+                        remove("first", 1)
+                    )
+                    .await
+                    .is_err()
+                );
+                assert!(call(remove("없는 항목", 1)).await.is_err());
+                let mut stale = remove("first", 99);
+                stale.original["value"] = json!("changed");
+                if *kind != "set" {
+                    assert!(call(stale).await.is_err());
+                }
+                assert_eq!(call(remove("first", 1)).await?.affected, Some(1));
+                assert!(
+                    call(remove("두 번째", 2))
+                        .await
+                        .unwrap_err()
+                        .to_string()
+                        .contains("마지막")
+                );
+                let remaining = call(request("browse", &key, Value::Null)).await?;
+                assert_eq!(remaining.rows[0][0], "두 번째");
+                assert!(remaining.documents[0]["ttl"].as_i64().unwrap() > 0);
+            }
             assert!(
                 call(request(
                     "update",

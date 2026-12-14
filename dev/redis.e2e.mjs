@@ -166,3 +166,66 @@ for (const engine of ["redis", "redisCluster"]) {
     },
   );
 }
+
+for (const engine of ["redis", "redisCluster"]) {
+  test(
+    engine + " · 선택한 필드만 삭제하고 변경 중인 값과 마지막 항목을 보호한다",
+    async ({ page, bridge }) => {
+      const profile = (await bridge.invoke("add_demos")).find(
+        (p) => p.engine === engine,
+      );
+      const key = "quarry-entry:{0}:" + randomUUID();
+      const run = (action, data) =>
+        bridge.invoke("run", {
+          id: profile.id,
+          request: { action, confirmed: true, object: key, data },
+        });
+      const entry = (field, value) => ({ type: "hash", field, value });
+      await run("insert", { ...entry("stock", "40"), ttl: 1200 });
+      try {
+        await run("update", entry("reserved", "8"));
+        await page.goto("/");
+        await page
+          .locator(".source-tree")
+          .getByRole("button", { name: profile.name, exact: true })
+          .click();
+        const pattern = page.getByPlaceholder(/SCAN/).first();
+        await pattern.fill(key);
+        await pattern.press("Enter");
+        await page.locator(".leaf", { hasText: key }).click();
+        const w = page.locator(".workspace:not([hidden])"),
+          d = page.getByRole("dialog");
+        const remove = async (field) => {
+          await w
+            .getByRole("gridcell", { name: field, exact: true })
+            .click({ button: "right" });
+          await page.getByRole("menuitem", { name: "이 필드 삭제" }).click();
+        };
+        const confirm = d.getByRole("button", { name: "필드 삭제" });
+        await remove("reserved");
+        await expect(d.locator("pre")).toContainText("reserved");
+        await run("update", entry("reserved", "7"));
+        await confirm.click();
+        await expect(d.getByRole("alert")).toContainText("변경");
+        await page.keyboard.press("Escape");
+        await expect(
+          w.getByRole("gridcell", { name: "7", exact: true }),
+        ).toBeVisible();
+        await remove("reserved");
+        await confirm.click();
+        await expect(d).toBeHidden();
+        await expect(w.getByRole("gridcell", { name: "stock" })).toBeVisible();
+        await expect(w.getByRole("grid")).toBeFocused();
+        await expect(w.locator(".current-cell")).toHaveCount(0);
+        await remove("stock");
+        await expect(d).toContainText("마지막 항목");
+        await expect(confirm).toBeDisabled();
+        const after = await run("browse");
+        expect(after.rows).toEqual([["stock", "40"]]);
+        expect(after.documents[0].ttl).toBeGreaterThan(1100);
+      } finally {
+        await run("delete");
+      }
+    },
+  );
+}

@@ -192,8 +192,10 @@ pub(crate) async fn export(
 }
 
 pub async fn run(p: &Profile, password: &str, r: &Request) -> Result<Output> {
-    let write = matches!(r.action.as_str(), "insert" | "update" | "delete")
-        || (r.action == "execute" && !is_read_query(&r.query));
+    let write = matches!(
+        r.action.as_str(),
+        "insert" | "update" | "delete" | "removeEntry"
+    ) || (r.action == "execute" && !is_read_query(&r.query));
     ensure!(
         !write || (!p.read_only && r.confirmed),
         "쓰기 권한과 실행 확인이 필요합니다."
@@ -230,6 +232,7 @@ pub async fn run(p: &Profile, password: &str, r: &Request) -> Result<Output> {
         "objects" => keys::scan(&session, r).await,
         "describe" | "browse" => keys::browse(&session, r).await,
         "insert" | "update" | "delete" => edit::apply(&session, r).await,
+        "removeEntry" => edit::remove_entry(&session, r).await,
         "execute" => console::execute(&session, r).await,
         _ => bail!("지원하지 않는 Redis 작업입니다."),
     }

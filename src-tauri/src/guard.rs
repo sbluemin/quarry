@@ -119,6 +119,7 @@ pub fn check(p: &Profile, r: &mut Request) -> Result<()> {
         }
         "test" | "databases" | "objects" | "describe" => true,
         "insert" | "update" | "delete" => false,
+        "removeEntry" if matches!(p.engine, Engine::Redis | Engine::RedisCluster) => false,
         _ => bail!("알 수 없는 요청입니다."),
     };
     if read {

@@ -401,6 +401,9 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
     {
         return Err(crate::model::EditConflict(serde_json::json!({(key):current})).into());
     }
+    if add_only && kind == "set" && matches!(reply, redis::Value::Int(-1)) {
+        return Err(crate::model::EditConflict(serde_json::json!({"memberExists": true})).into());
+    }
     if add_only && !matches!(reply, redis::Value::Int(1)) {
         bail!("같은 항목이 이미 있습니다. 값과 만료 시간을 변경하지 않았습니다.");
     }

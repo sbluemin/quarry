@@ -28,7 +28,7 @@ import { Brand, Confirm, ErrorBox, Modal, Spinner } from "./ui";
 import { isConflict, prepareConflict, type Conflict } from "./editConflict";
 import { ConflictReview } from "./ConflictReview";
 import { shortcut } from "./platform";
-import { invalidInput } from "./sql-input";
+import { duplicateInput, invalidInput } from "./sql-input";
 import { QueryError } from "./QueryError";
 import { diagnostic } from "./query-error";
 import { documentChanges } from "./documentChanges";
@@ -283,6 +283,7 @@ export function EditDialog({
   const lastInput = useRef<HTMLElement | null>(null);
   const [jump, setJump] = useState<{
     column?: number;
+    member?: boolean;
     range?: { anchor: number; head?: number };
   }>({ column: initial.column });
   const [invalid, setInvalid] = useState<string>();
@@ -296,6 +297,14 @@ export function EditDialog({
       return;
     }
     const { column } = jump;
+    if (jump.member) {
+      const input = root.querySelector<HTMLTextAreaElement>(
+        ".edit-redis textarea",
+      );
+      input?.focus();
+      input?.select();
+      return;
+    }
     if (documentEditor.current) {
       if (jump.range) return documentEditor.current.focusRange(jump.range);
       if (column != null) {
@@ -546,12 +555,30 @@ export function EditDialog({
       if (isConflict(err) && sent) {
         setStale(true);
         setReview(undefined);
+        if (
+          isRedis &&
+          state.kind === "set" &&
+          sent.onlyIfAbsent &&
+          err.current.memberExists === true
+        ) {
+          setError("이미 있는 멤버입니다. 다른 값을 입력하세요.");
+          setInvalid("value");
+          setJump({ member: true });
+          return;
+        }
         const plan = prepareConflict(p.engine, edit, sent, err.current);
         if (plan?.converged) close("converged");
         else if (plan) setConflict(plan);
         else setError("원본이 변경되었습니다. 새로고침 후 다시 확인하세요.");
       } else {
         const message = err instanceof Error ? err.message : String(err);
+        if (sent && isSql && target.object) {
+          const field = duplicateInput(message, target.object.name, sent);
+          if (field) {
+            setInvalid(field);
+            resume(field);
+          }
+        }
         if (sent && p.engine === "mongodb") {
           const field = diagnostic(message).duplicateField;
           setReview(undefined);
@@ -691,7 +718,12 @@ export function EditDialog({
               {deleting ? (
                 <DeleteReview p={p} edit={edit} acknowledge={setAcknowledged} />
               ) : isRedis ? (
-                <RedisFields edit={edit} state={state} setState={setState} />
+                <RedisFields
+                  edit={edit}
+                  state={state}
+                  setState={setState}
+                  invalid={invalid}
+                />
               ) : isSql ? (
                 <SqlFields
                   edit={edit}

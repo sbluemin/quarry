@@ -88,15 +88,18 @@ export function RedisFields({
   edit,
   state,
   setState,
+  invalid,
 }: {
   edit: Edit;
   state: RedisState;
   setState: Dispatch<SetStateAction<RedisState>>;
+  invalid?: string;
 }) {
   const { mode, row, ttl } = edit;
   const { kind } = state;
   const input = (key: keyof RedisState) => ({
     value: state[key],
+    "aria-invalid": invalid === key || undefined,
     spellCheck: false,
     onChange: (event: { target: { value: string } }) =>
       setState((old) => ({ ...old, [key]: event.target.value })),

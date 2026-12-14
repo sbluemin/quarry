@@ -1,5 +1,19 @@
 import { expect, it } from "vitest";
-import { invalidInput } from "./sql-input";
+import { duplicateInput, invalidInput } from "./sql-input";
+
+it("focuses only an unambiguous duplicate value and matching MySQL or MariaDB index", () => {
+  const duplicate =
+    "ERROR 1062 (23000): Duplicate entry 'ABC' for key 'products.sku'";
+  const match = (error: string, data: Record<string, string>) =>
+    duplicateInput(error, "products", data);
+  expect(match(duplicate, { sku: "ABC", other: "B" })).toBe("sku");
+  expect(match(duplicate.replace("products.", ""), { sku: "ABC" })).toBe("sku");
+  expect(match(duplicate, { sku: "B", other: "ABC" })).toBeUndefined();
+  expect(match(duplicate, { sku: "ABC", other: "ABC" })).toBeUndefined();
+  expect(
+    match(duplicate.replace("products.sku", "custom"), { sku: "ABC" }),
+  ).toBeUndefined();
+});
 
 const issue = (
   kind: string,

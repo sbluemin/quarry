@@ -1,4 +1,20 @@
 import type { Column, Doc, Engine } from "./core";
+import { serverMessage } from "./connection-error";
+
+// A key name can be unrelated to the column it indexes. Only offer a jump
+// when both the name and the exact submitted value identify one input.
+export function duplicateInput(error: string, table: string, patch: Doc) {
+  const duplicate =
+    /^ERROR 1062 \(23000\): Duplicate entry '(.*)' for key '([^']+)'$/s.exec(
+      serverMessage(error),
+    );
+  if (!duplicate) return;
+  const [, value, key] = duplicate;
+  const fields = Object.keys(patch).filter((name) => patch[name] === value);
+  if (fields.length !== 1) return;
+  const name = fields[0];
+  if (key === name || key === table + "." + name) return name;
+}
 
 // Only check exact, typed bindings. Leave conversions affected by SQL mode,
 // server language or collation to the database.

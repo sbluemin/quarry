@@ -192,7 +192,14 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
         await expect(d.getByRole("alert")).toContainText("stock · 정수");
         await page.keyboard.insertText("17");
         await expect(d.getByRole("alert")).toHaveCount(0);
-        await field(d, "sku").fill(b);
+        if (engine !== "sqlserver") {
+          await btn(d, "변경 비교").click();
+          await btn(d, "행 추가").click();
+          await expect(d.getByRole("alert")).toContainText("이미 사용 중인 키");
+          await expect(field(d, "sku")).toBeFocused();
+          await page.keyboard.insertText(b);
+          await expect(field(d, "sku")).toHaveValue(b);
+        } else await field(d, "sku").fill(b);
         await field(d, "name").fill("Note XL");
         await btn(d, "변경 비교").click();
         await expect(d.locator(".comparison")).toContainText("45.70");

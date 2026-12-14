@@ -61,7 +61,10 @@ async fn exercise(p: Profile) -> Result<()> {
             }
             duplicate["onlyIfAbsent"] = json!(true);
             duplicate["ttl"] = json!(5);
-            assert!(call(request("update", &key, duplicate)).await.is_err());
+            let err = call(request("update", &key, duplicate)).await.unwrap_err();
+            if *kind == "set" {
+                assert_eq!(dbtool_lib::ui_error(err)["current"]["memberExists"], true);
+            }
             let unchanged = call(request("browse", &key, Value::Null)).await?;
             assert!(unchanged.documents[0]["ttl"].as_i64().unwrap() > 60);
             assert_eq!(unchanged.rows[0][0], "first");

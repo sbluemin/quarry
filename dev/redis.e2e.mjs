@@ -516,3 +516,57 @@ test("Redis Cluster · 같은 멤버를 추가해도 확인 없이 점수나 TTL
     await run("delete");
   }
 });
+
+test("Redis · 새 Set으로 포커스를 넘기고 중복 멤버를 바로 고쳐 입력", async ({
+  page,
+  bridge,
+}) => {
+  const p = (await bridge.invoke("add_demos")).find(
+    (p) => p.engine === "redis",
+  );
+  const key = "quarry-set-focus:{0}:" + randomUUID();
+  const run = (action) =>
+    bridge.invoke("run", {
+      id: p.id,
+      request: { database: "0", object: key, confirmed: true, action },
+    });
+  const btn = (root, name) => root.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  const tree = page.locator(".source-tree");
+  await btn(tree, p.name).click();
+  const db = tree.locator(".branch").first();
+  await db.locator(".node").hover();
+  await btn(db, "키 추가").click();
+  const d = page.getByRole("dialog");
+  await d.getByLabel("키 이름").fill(key);
+  await d.getByLabel("유형").selectOption("set");
+  const member = d.getByLabel("멤버");
+  await member.fill("first");
+  await btn(d, "1시간").click();
+  await btn(d, "변경 비교").click();
+  try {
+    await btn(d, "키 추가").click();
+    const grid = page.locator(".workspace:not([hidden]) .grid");
+    await expect(grid).toBeFocused();
+    await expect(grid.locator(".current-cell")).toHaveText("first");
+    const expires = (await run("browse")).documents[0].expiresAt;
+    await btn(page, "요소 추가").click();
+    await member.fill("first");
+    await btn(d, "5분").click();
+    await btn(d, "변경 비교").click();
+    await btn(d, "항목 추가").click();
+    await expect(d.getByRole("alert")).toContainText("이미 있는 멤버");
+    await expect(member).toBeFocused();
+    expect((await run("browse")).documents[0].expiresAt).toBe(expires);
+    await page.keyboard.insertText("second");
+    await expect(member).toHaveValue("second");
+    await expect(d.getByRole("alert")).toHaveCount(0);
+    await btn(d, "항목 추가").click();
+    await expect(grid.getByRole("gridcell", { name: "second" })).toBeVisible();
+    const contents = await run("browse");
+    expect(contents.rows.flat().sort()).toEqual(["first", "second"]);
+    expect(contents.documents[0].ttl).toBeLessThanOrEqual(300);
+  } finally {
+    await run("delete");
+  }
+});

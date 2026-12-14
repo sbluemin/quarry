@@ -1,4 +1,5 @@
 import { mongoFields } from "./mongoFields";
+import { moveLocation, type SourceLocation } from "./assist/statement";
 import { buildChart, chartColumns, type ChartModel } from "./chart";
 import { useTabStrip, scrollTabs } from "./useTabStrip";
 import { shortcut, platform } from "./platform";
@@ -36,6 +37,7 @@ import {
   ListFilter,
   ListStart,
   ListVideo,
+  LocateFixed,
   TextSelect,
   LockKeyhole,
   PenLine,
@@ -144,6 +146,11 @@ type QuerySnapshot = {
   statementLines?: string;
   confirmed?: boolean;
 };
+function originalLocation(run?: QuerySnapshot) {
+  return run?.statementLines
+    ? { from: run.from ?? 0, lines: run.statementLines }
+    : undefined;
+}
 type View = "grid" | "json" | "chart" | "structure";
 type PagePosition = {
   identity: string;
@@ -334,6 +341,28 @@ export function Workspace(props: Props) {
   const [find, setFind] = useState(false);
   const [searchMatch, setMatch] = useState<Selection & { seq: number }>();
   const [lastRun, setLastRun] = useState<QuerySnapshot>();
+  const [liveSource, setLiveSource] = useState<SourceLocation>();
+  // A request can finish after the editor has changed. Never assume that
+  // offsets from the submitted snapshot still identify a live statement.
+  useLayoutEffect(() => {
+    setLiveSource(
+      lastRun?.source === text ? originalLocation(lastRun) : undefined,
+    );
+  }, [lastRun]);
+  const [revealSource, setRevealSource] = useState(false);
+  useLayoutEffect(() => {
+    if (!revealSource || expanded) return;
+    setRevealSource(false);
+    if (liveSource && lastRun)
+      editor.current?.focusRange({
+        anchor: liveSource.from,
+        head: liveSource.from + lastRun.query.length,
+      });
+  }, [expanded, revealSource, liveSource, lastRun]);
+  function jumpToSource() {
+    setRevealSource(true);
+    setExpanded(false);
+  }
   const [preview, setPreview] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
   const [outputId, setOutputId] = useState(0);
@@ -819,13 +848,16 @@ export function Workspace(props: Props) {
       }
     }
   }
-  function execute(query: string, statement?: { from: number; lines: string }) {
+  function execute(query: string, statement?: SourceLocation) {
+    const position =
+      statement ??
+      (query !== text ? editor.current?.selectedSource() : undefined);
     submit({
       query,
       source: text,
       limit,
-      from: statement?.from ?? editor.current?.selectionStart(),
-      statementLines: statement?.lines,
+      from: position?.from ?? 0,
+      statementLines: position?.lines,
     });
   }
   // The editor remains usable during a request. Confirm exactly the text and
@@ -1342,8 +1374,15 @@ export function Workspace(props: Props) {
             <Editor
               engine={p.engine}
               value={text}
-              onChange={(value) => {
+              onChange={(value, changes, doc) => {
                 setText(value);
+                if (lastRun?.statementLines)
+                  setLiveSource((point) =>
+                    lastRun.source === value
+                      ? originalLocation(lastRun)
+                      : point &&
+                        moveLocation(point, lastRun.query, changes, doc),
+                  );
                 props.draft(value !== savedText.current ? value : undefined);
               }}
               selectionChanged={setHasSelection}
@@ -1384,21 +1423,38 @@ export function Workspace(props: Props) {
               </>
             )}
             <span className="spacer" />
-            {out && lastRun && (
-              <button
-                disabled={!!job}
-                className="plain executed"
-                onClick={() => setPreview(true)}
-                title="이 결과를 만든 명령 확인"
-              >
-                <SquareTerminal size={14} />
-                {lastRun.statementLines
-                  ? lastRun.statementLines + "줄 실행됨"
-                  : lastRun.query !== lastRun.source
-                    ? "선택 영역 실행됨"
-                    : "실행문 보기"}
-              </button>
-            )}
+            {out &&
+              lastRun &&
+              (liveSource ? (
+                <>
+                  <button
+                    className="plain executed"
+                    title="편집기에서 실행문 선택"
+                    onClick={jumpToSource}
+                    disabled={!!job}
+                  >
+                    <LocateFixed size={14} />
+                    {liveSource.lines}줄 실행됨
+                  </button>
+                  <IconBtn
+                    title="실행문 보기"
+                    onClick={() => setPreview(true)}
+                    disabled={!!job}
+                  >
+                    <SquareTerminal />
+                  </IconBtn>
+                </>
+              ) : (
+                <button
+                  disabled={!!job}
+                  className="plain executed"
+                  onClick={() => setPreview(true)}
+                  title="이 결과를 만든 명령 확인"
+                >
+                  <SquareTerminal size={14} />
+                  실행문 보기
+                </button>
+              ))}
             {out && searchButton}
             {out && (
               <IconBtn

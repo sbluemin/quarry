@@ -358,3 +358,40 @@ test("현재 문장 실행 · 앞뒤 SQL과 따옴표, 빈 줄, 확인이 필요
   await expect(work.getByRole("gridcell", { name: "1150800" })).toBeVisible();
   expect(sent).toEqual([a, sales("refunded"), c]);
 });
+
+test("실행 위치 · 같은 문장이 반복돼도 실제 실행한 위치로 돌아가며 변경한 문장에는 점프하지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const invoke = bridge.invoke,
+    sent = [];
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      sent.push(args.request.query);
+    return invoke(cmd, args);
+  };
+  const editor = await openMySQL(page),
+    work = space(page);
+  const q = sales("delivered");
+  await replace(page, [q, sales("paid"), sales("refunded"), q].join("\n\n"));
+  await editor.press("Alt+Enter");
+  await expect(button(work, "19–23줄 실행됨")).toBeVisible();
+  await editor.press("ControlOrMeta+Home");
+  await page.keyboard.insertText("-- 오전 마감\n");
+  await expect(button(work, "20–24줄 실행됨")).toBeVisible();
+  await button(work, "결과 확대").click();
+  await button(work, "20–24줄 실행됨").click();
+  await expect(editor).toBeFocused();
+  await expect(editor.locator(".cm-line").nth(19)).toBeInViewport();
+  await expect
+    .poll(() => page.evaluate(() => getSelection().toString()))
+    .toBe(q);
+  await page.keyboard.insertText(sales("shipped"));
+  await expect(work.getByTitle("편집기에서 실행문 선택")).toHaveCount(0);
+  await expect(editor.locator(".cm-line").nth(3)).toContainText("delivered");
+  await expect(editor.locator(".cm-line").nth(21)).toContainText("shipped");
+  await button(work, "실행문 보기").click();
+  await expect(page.getByRole("dialog")).toContainText("delivered");
+  await expect(page.getByRole("dialog")).not.toContainText("shipped");
+  expect(sent).toEqual([q]);
+});

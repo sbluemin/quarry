@@ -25,11 +25,23 @@ import {
   standardKeymap,
 } from "@codemirror/commands";
 import { bracketMatching } from "@codemirror/language";
-import { statementAtCursor, statementRange } from "./assist/statement";
+import {
+  sourceLocation,
+  statementAtCursor,
+  statementRange,
+  type SourceLocation,
+} from "./assist/statement";
 import { completion } from "./assist/completion";
 import { queryHighlight, languageFor } from "./assist/highlight";
 import type { AssistCatalog } from "./assist/types";
-import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
+import {
+  Annotation,
+  Compartment,
+  EditorState,
+  Prec,
+  type ChangeDesc,
+  type Text,
+} from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { redis, type Column, type Engine } from "./core";
 import { formatJson } from "./formatJson";
@@ -39,7 +51,7 @@ import "./editor.css";
 export type EditorHandle = {
   focusRange: (range: { anchor: number; head?: number }) => void;
   selection: () => string;
-  selectionStart: () => number;
+  selectedSource: () => SourceLocation | undefined;
   focusError: (error: string, failed?: FailedQuery) => void;
   selectAll: () => void;
   selectStatement: () => void;
@@ -53,7 +65,7 @@ export type EditorHandle = {
 type Props = {
   engine: Engine;
   value: string;
-  onChange: (text: string) => void;
+  onChange: (text: string, changes: ChangeDesc, doc: Text) => void;
   onStatementMiss?: () => void;
   selectionChanged?: (selected: boolean) => void;
   filter?: {
@@ -314,7 +326,11 @@ export function Editor({
             u.docChanged &&
             !u.transactions.some((t) => t.annotation(external))
           ) {
-            callbacks.current.onChange(u.state.doc.toString());
+            callbacks.current.onChange(
+              u.state.doc.toString(),
+              u.changes,
+              u.state.doc,
+            );
           }
         }),
       ],
@@ -375,9 +391,12 @@ export function Editor({
         view.focus();
       },
       selection: () => (editor.current ? selection(editor.current) : ""),
-      selectionStart: () => {
-        const range = editor.current?.state.selection.main;
-        return range && !range.empty ? range.from : 0;
+      selectedSource: () => {
+        const state = editor.current?.state;
+        const range = state?.selection.main;
+        return state && range && !range.empty
+          ? sourceLocation(state.doc, range.from, range.to)
+          : undefined;
       },
       focusError: (error, failed) => {
         const v = editor.current;

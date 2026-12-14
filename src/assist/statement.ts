@@ -1,5 +1,5 @@
 import { ensureSyntaxTree } from "@codemirror/language";
-import type { EditorState } from "@codemirror/state";
+import type { ChangeDesc, EditorState, Text } from "@codemirror/state";
 
 // Use dialect tokens, never split raw SQL on ';'. Whitespace and a comment
 // at the end of a statement's line belong to that statement. A separate
@@ -42,10 +42,37 @@ export function statementAtCursor(state: EditorState) {
   if (!empty && (from < range.anchor || to > range.head)) return;
   return {
     query: state.sliceDoc(range.anchor, range.head),
-    from: range.anchor,
-    lines:
-      first.number === last.number
-        ? String(first.number)
-        : first.number + "–" + last.number,
+    ...sourceLocation(state.doc, range.anchor, range.head),
   };
+}
+
+export type SourceLocation = { from: number; lines: string };
+export function sourceLocation(
+  doc: Text,
+  from: number,
+  to: number,
+): SourceLocation {
+  const first = doc.lineAt(from).number;
+  const last = doc.lineAt(Math.max(from, to - 1)).number;
+  return { from, lines: first === last ? String(first) : first + "–" + last };
+}
+// Follow the actual execution through surrounding edits, never a text search:
+// a second, identical SELECT in the document is a different source location.
+export function moveLocation(
+  point: SourceLocation,
+  query: string,
+  changes: ChangeDesc,
+  doc: Text,
+) {
+  const end = point.from + query.length;
+  if (end > changes.length) return;
+  const from = changes.mapPos(point.from, 1),
+    to = changes.mapPos(end, -1);
+  if (
+    to - from !== query.length ||
+    (changes.touchesRange(point.from, end) &&
+      doc.sliceString(from, to) !== query)
+  )
+    return;
+  return sourceLocation(doc, from, to);
 }

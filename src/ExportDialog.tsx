@@ -23,6 +23,7 @@ type Props = {
   data: GridData;
   documents?: Doc[];
   chart?: ChartModel;
+  groupName?: string;
   selection?: Selection;
   request?: Request;
   stale: boolean;
@@ -39,6 +40,7 @@ export function ExportDialog({
   data,
   documents,
   chart,
+  groupName,
   selection,
   request,
   stale,
@@ -181,8 +183,12 @@ export function ExportDialog({
               </option>
             )}
             <option value="page">
-              {chart ? "원본 데이터" : "현재 페이지"} ·{" "}
-              {data.rows.length.toLocaleString()}행
+              {groupName
+                ? "그룹 원본 · " + groupName
+                : chart
+                  ? "원본 데이터"
+                  : "현재 페이지"}{" "}
+              · {data.rows.length.toLocaleString()}행
             </option>
             {selected && (
               <option value="selection">

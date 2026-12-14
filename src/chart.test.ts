@@ -121,3 +121,34 @@ test("conflicting labels fall back to the key and literal dotted keys remain dis
     buildChart(data, cols, { group: 1, metric: -1, ascending: false }).count,
   ).toBe(2);
 });
+
+test("only the rows used for the sum belong to the drill-down, including exact zeros", () => {
+  const data = {
+    columns: [
+      { name: "type", kind: "varchar" },
+      { name: "amount", kind: "decimal" },
+    ],
+    rows: [
+      ["A", "4.125"],
+      ["B", "1.5"],
+      ["A", null],
+      ["A", "0"],
+      ["A", "-0.125"],
+    ],
+  };
+  const chart = buildChart(data, data.columns, {
+    group: 0,
+    metric: 1,
+    ascending: false,
+  });
+  expect(chart.bars.map(({ indices, total }) => [indices, total])).toEqual([
+    [[0, 3, 4], "4"],
+    [[1], "1.5"],
+  ]);
+  const counts = buildChart(data, data.columns, {
+    group: 0,
+    metric: -1,
+    ascending: true,
+  });
+  expect(counts.bars.at(-1)?.indices).toEqual([0, 2, 3, 4]);
+});

@@ -65,3 +65,50 @@ test("주문 확인 중 새로고침과 구조 왕복 후 마지막 행, 상세 
   await expect(w.locator(".current-cell")).toHaveCount(0);
   await expect(search).toHaveCount(0);
 });
+
+test("환불액에서 집계에 포함된 9건만 저장하고 재조회 없이 원래 94행으로 이동", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge);
+  await button(w, "차트").click();
+  await w
+    .getByLabel("집계", { exact: true })
+    .selectOption({ label: "total_krw 합계" });
+  let requests = 0;
+  const actual = bridge.invoke;
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "browse") requests++;
+    return actual(cmd, args);
+  };
+  const bar = w.getByRole("button", { name: /refunded.*907,800.*9행/ });
+  await bar.press("Enter");
+  const details = page.getByRole("dialog", { name: "그룹 원본" });
+  await expect(details.locator(".group-summary")).toContainText("907,800");
+  await expect(details.getByRole("gridcell", { name: "refunded" })).toHaveCount(
+    9,
+  );
+  await button(details, "내보내기").click();
+  const save = page.getByRole("dialog", { name: "결과 내보내기" });
+  await expect(save.locator("option:checked")).toHaveText(
+    "그룹 원본 · refunded · 9행",
+  );
+  await button(save, "JSON 저장").click();
+  await expect(save).toBeHidden();
+  const rows = JSON.parse(bridge.exports[0].data);
+  expect(rows).toHaveLength(9);
+  expect(rows.every((r) => r.status === "refunded")).toBe(true);
+  expect(rows.reduce((s, r) => s + r.total_krw, 0)).toBe(907800);
+  await cell(details, "Q-10094").click();
+  await button(details, "표에서 보기").click();
+  await expect(details).toBeHidden();
+  await expect(w.locator(".current-cell")).toHaveText("Q-10094");
+  await expect(w.locator(".current-cell")).toBeInViewport();
+  await expect(w.locator(".inspector")).toContainText("행 상세 · 94");
+  await button(w, "차트").click();
+  await bar.click();
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(bar).toBeVisible();
+  expect(requests).toBe(0);
+});

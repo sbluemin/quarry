@@ -135,14 +135,26 @@ export function chartTotals(
   const scale = values.reduce((s, n) => Math.max(s, n?.scale ?? 0), 0);
   const groups = new Map<
     string,
-    { key: string; value: unknown; label: unknown; sum: bigint }
+    {
+      key: string;
+      value: unknown;
+      label: unknown;
+      sum: bigint;
+      indices: number[];
+    }
   >();
   values.forEach((n, i) => {
     if (!n) return;
     const value = rows[i][group];
     const key = typeof value + ":" + JSON.stringify(value);
     const name = label == null ? undefined : rows[i][label];
-    const entry = groups.get(key) ?? { key, value, label: name, sum: 0n };
+    const entry = groups.get(key) ?? {
+      key,
+      value,
+      label: name,
+      sum: 0n,
+      indices: [] as number[],
+    };
     // A label is descriptive only. Never attribute a group to one of
     // several conflicting names or merge two IDs that share a name.
     if (
@@ -151,6 +163,8 @@ export function chartTotals(
     )
       entry.label = undefined;
     entry.sum += n.units * 10n ** BigInt(scale - n.scale);
+    // Only the source rows that actually contributed to this aggregate.
+    entry.indices.push(i);
     groups.set(key, entry);
   });
   const ordered = Array.from(groups.values()).sort((a, b) =>
@@ -174,8 +188,9 @@ export function chartTotals(
         label,
         total: fixed(sum, scale),
       })),
-    bars: visible.map(({ key, value, label, sum }) => ({
+    bars: visible.map(({ key, value, label, sum, indices }) => ({
       key,
+      indices,
       value,
       label,
       total: fixed(sum, scale),

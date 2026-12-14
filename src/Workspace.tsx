@@ -78,6 +78,7 @@ import { useResultLayouts, type GridLayout } from "./resultLayout";
 import { pageIdentity, rememberCells, restoreCells } from "./browsePosition";
 import { JsonResult } from "./JsonResult";
 import { ExportDialog } from "./ExportDialog";
+import { ChartRows } from "./ChartRows";
 import "./results.css";
 import { PageFind, RunClock } from "./PageFind";
 import { createAssistCatalog, rememberFields } from "./assist/catalog";
@@ -272,6 +273,7 @@ export function Workspace(props: Props) {
   const thousands = formats[resultIndex] ?? noFormats;
   const [inspect, setInspect] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [group, setGroup] = useState<ChartModel["bars"][number]>();
   const [find, setFind] = useState(false);
   const [searchMatch, setMatch] = useState<Selection & { seq: number }>();
   const [lastRun, setLastRun] = useState<QuerySnapshot>();
@@ -569,6 +571,7 @@ export function Workspace(props: Props) {
         );
       }
       setOut(result);
+      setGroup(undefined);
       setSel(restored);
       setInspect(reopen);
       setOutputId((n) => n + 1);
@@ -634,7 +637,7 @@ export function Workspace(props: Props) {
       snapshot,
     );
   }
-  useEffect(
+  useLayoutEffect(
     () => () => {
       const job = running.current;
       running.current = "";
@@ -1387,6 +1390,7 @@ export function Workspace(props: Props) {
                 model={chartModel()}
                 settings={chart}
                 update={rememberChart}
+                openGroup={setGroup}
               />
             )}
           </ResultView>
@@ -1633,6 +1637,29 @@ export function Workspace(props: Props) {
             </footer>
           </form>
         </Modal>
+      )}
+      {group && view === "chart" && out && (
+        <ChartRows
+          group={group}
+          model={chartModel()}
+          data={data}
+          documents={isMongo ? out.documents : undefined}
+          name={t.title}
+          profile={p}
+          thousands={thousands}
+          stale={stale}
+          pendingFilter={editingObject && pendingFilter}
+          busy={props.busy}
+          notify={notify}
+          close={() => setGroup(undefined)}
+          open={(target) => {
+            setGroup(undefined);
+            changeView("grid");
+            setSel(target);
+            setInspect(true);
+            setResumeFocus("grid");
+          }}
+        />
       )}
       {exporting && out && (
         <ExportDialog

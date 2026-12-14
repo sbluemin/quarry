@@ -73,6 +73,7 @@ import "./grid.css";
 // The virtualizer, drag hit testing and CSS tracks share these dimensions.
 const ROW_HEIGHT = 30;
 const HEADER_HEIGHT = 33;
+export const gridHeight = (rows: number) => HEADER_HEIGHT + rows * ROW_HEIGHT;
 
 type Point = { row: number; col: number };
 export type Selection = Point & {
@@ -84,7 +85,7 @@ type Props = {
   layout?: GridLayout;
   engine: Engine;
   foreignKeys?: ForeignKey[];
-  follow: (key: ForeignKey, filter: string) => void;
+  follow?: (key: ForeignKey, filter: string) => void;
   thousands: readonly string[];
   toggleThousands: (name: string) => void;
   empty?: React.ReactNode;
@@ -448,7 +449,7 @@ export function Grid({
     top: number;
   } | null>(null);
   const links =
-    menu && foreignKeys && selection && !selection.anchor
+    menu && follow && foreignKeys && selection && !selection.anchor
       ? referenceLinks(engine, foreignKeys, data, selection)
       : [];
   const header = menu?.header;
@@ -1147,7 +1148,7 @@ export function Grid({
                     role="menuitem"
                     key={key.name}
                     title={key.schema + "." + text}
-                    onClick={() => follow(key, filter)}
+                    onClick={() => follow?.(key, filter)}
                   >
                     <ArrowUpRight size={14} />
                     <span className="ell">{text}</span>
@@ -1514,11 +1515,13 @@ export function Chart({
   model,
   settings,
   update,
+  openGroup,
 }: {
   model: ChartModel;
   layout?: ResultPosition;
   settings: ChartSettings;
   update: (settings: ChartSettings) => void;
+  openGroup: (bar: ChartModel["bars"][number]) => void;
 }) {
   const { columns, rowCount, bars, zero, count, negative, positive, measure } =
     model;
@@ -1643,7 +1646,27 @@ export function Chart({
                 ? tones[label.toLowerCase()]
                 : "";
             return (
-              <div key={key} className="bar-line">
+              <button
+                key={key}
+                className="bar-line plain"
+                title={
+                  title +
+                  " · 집계에 포함된 " +
+                  bars[index].indices.length +
+                  "행 보기"
+                }
+                aria-label={
+                  title +
+                  " · " +
+                  measure +
+                  " " +
+                  amounts[index] +
+                  " · 원본 " +
+                  bars[index].indices.length +
+                  "행 보기"
+                }
+                onClick={() => openGroup(bars[index])}
+              >
                 <span className="ell" title={title}>
                   {suffix ? (
                     <span className="chart-caption">
@@ -1679,7 +1702,7 @@ export function Chart({
                     {((Number(total) / rowCount) * 100).toFixed(1)}%
                   </small>
                 )}
-              </div>
+              </button>
             );
           },
         )}

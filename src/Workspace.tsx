@@ -426,6 +426,12 @@ export function Workspace(props: Props) {
     hasKey &&
     (isRedis || (view === "grid" && !!row));
   const canInsert = canWrite && ready && (!isRedis || kind !== "string");
+  const canDuplicate =
+    isSql &&
+    canInsert &&
+    !multiRow &&
+    !!row &&
+    data.columns.some((c) => !c.primary && !c.generated);
   function change(mode: Edit["mode"], selected = true) {
     if (!object) return;
     // Native dialogs restore the element focused at showModal(), even when
@@ -440,7 +446,8 @@ export function Workspace(props: Props) {
       },
       columns: data.columns,
       column: selected ? sel?.col : undefined,
-      row: selected ? row : undefined,
+      row: selected && mode !== "insert" ? row : undefined,
+      template: selected && mode === "insert" ? row : undefined,
       doc: sel && isMongo && selected ? out?.documents[sel.row] : undefined,
       ttl: metadata?.ttl as number | undefined,
     });
@@ -1620,6 +1627,7 @@ export function Workspace(props: Props) {
                   thousands={describe ? noFormats : thousands}
                   toggleThousands={toggleThousands}
                   edit={canEdit ? () => change("update") : undefined}
+                  duplicate={canDuplicate ? () => change("insert") : undefined}
                   condition={draft.trim()}
                   filter={
                     editingObject && !isRedis

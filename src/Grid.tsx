@@ -26,6 +26,7 @@ import {
   Braces,
   CalendarDays,
   Copy,
+  CopyPlus,
   Hash,
   KeyRound,
   Pin,
@@ -97,6 +98,7 @@ type Props = {
   filter?: (condition: string) => void;
   condition?: string;
   edit?: () => void;
+  duplicate?: () => void;
   data: GridData;
   start: number;
   sort: string;
@@ -400,6 +402,7 @@ export const Grid = memo(function Grid({
   filter,
   condition = "",
   edit,
+  duplicate,
   data,
   selection,
   searchMatch,
@@ -1284,6 +1287,11 @@ export const Grid = memo(function Grid({
                     <Pencil size={14} />
                     선택 항목 편집
                     <kbd aria-hidden="true">F2</kbd>
+                  </button>
+                )}
+                {duplicate && (
+                  <button role="menuitem" onClick={duplicate}>
+                    <CopyPlus size={14} />이 행으로 새 행 작성
                   </button>
                 )}
               </>

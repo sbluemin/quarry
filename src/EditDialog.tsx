@@ -44,8 +44,11 @@ type Set<T> = Dispatch<SetStateAction<T>>;
 type Cell = { mode: "default" | "null" | "value"; text: string };
 
 function initialCell(edit: Edit, index: number): Cell {
-  const value = edit.row?.[index];
   if (edit.mode === "insert") return { mode: "default", text: "" };
+  return valueCell(edit.row?.[index]);
+}
+
+function valueCell(value: unknown): Cell {
   if (value == null) return { mode: "null", text: "" };
   return { mode: "value", text: display(value) };
 }
@@ -96,9 +99,11 @@ function SqlFields({
     <div className="edit-sql">
       <div className="edit-tools">
         <p className="edit-hint">
-          {edit.mode === "insert"
-            ? "입력하지 않은 열은 기본값을 사용합니다. 빈 문자열은 ‘값’을 선택하세요."
-            : "변경한 열만 저장합니다. 기본 키와 자동 생성 열은 잠겨 있습니다."}
+          {edit.template
+            ? "기본 키와 자동 생성 열은 제외했습니다. 고유한 값은 바꿔 주세요."
+            : edit.mode === "insert"
+              ? "입력하지 않은 열은 기본값을 사용합니다. 빈 문자열은 ‘값’을 선택하세요."
+              : "변경한 열만 저장합니다. 기본 키와 자동 생성 열은 잠겨 있습니다."}
         </p>
         {edit.columns.length >= 8 && (
           <div className="column-search">
@@ -693,7 +698,15 @@ export function EditDialog({
     [edit.doc, mode],
   );
   const originalState = useMemo(() => initialRedis(edit), [edit]);
-  const [cells, setCells] = useState(originalCells);
+  // A copied value is an explicit input for INSERT, never an UPDATE identity or original snapshot.
+  const [cells, setCells] = useState(() =>
+    originalCells.map((cell, index) => {
+      const column = edit.columns[index];
+      return edit.template && !column.primary && !column.generated
+        ? valueCell(edit.template[index])
+        : cell;
+    }),
+  );
   const [source, setSource] = useState(originalSource);
   const [state, setState] = useState(originalState);
   const noun = isRedis ? "키" : isSql ? "행" : "문서";
@@ -964,7 +977,7 @@ export function EditDialog({
                   className="plain reset"
                 >
                   <RotateCcw size={14} />
-                  원래대로
+                  {edit.template ? "모두 비우기" : "원래대로"}
                 </button>
               )}
               <button type="button" onClick={dismiss} disabled={busy}>

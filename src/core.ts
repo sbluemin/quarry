@@ -130,6 +130,7 @@ export type Edit = {
   columns: Column[];
   column?: number;
   row?: unknown[];
+  template?: unknown[];
   doc?: Doc;
   ttl?: number;
 };

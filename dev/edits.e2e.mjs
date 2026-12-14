@@ -128,3 +128,56 @@ test("변경 비교에서 Esc로 입력을 이어가고 숨긴 열로 바로 이
   await btn(dialog(page), "변경 버리기").click();
   await expect(w.getByRole("grid")).toBeFocused();
 });
+
+for (const engine of ["mysql", "mariadb", "sqlserver"]) {
+  test(
+    engine + " · 기존 행을 바탕으로 NULL과 가격을 보존한 새 행을 추가한다",
+    async ({ page, bridge }) => {
+      const { w, run } = await table(page, bridge, engine, "products");
+      const suffix = randomBytes(7).toString("hex");
+      const a = "UI-A" + suffix,
+        b = "UI-B" + suffix;
+      const where = "sku IN ('" + a + "','" + b + "')";
+      await run(
+        "INSERT INTO products(sku,name,category,price,stock) VALUES ('" +
+          a +
+          "','Note',NULL,45.70,17)",
+      );
+      try {
+        const bar = w.getByLabel("필터 조건");
+        await bar.fill(where);
+        await bar.press("Enter");
+        await cell(w, a).click({ button: "right" });
+        await page
+          .getByRole("menuitem", { name: "이 행으로 새 행 작성" })
+          .click();
+        const d = dialog(page);
+        await expect(field(d, "sku")).toBeFocused();
+        await expect(field(d, "id")).toHaveCount(0);
+        await expect(d.getByLabel("category 값 설정")).toHaveValue("null");
+        await field(d, "sku").fill(b);
+        await field(d, "name").fill("Note XL");
+        await btn(d, "변경 비교").click();
+        await expect(d.locator(".comparison")).toContainText("45.70");
+        await expect(d.locator(".comparison")).toContainText("NULL");
+        await expect(
+          d.getByRole("button", { name: "id 편집", exact: true }),
+        ).toHaveCount(0);
+        await btn(d, "행 추가").click();
+        await expect(cell(w, b)).toBeVisible();
+        const { rows } = await run(
+          "SELECT id,sku,name,category,price,stock FROM products WHERE " +
+            where +
+            " ORDER BY sku",
+        );
+        expect(rows.map((r) => r.slice(1))).toEqual([
+          [a, "Note", null, "45.70", 17],
+          [b, "Note XL", null, "45.70", 17],
+        ]);
+        expect(rows[0][0]).not.toBe(rows[1][0]);
+      } finally {
+        await run("DELETE FROM products WHERE " + where);
+      }
+    },
+  );
+}

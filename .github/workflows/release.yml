@@ -153,6 +153,7 @@ jobs:
           $setup = Start-Process $installers[0].FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "NSIS exited with $($setup.ExitCode)" }
           $app = Join-Path $dest "dbtool.exe"
+          ./dev/check-windows-update.ps1 -Installer $installers[0].FullName -App $app
           $version = (Get-Item -LiteralPath $app).VersionInfo.FileVersionRaw.ToString(3)
           if ($version -ne $env:VERSION) { throw "Unexpected app version $version" }
           $pe = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($app))

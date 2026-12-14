@@ -495,7 +495,10 @@ function App() {
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   });
-  function storeSnippets(list: Snippet[]) {
+  function storeSnippets(
+    list: Snippet[],
+    restore?: ReadonlyMap<string, string>,
+  ) {
     if (save("saved", list)) {
       setSaved(list);
       setClosed((prev) =>
@@ -504,12 +507,16 @@ function App() {
             !t.bookmarkId || list.some((s) => s.bookmarkId === t.bookmarkId),
         ),
       );
+      const ids = new Set(list.map((s) => s.bookmarkId));
       setTabs((prev) =>
-        prev.map((t) =>
-          t.bookmarkId && !list.some((s) => s.bookmarkId === t.bookmarkId)
-            ? { ...t, bookmarkId: undefined }
-            : t,
-        ),
+        prev.map((t) => {
+          if (t.bookmarkId && !ids.has(t.bookmarkId))
+            return { ...t, bookmarkId: undefined };
+          const restored = restore?.get(t.uid);
+          return !t.bookmarkId && restored && ids.has(restored)
+            ? { ...t, bookmarkId: restored }
+            : t;
+        }),
       );
       return true;
     }
@@ -694,6 +701,7 @@ function App() {
         {panel !== "tree" && (
           <SnippetList
             key={panel}
+            tabs={tabs}
             history={panel === "history"}
             entries={panel === "history" ? history : saved}
             profile={profile}
@@ -707,6 +715,7 @@ function App() {
                       setClosed((prev) =>
                         prev.filter((t) => t.object || t.bookmarkId),
                       );
+                    return true;
                   }
                 : storeSnippets
             }

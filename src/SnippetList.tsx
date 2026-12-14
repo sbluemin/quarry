@@ -1,10 +1,18 @@
-import { useMemo, useRef, useState } from "react";
-import { History, Bookmark, Trash2, X, Copy, Search } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  History,
+  Bookmark,
+  Trash2,
+  X,
+  Copy,
+  Search,
+  Undo2,
+} from "lucide-react";
 import { IconBtn, Brand, Confirm } from "./ui";
 import { shortcut } from "./platform";
 import { snippetPreview } from "./SearchPreview";
 import { aroundDifference, queryDifferences } from "./queryHistory";
-import type { Profile, Snippet } from "./core";
+import type { Profile, Snippet, Tab } from "./core";
 function timestamp(ms: number) {
   const d = new Date(ms);
   return d.toLocaleDateString() === new Date().toLocaleDateString()
@@ -22,6 +30,7 @@ export function SnippetList({
   notify,
   history,
   entries,
+  tabs,
   profile,
   open,
   update,
@@ -29,15 +38,34 @@ export function SnippetList({
   notify: (message: string) => void;
   history: boolean;
   entries: Snippet[];
+  tabs: Tab[];
   profile: (id: string) => Profile | undefined;
   open: (s: Snippet) => void;
-  update: (s: Snippet[]) => void;
+  update: (s: Snippet[], restore?: ReadonlyMap<string, string>) => boolean;
 }) {
   const [q, setQ] = useState("");
-  const [clear, setClear] = useState(false);
-  const [deleting, setDeleting] = useState<Snippet>();
+  const [deleting, setDeleting] = useState<Snippet[]>();
+  const [undo, setUndo] = useState<{
+    before: Snippet[];
+    after: Snippet[];
+    links: Map<string, string>;
+  }>();
+  const focusAfterChange = useRef<number | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const searching = !!q.trim();
+  const kind = history ? "실행 기록" : "저장한 쿼리";
+  // One undo belongs to this panel and only this exact revision. A new
+  // result or save must never be lost by restoring an older list.
+  useLayoutEffect(() => {
+    if (undo && undo.after !== entries) setUndo(undefined);
+    const at = focusAfterChange.current;
+    if (at === undefined) return;
+    focusAfterChange.current = undefined;
+    const items =
+      list.current?.querySelectorAll<HTMLButtonElement>(".snippet-open");
+    (items?.[Math.min(at, items.length - 1)] ?? input.current)?.focus();
+  }, [entries, undo]);
   const differences = useMemo(
     () => queryDifferences(entries.map((s) => s.query.trimStart())),
     [entries],
@@ -59,6 +87,20 @@ export function SnippetList({
       .toLowerCase();
     return terms.every((term) => body.includes(term));
   });
+  function remove(batch: Snippet[]) {
+    const removing = new Set(batch);
+    const after = entries.filter((s) => !removing.has(s));
+    if (after.length === entries.length || !update(after)) return;
+    const links = new Map<string, string>();
+    if (!history) {
+      const ids = new Set(batch.map((s) => s.bookmarkId));
+      for (const t of tabs)
+        if (t.bookmarkId && ids.has(t.bookmarkId))
+          links.set(t.uid, t.bookmarkId);
+    }
+    focusAfterChange.current = filtered.findIndex((s) => removing.has(s));
+    setUndo({ before: entries, after, links });
+  }
   function navigate(e: React.KeyboardEvent, from: number) {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
@@ -95,9 +137,9 @@ export function SnippetList({
         <small className="snippet-count">{filtered.length}</small>
         <span className="spacer" />
         <IconBtn
-          title="모두 삭제"
-          disabled={!entries.length}
-          onClick={() => setClear(true)}
+          title={searching ? "검색 결과 삭제" : "모두 삭제"}
+          disabled={!filtered.length}
+          onClick={() => setDeleting(filtered)}
         >
           <Trash2 />
         </IconBtn>
@@ -215,11 +257,7 @@ export function SnippetList({
               </IconBtn>
               <IconBtn
                 title="항목 삭제"
-                onClick={() =>
-                  history
-                    ? update(entries.filter((a) => a !== s))
-                    : setDeleting(s)
-                }
+                onClick={() => (history ? remove([s]) : setDeleting([s]))}
               >
                 <X />
               </IconBtn>
@@ -227,32 +265,61 @@ export function SnippetList({
           );
         })}
       </div>
-      <p className="sidehint">
-        {history
-          ? "이번 세션의 최근 실행 기록 100개"
-          : shortcut("콘솔에서 ⌘S로 쿼리 저장")}
-      </p>
+      {undo && entries === undo.after ? (
+        <div className="sidehint undo-snippet">
+          <span role="status">
+            {undo.before.length - entries.length}개 삭제됨
+          </span>
+          <button
+            className="plain"
+            onClick={() => {
+              if (update(undo.before, undo.links)) {
+                focusAfterChange.current = 0;
+                setUndo(undefined);
+              }
+            }}
+          >
+            <Undo2 size={14} />
+            되돌리기
+          </button>
+          <IconBtn
+            title="되돌리기 닫기"
+            onClick={() => {
+              input.current?.focus();
+              setUndo(undefined);
+            }}
+          >
+            <X />
+          </IconBtn>
+        </div>
+      ) : (
+        <p className="sidehint">
+          {history
+            ? "이번 세션의 최근 실행 기록 100개"
+            : shortcut("콘솔에서 ⌘S로 쿼리 저장")}
+        </p>
+      )}
       {deleting && (
         <Confirm
-          title="저장한 쿼리 삭제"
-          body={<>‘{deleting.label}’을 이 기기에서 삭제할까요?</>}
-          action="삭제"
+          title={kind + " 삭제"}
+          body={
+            deleting.length === 1 && !history ? (
+              <>‘{deleting[0].label}’을 이 기기에서 삭제할까요?</>
+            ) : searching ? (
+              <>
+                ‘{q.trim()}’ 검색 결과 {deleting.length}개만 삭제할까요?
+              </>
+            ) : (
+              <>
+                {kind} {deleting.length}개를 모두 삭제할까요?
+              </>
+            )
+          }
+          action={deleting.length + "개 삭제"}
           onCancel={() => setDeleting(undefined)}
           onOk={() => {
-            update(entries.filter((a) => a !== deleting));
+            remove(deleting);
             setDeleting(undefined);
-          }}
-        />
-      )}
-      {clear && (
-        <Confirm
-          title="목록 지우기"
-          body="이 목록의 항목을 모두 삭제할까요?"
-          action="삭제"
-          onCancel={() => setClear(false)}
-          onOk={() => {
-            update([]);
-            setClear(false);
           }}
         />
       )}

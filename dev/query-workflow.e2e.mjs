@@ -426,3 +426,87 @@ test("저장한 쿼리 · 최대 행 수만 바뀌어도 저장과 취소를 구
   await expect(editor).toContainText("paid");
   await expect(space(page).getByRole("gridcell")).toHaveCount(0);
 });
+
+test("검색 결과 삭제 · 숨겨진 저장본은 남고 되돌리면 원래 편집 탭과 연결된다", async ({
+  page,
+}) => {
+  const editor = await openMySQL(page);
+  await replace(page, sales("paid"));
+  await saveQuery(page, "배송팀 · 결제");
+  await editor.press("ControlOrMeta+t");
+  await expect(space(page).locator(".worktop strong")).toHaveText("콘솔 2");
+  await replace(page, sales("refunded"));
+  await saveQuery(page, "회계팀 · 환불");
+  await replace(page, sales("shipped"));
+  const input = page.getByLabel("쿼리 검색", { exact: true }),
+    entries = page.locator(".snippet"),
+    modal = page.getByRole("dialog");
+  await input.fill("해외");
+  await expect(button(page, "검색 결과 삭제")).toBeDisabled();
+  await input.fill("회계팀");
+  await button(page, "검색 결과 삭제").click();
+  await expect(modal).toContainText("회계팀 · 환불");
+  await button(modal, "1개 삭제").click();
+  await expect(input).toBeFocused();
+  await input.fill("");
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toContainText("배송팀");
+  await button(page, "되돌리기").click();
+  await expect(entries).toHaveCount(2);
+  await entries.first().locator(".snippet-open").click();
+  await expect(page.locator(".tab")).toHaveCount(3);
+  await expect(editor).toContainText("shipped");
+  await editor.press("ControlOrMeta+s");
+  await expect(button(modal, "원본 수정")).toBeVisible();
+  await button(modal, "취소").click();
+  await input.fill("회계팀");
+  await button(page, "검색 결과 삭제").click();
+  await button(modal, "1개 삭제").click();
+  await page.reload();
+  await button(page, "저장한 쿼리").click();
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toContainText("배송팀");
+});
+test("기록 정리 · 확인창을 연 후 완료된 쿼리가 있어도 원래 선택 범위만 삭제한다", async ({
+  page,
+  bridge,
+}) => {
+  const invoke = bridge.invoke;
+  let release;
+  const held = new Promise((done) => {
+    release = done;
+  });
+  let started = false;
+  bridge.invoke = async (cmd, args) => {
+    if (
+      cmd === "run" &&
+      args.request.action === "execute" &&
+      args.request.query.includes("later")
+    ) {
+      started = true;
+      await held;
+    }
+    return invoke(cmd, args);
+  };
+  await openMySQL(page);
+  const entries = page.locator(".snippet");
+  await execute(page, "SELECT 'paid' AS current_status");
+  await expect(
+    space(page).getByRole("gridcell", { name: "paid" }),
+  ).toBeVisible();
+  await execute(page, "SELECT 'paid later' AS current_status");
+  await expect.poll(() => started).toBe(true);
+  await button(page, "실행 기록").click();
+  await page.getByLabel("쿼리 검색", { exact: true }).fill("paid");
+  await button(page, "검색 결과 삭제").click();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toContainText("검색 결과 1개만");
+  release();
+  await expect(entries).toHaveCount(2);
+  await button(modal, "1개 삭제").click();
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toContainText("later");
+  await button(page, "되돌리기").click();
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toContainText("later");
+});

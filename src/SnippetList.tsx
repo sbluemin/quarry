@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { History, Bookmark, Trash2, X, Copy, Search } from "lucide-react";
 import { IconBtn, Brand, Confirm } from "./ui";
 import { shortcut } from "./platform";
 import { snippetPreview } from "./SearchPreview";
+import { aroundDifference, queryDifferences } from "./queryHistory";
 import type { Profile, Snippet } from "./core";
 function timestamp(ms: number) {
   const d = new Date(ms);
@@ -37,6 +38,10 @@ export function SnippetList({
   const [deleting, setDeleting] = useState<Snippet>();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const differences = useMemo(
+    () => queryDifferences(entries.map((s) => s.query.trimStart())),
+    [entries],
+  );
   const terms = q.trim().toLowerCase().split(/\s+/);
   const filtered = entries.filter((s) => {
     const p = profile(s.id);
@@ -133,6 +138,11 @@ export function SnippetList({
         {filtered.map((s, index) => {
           const p = profile(s.id)!;
           const db = [p.name, s.database].filter(Boolean).join(" · ");
+          const query = s.query.trimStart();
+          const diff = differences.get(query);
+          const matched =
+            terms[0] &&
+            terms.some((term) => query.toLowerCase().includes(term));
           return (
             <div
               className="snippet"
@@ -151,9 +161,27 @@ export function SnippetList({
                       ? timestamp(s.date)
                       : snippetPreview(s.label, terms)}
                   </span>
-                  {history && s.ms != null && <small>{s.ms} ms</small>}
+                  {history && s.ms != null && (
+                    <small>
+                      {s.result && s.result + " · "}
+                      {s.ms} ms
+                    </small>
+                  )}
                 </b>
-                <code>{snippetPreview(s.query.trimStart(), terms)}</code>
+                <code>
+                  {diff != null && !matched ? (
+                    <>
+                      <span className="ell">
+                        {query.slice(0, Math.min(diff, 180))}
+                      </span>
+                      <span className="ell">
+                        {aroundDifference(query, diff)}
+                      </span>
+                    </>
+                  ) : (
+                    snippetPreview(query, terms)
+                  )}
+                </code>
                 <small>{snippetPreview(db, terms)}</small>
               </button>
               <IconBtn

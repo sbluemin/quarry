@@ -70,6 +70,7 @@ import {
   copy,
 } from "./core";
 import { Brand, Confirm, IconBtn, Modal, Spinner } from "./ui";
+import { resultLabel } from "./queryHistory";
 import { QueryPreview } from "./QueryPreview";
 import { RecentFilters } from "./RecentFilters";
 import { QueryError } from "./QueryError";
@@ -775,6 +776,7 @@ export function Workspace(props: Props) {
           limit: snapshot.limit,
           date: Date.now(),
           ms: result.elapsedMs,
+          result: resultLabel(result),
         });
         if (request.confirmed) props.refreshTree();
       }

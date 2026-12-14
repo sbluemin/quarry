@@ -460,6 +460,12 @@ main {
   line-height: 1.45;
   color: var(--text);
 }
+.snippet code > .ell {
+  display: block;
+}
+.snippet code > .ell:first-child {
+  color: var(--muted);
+}
 .snippet > .iconbtn {
   position: absolute;
   width: 23px;

@@ -125,6 +125,7 @@ export type Snippet = Target & {
   query: string;
   date: number;
   ms?: number;
+  result?: string;
 };
 export type Edit = {
   mode: "insert" | "update" | "delete" | "ttl" | "removeEntry";

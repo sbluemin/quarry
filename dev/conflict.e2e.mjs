@@ -86,6 +86,7 @@ test("MongoDB · 겹치는 필드만 선택하고 다른 사용자의 추가·�
     ...key,
     orderNo: "UI-" + id,
     status: "new",
+    customer: { city: "인천", phone: "old" },
     count: 12,
     remove: true,
   };
@@ -110,11 +111,22 @@ test("MongoDB · 겹치는 필드만 선택하고 다른 사용자의 추가·�
       doc.orderNo,
     );
     const input = dlg.getByLabel("Extended JSON");
-    await input.fill(JSON.stringify({ ...doc, status: "paid", count: 15 }));
+    await input.fill(
+      JSON.stringify({
+        ...doc,
+        status: "paid",
+        count: 15,
+        customer: { city: "서울", phone: "old" },
+      }),
+    );
+    await button(dlg, "변경 비교").click();
+    await expect(dlg.locator(".comparison")).toContainText("customer.city");
+    await expect(dlg.locator(".comparison")).not.toContainText("phone");
     const latest = {
       ...key,
       orderNo: doc.orderNo,
       status: "sent",
+      customer: { city: "인천", phone: "new" },
       count: 12,
       price: { $numberDecimal: "3000000000000000.01" },
     };
@@ -122,9 +134,28 @@ test("MongoDB · 겹치는 필드만 선택하고 다른 사용자의 추가·�
     await button(dlg, "변경 저장").click();
     await expect(button(dlg, "편집에 반영")).toBeDisabled();
     await button(dlg, /현재 DB.*sent/).click();
+    await expect(
+      dlg.getByRole("group", { name: "customer.phone" }).getByRole("button"),
+    ).toHaveCount(0);
     await button(dlg, "편집에 반영").click();
-    const merged = { ...latest, count: 15 };
+    await expect(input).toBeFocused();
+    const merged = {
+      ...latest,
+      count: 15,
+      customer: { city: "서울", phone: "new" },
+    };
     expect(JSON.parse(await input.innerText())).toEqual(merged);
+    await run("update", {
+      key,
+      data: { ...latest, customer: { city: "부산", phone: "new" } },
+    });
+    await button(dlg, "변경 저장").click();
+    await expect(
+      dlg.getByRole("group", { name: "customer.city" }),
+    ).toBeVisible();
+    await button(dlg, /내 입력.*서울/).click();
+    await button(dlg, "편집에 반영").click();
+    await expect(input).toBeFocused();
     await button(dlg, "변경 저장").click();
     await expect(dlg).toHaveCount(0);
     const read = await run("browse", { filter: JSON.stringify(key) });

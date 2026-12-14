@@ -40,6 +40,7 @@ import { ConflictReview } from "./ConflictReview";
 import { shortcut } from "./platform";
 import { invalidInput } from "./sql-input";
 import { QueryError } from "./QueryError";
+import { documentChanges } from "./documentChanges";
 import { Editor, type EditorHandle } from "./Editor";
 import {
   DocumentIssue,
@@ -498,15 +499,7 @@ function differences(
     );
   }
   if (p.engine === "mongodb") {
-    const original = edit.doc ?? {};
-    const keys = new Set([...Object.keys(original), ...Object.keys(data)]);
-    return Array.from(keys, (name) => ({
-      name,
-      before: Object.hasOwn(original, name)
-        ? pretty(original[name])
-        : undefined,
-      after: Object.hasOwn(data, name) ? pretty(data[name]) : undefined,
-    })).filter(({ before, after }) => before !== after);
+    return documentChanges(edit.doc ?? {}, data);
   }
   const diff: Difference[] = [];
   const prev = initialRedis(edit);
@@ -805,10 +798,14 @@ export function EditDialog({
     } else setSource(pretty(merged));
     setEdit(latest);
     setConflict(undefined);
+    setJump({ column: undefined });
   };
   const dismiss = () => {
     if (busy) return;
-    if (conflict) return setConflict(undefined);
+    if (conflict) {
+      setJump({ column: undefined });
+      return setConflict(undefined);
+    }
     if (dirty) setDiscard(true);
     else close(stale ? "stale" : undefined);
   };
@@ -930,7 +927,7 @@ export function EditDialog({
               <Comparison rows={review} jump={isSql ? resume : undefined} />
               {p.engine === "mongodb" && mode === "update" && (
                 <p className="edit-hint">
-                  최상위 필드 단위로 비교합니다. 저장 시 문서 전체를 교체합니다.
+                  저장 시 원본과 다시 비교한 뒤 문서 전체를 교체합니다.
                 </p>
               )}
             </section>

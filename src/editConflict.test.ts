@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { isConflict, prepareConflict, resolveConflict } from "./editConflict";
 import type { Edit } from "./core";
+import { documentChanges } from "./documentChanges";
 
 const row: Edit = {
   mode: "update",
@@ -95,9 +96,9 @@ test("MongoDB keeps typed additions, remote and local deletions, and handles key
   };
   const plan = prepareConflict("mongodb", { ...row, doc }, draft, server)!;
   expect(plan.changes.filter((c) => c.overlap).map((c) => c.key)).toEqual([
-    "item",
+    "item.price",
   ]);
-  const result = resolveConflict(plan, new Map([["item", "draft"]]))!;
+  const result = resolveConflict(plan, new Map([["item.price", "draft"]]))!;
   expect(result).toStrictEqual({
     _id: doc._id,
     c: null,
@@ -107,6 +108,81 @@ test("MongoDB keeps typed additions, remote and local deletions, and handles key
     ["__proto__"]: true,
   });
   expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+});
+
+test("MongoDB keeps local and remote siblings and treats wrappers and arrays as indivisible", () => {
+  const doc = {
+    _id: "ID",
+    customer: { city: "서울", name: "Kim", phone: "1" },
+    items: [{ qty: 1 }, { qty: 2 }],
+    amount: { $numberLong: "9007199254740993" },
+  };
+  const draft = {
+    ...doc,
+    customer: { city: "대구", name: "Park", phone: "1" },
+    items: [{ qty: 2 }, { qty: 2 }],
+    amount: { $numberLong: "9007199254740998" },
+  };
+  const server = {
+    ...doc,
+    customer: { name: "Lee", city: "서울", phone: "2" },
+    items: [{ qty: 1 }, { qty: 4 }],
+    amount: { $numberLong: "9007199254740994" },
+  };
+  const reordered = prepareConflict("mongodb", { ...row, doc }, draft, server)!;
+  expect(reordered.changes[0].key).toBe("customer");
+  server.customer = { ...doc.customer, name: "Lee", phone: "2" };
+  const plan = prepareConflict("mongodb", { ...row, doc }, draft, server)!;
+  expect(plan.changes.filter((c) => c.overlap).map((c) => c.key)).toEqual([
+    "customer.name",
+    "items",
+    "amount",
+  ]);
+  const choices = new Map([
+    ["customer.name", "draft"],
+    ["items", "server"],
+    ["amount", "draft"],
+  ] as const);
+  const result = resolveConflict(plan, choices)!;
+  expect(result).toStrictEqual({
+    ...draft,
+    customer: { ...draft.customer, phone: "2" },
+    items: server.items,
+  });
+  expect(draft.customer.phone).toBe("1");
+  expect(documentChanges(doc, draft).map((c) => c.name)).toEqual([
+    "customer.city",
+    "customer.name",
+    "items[0].qty",
+    "amount",
+  ]);
+});
+test("MongoDB distinguishes dotted keys and nested removals from missing and prototype properties", () => {
+  const doc = {
+    _id: 1,
+    "a.b": 1,
+    a: { b: 2, c: 4, ["__proto__"]: { key: "old" } },
+  };
+  const server = {
+    _id: 1,
+    "a.b": 3,
+    a: { c: 4, ["__proto__"]: { key: "new" } },
+  };
+  const draft = {
+    _id: 1,
+    "a.b": 1,
+    a: { b: 3, c: 5, ["__proto__"]: { key: "old" } },
+  };
+  const plan = prepareConflict("mongodb", { ...row, doc }, draft, server)!;
+  expect(plan.changes.map((c) => c.label)).toEqual([
+    '["a.b"]',
+    "a.b",
+    "a.__proto__.key",
+  ]);
+  expect(resolveConflict(plan, new Map())).toBeUndefined();
+  const result = resolveConflict(plan, new Map([["a.b", "server"]]))!;
+  expect(result).toStrictEqual({ ...server, a: { ...server.a, c: 5 } });
+  expect(Object.getPrototypeOf(result.a)).toBe(Object.prototype);
 });
 
 test("Redis scores use the latest baseline and keep the member identity intact", () => {

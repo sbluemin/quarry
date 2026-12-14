@@ -433,6 +433,64 @@ test("폭 208에서도 Redis와 Cluster의 이름을 읽고 연결 메뉴로 콘
   await expect(work(page).getByLabel("쿼리 편집기")).toBeFocused();
 });
 
+test("더보기에서 Esc로 돌아와 연결·DB·바로가기·섹션의 키보드 탐색을 이어간다", async ({
+  page,
+  bridge,
+  browserName,
+}) => {
+  const reads = await setup(page, bridge);
+  await create(page, "주문", "MySQL", "MariaDB");
+  await page.getByRole("separator", { name: "사이드바 너비" }).press("Home");
+  const mysql = src(page, "MySQL");
+  const toggle = btn(mysql, "Local MySQL");
+  const more = btn(mysql, "Local MySQL 연결 메뉴");
+  await toggle.focus();
+  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await expect(more).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu(page, "연결 설정")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(btn(src(page, "MariaDB"), "Local MariaDB")).toBeFocused();
+  const dismiss = async (row, trigger) => {
+    await row.hover();
+    await trigger.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.mouse.move(550, 310);
+    await page.keyboard.press("Escape");
+    await expect(row).toBeFocused();
+  };
+  await dismiss(toggle, more);
+  await toggle.click();
+  const db = mysql.locator(".branch .node").first();
+  const dbMenu = btn(mysql, "quarry_demo 메뉴");
+  await expect(mysql.getByTitle("orders", { exact: true })).toBeVisible();
+  await dismiss(db, dbMenu);
+  await expect(db).toHaveAccessibleName("quarry_demo");
+  expect(
+    await db
+      .locator(".ell")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  await page.keyboard.press("ArrowDown");
+  await expect(mysql.locator(".leaf").first()).toBeFocused();
+  await db.press("Shift+F10");
+  await menu(page, "주문").click();
+  const shortcut = page.locator(".section-shortcut");
+  await dismiss(shortcut, btn(page, "quarry_demo 바로가기 메뉴"));
+  await dismiss(btn(page, "주문"), btn(page, "주문 섹션 메뉴"));
+  await page.keyboard.press("ArrowDown");
+  await expect(toggle).toBeFocused();
+  const n = reads.length;
+  await shortcut.press("Shift+F10");
+  await menu(page, "콘솔 열기").click();
+  await expect(btn(work(page), "Local MySQL")).toBeVisible();
+  await expect(work(page).getByLabel("쿼리 편집기")).toBeFocused();
+  expect(reads.slice(n).filter((r) => r.action === "execute")).toHaveLength(0);
+});
+
 test("두 연결에서 같은 열로 주문을 비교할 때 네 탭 모두 주문번호 끝까지 표시한다", async ({
   page,
   bridge,

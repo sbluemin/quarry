@@ -33,6 +33,9 @@ export type SectionPopup = MenuAnchor & {
 };
 export type SectionDraft = { initial?: Section; selected?: Member };
 
+export const databaseLabel = (p: Profile, db: string) =>
+  redis(p.engine) ? "DB " + db : db;
+
 // Reserve the tail for environment names that differ only at the end.
 export function TreeLabel({
   name,
@@ -68,7 +71,7 @@ type Controls = {
   profiles: Profile[];
   add: (section: string) => void;
   configure: (profile: Profile) => void;
-  openConsole: (profile: Profile) => void;
+  openConsole: (profile: Profile, database?: string) => void;
   menu?: SectionPopup;
   edit?: SectionDraft;
   showMenu: (menu?: SectionPopup) => void;
@@ -133,8 +136,7 @@ export function SectionControls({
   const section = "members" in target ? target : undefined;
   const item = "members" in target ? undefined : target;
   const owner = item && !item.database ? groups.owner.get(item.id) : undefined;
-  const connection =
-    item && !item.database ? profiles.find((p) => p.id === item.id) : undefined;
+  const connection = item && profiles.find((p) => p.id === item.id);
   function unpin(member: Member, id: string) {
     update(removeShortcut(sections, member, id));
     if (menu?.pinSection === id) reveal(id);
@@ -149,7 +151,9 @@ export function SectionControls({
     <TreeMenu
       key={JSON.stringify([menu.x, menu.y])}
       menu={menu}
-      title={connection ? connection.name + " 연결 메뉴" : title}
+      title={
+        connection && !item?.database ? connection.name + " 연결 메뉴" : title
+      }
       close={close}
     >
       {section && (
@@ -199,13 +203,20 @@ export function SectionControls({
             <>
               <strong className="connection-menu-name">
                 {connection.name}
+                {item.database &&
+                  " · " + databaseLabel(connection, item.database)}
               </strong>
-              <button role="menuitem" onClick={() => openConsole(connection)}>
+              <button
+                role="menuitem"
+                onClick={() => openConsole(connection, item.database)}
+              >
                 <SquareTerminal /> 콘솔 열기
               </button>
-              <button role="menuitem" onClick={() => configure(connection)}>
-                <Settings2 /> 연결 설정
-              </button>
+              {!item.database && (
+                <button role="menuitem" onClick={() => configure(connection)}>
+                  <Settings2 /> 연결 설정
+                </button>
+              )}
               <div role="separator" />
             </>
           )}
@@ -321,7 +332,7 @@ function SectionEditor({
     : profiles.map((p) => ({ p, database: undefined }));
   const choices = available.filter(({ p, database }) => {
     const full = foldedName(
-      [p.name, database && (redis(p.engine) ? "DB " : "") + database].join(" "),
+      [p.name, database && databaseLabel(p, database)].join(" "),
     );
     return terms.every((term) => full.includes(term));
   });
@@ -425,9 +436,7 @@ function SectionEditor({
                   const item: Member = database
                     ? { id: p.id, database }
                     : { id: p.id };
-                  const label = database
-                    ? (redis(p.engine) ? "DB " : "") + database
-                    : p.name;
+                  const label = database ? databaseLabel(p, database) : p.name;
                   const hint = database ? p.name : ownerHint(item);
                   const key = memberKey(item);
                   return (

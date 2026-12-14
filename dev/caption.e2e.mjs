@@ -51,7 +51,9 @@ test("Windows 창 모의 테스트 · 최소 너비에서 창 제어와 최대�
   const guide = page.getByRole("dialog", { name: "Quarry 사용 가이드" });
   await expect(guide).toContainText("Ctrl+Shift+L");
   await expect(guide).toContainText("Ctrl+Enter");
-  await expect(guide).not.toContainText("⌘");
+  await expect(guide).toContainText("Alt+Enter");
+  await expect(guide).toContainText("DB 바로가기");
+  await expect(guide).not.toContainText(/⌘|⌥/);
   await page.keyboard.press("Escape");
   await expect(guide).toBeHidden();
   await expect(controls).toBeInViewport({ ratio: 1 });

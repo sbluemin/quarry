@@ -70,11 +70,12 @@
 }
 .shortcut-label {
   flex: 1;
-  gap: 6px;
+  gap: 4px;
 }
 .section-shortcut small {
   color: var(--muted);
-  max-width: 40%;
+  max-width: 51%;
+  font-size: 11px;
   flex-shrink: 0;
 }
 .source-tree .source-row:not(:hover, :focus-within) .arrange {
@@ -239,6 +240,14 @@
     padding-left: 4px;
     gap: 4px;
   }
+  .source-tree .branch .node {
+    padding-left: 16px;
+    gap: 4px;
+  }
+  .source-tree .branch .db-console,
+  .source-tree .branch .treeline:is(:hover, :focus-within) .node small {
+    display: none;
+  }
   .section-shortcut {
     height: 40px;
   }
@@ -252,7 +261,6 @@
   }
   .section-shortcut small {
     max-width: 100%;
-    font-size: 11px;
   }
 }
 @container sources (max-width: 236px) {

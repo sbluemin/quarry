@@ -37,6 +37,7 @@ import { TreeMenu, type MenuAnchor } from "./TreeMenu";
 import type { SourceSections } from "./useSections";
 import { memberKey, type Member, type Section } from "./sections";
 import {
+  databaseLabel,
   SectionControls,
   TreeLabel,
   type SectionPopup,
@@ -89,8 +90,6 @@ type Hit = Reveal & {
 };
 const label = (o: DbObject) =>
   (o.schema && o.schema !== "dbo" ? o.schema + "." : "") + o.name;
-const databaseLabel = (p: Profile, db: string) =>
-  redis(p.engine) ? "DB " + db : db;
 function objectIcon(p: Profile, o: DbObject) {
   if (redis(p.engine)) return KeyRound;
   if (o.kind === "view") return Eye;
@@ -304,7 +303,12 @@ export function Explorer(
     if (!item || !item.target.id) return;
     const rect = trigger.getBoundingClientRect();
     showMenu({
-      trigger,
+      // The overflow button disappears when the pointer or focus moves to
+      // the menu. Return to the stable row, where arrow navigation works.
+      trigger:
+        item.row.querySelector<HTMLElement>(
+          ".node,.section-toggle,.section-shortcut",
+        ) ?? trigger,
       target: item.target,
       pinSection: item.row.classList.contains("shortcut-row")
         ? item.section.id
@@ -747,6 +751,7 @@ export function Explorer(
                   >
                     <button
                       className="section-shortcut"
+                      aria-label={databaseLabel(p, db) + " " + p.name}
                       title={
                         p.name + " · " + databaseLabel(p, db) + " 바로가기"
                       }
@@ -801,7 +806,11 @@ export function Explorer(
         profiles={props.profiles}
         add={props.add}
         configure={props.configure}
-        openConsole={(p) => props.console(sourceTarget(p, props.active))}
+        openConsole={(p, database) =>
+          props.console(
+            database ? { id: p.id, database } : sourceTarget(p, props.active),
+          )
+        }
         menu={popup}
         edit={edit}
         showMenu={showMenu}
@@ -1114,6 +1123,12 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
         <button
           className="node"
           title={databaseLabel(p, db)}
+          aria-label={databaseLabel(p, db)}
+          aria-description={
+            open && !busy && !error
+              ? objects.length + (cursor ? "개 이상" : "개")
+              : undefined
+          }
           data-reveal={reveal ? "" : undefined}
           aria-expanded={open}
           onClick={(e) => {
@@ -1124,7 +1139,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
         >
           <ChevronRight className={open ? "rotated" : ""} size={14} />
           <Database size={15} />
-          <span className="ell">{databaseLabel(p, db)}</span>
+          <TreeLabel name={databaseLabel(p, db)} />
           {busy && open ? (
             <Spinner />
           ) : (
@@ -1143,11 +1158,15 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
               <Plus />
             </IconBtn>
           )}
-          <IconBtn title={db + " 콘솔"} onClick={() => props.console(target)}>
+          <IconBtn
+            className="db-console"
+            title={db + " 콘솔"}
+            onClick={() => props.console(target)}
+          >
             <SquareTerminal />
           </IconBtn>
           <IconBtn
-            title={databaseLabel(p, db) + " 섹션 바로가기"}
+            title={databaseLabel(p, db) + " 메뉴"}
             data-arrange=""
             className="arrange"
           >

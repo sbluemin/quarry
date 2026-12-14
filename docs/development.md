@@ -39,11 +39,18 @@ UI 테스트는 테스트 프로세스와 Rust 예제를 표준 입출력으로 
 1. `npm run release:version`으로 버전을 확인합니다. 다음 버전으로 올릴 때는 예를 들어 `npm run release:version -- 0.1.1`을 실행합니다. npm·Cargo·Tauri 설정과 잠금 파일이 함께 갱신됩니다.
 2. [첫 릴리스 안내](releases/v0.1.0.md)를 참고해 `docs/releases/v0.1.1.md`를 작성합니다. 변경을 `main`에 반영하고 CI 결과를 확인합니다.
 3. [Release Quarry](https://github.com/sbluemin/quarry/actions/workflows/release.yml)의 **Run workflow**에서 `main`을 선택합니다. `publish_tag`가 비어 있으면 빌드와 검증만 진행하며 결과물을 7일간 보관합니다. 정식 게시할 때는 앱 버전과 일치하는 태그를 입력합니다. CLI에서는 `gh workflow run release.yml --ref main -f publish_tag=v0.1.1`을 실행합니다.
-4. 워크플로는 macOS Apple Silicon 앱과 Windows x64·ARM64 설치 파일을 새로 빌드합니다. 압축을 해제하거나 설치한 뒤 버전, 아키텍처, MCP 통신과 macOS 서명을 확인합니다. 세 빌드와 체크섬 검증이 모두 통과하면 해당 커밋에 태그를 만들고 정식 릴리스를 게시합니다.
+4. 워크플로는 macOS Apple Silicon 앱과 Windows x64·ARM64 설치 파일을 새로 빌드합니다. 압축을 해제하거나 설치한 뒤 버전, 아키텍처, MCP 통신과 macOS 서명을 확인합니다. 세 빌드와 체크섬 검증 후 업데이트 파일에 서명하고 서명과 버전을 검증합니다. 모두 통과하면 해당 커밋에 태그를 만들고 정식 릴리스를 Latest로 게시합니다.
 
 기존 방식대로 `main`에 포함된 커밋의 `vX.Y.Z` 태그를 직접 푸시해도 같은 검증과 게시가 진행됩니다. 이미 게시한 버전은 덮어쓰지 말고 새 버전으로 올리세요.
 
 다운로드한 ZIP이나 설치 파일은 Windows PowerShell의 `Get-FileHash -Algorithm SHA256 파일명` 또는 macOS의 `shasum -a 256 파일명`으로 해시를 계산한 뒤 릴리스의 `SHA256SUMS`와 비교하세요.
+
+### 앱 내 업데이트
+
+- `src-tauri/src/updates/`가 인증 없이 GitHub의 `/repos/sbluemin/quarry/releases/latest`를 조회합니다. 현재 버전보다 높은 `vX.Y.Z` 정식 버전만 제안합니다. 설치 요청에서 다시 조회한 태그로 `latest.json`과 배포 파일 경로를 고정합니다. 앱 외부에서 받은 URL, 임의의 실행 파일 또는 다른 플랫폼의 서명은 허용하지 않습니다.
+- 수동 설치용 macOS ZIP과 자동 업데이트용 `.app.tar.gz`는 같은 앱에서 만듭니다. Windows는 설치에 사용한 NSIS 파일을 그대로 서명합니다. `dev/updater-release.mjs`가 각 패키지의 서명과 버전·파일명을 검증하고 세 플랫폼의 서명을 `latest.json`에 담습니다. `SHA256SUMS`에는 이 파일도 포함합니다.
+- 게시할 때만 GitHub Actions의 `QUARRY_UPDATER_PRIVATE_KEY` 비밀값이 서명 단계에 전달됩니다. 개인키는 저장소 외부에 권한을 제한해 보관하고 별도 백업을 유지하세요. `src-tauri/tauri.conf.json`에는 공개키만 들어갑니다. 기존 앱은 기존 키로 서명한 패키지만 신뢰하므로 키를 교체할 때는 새 공개키를 포함한 전환 버전을 기존 키로 먼저 서명해 배포해야 합니다.
+- `node --test dev/check-updater-release.mjs`는 임시 키로 패키지 바꿔치기, 서명 메타데이터 변경, 바이트 변조를 검증합니다. `npm run test:ui -- updater.e2e.mjs`는 GitHub와 설치 호출만 모의합니다. 실제 교체 검증은 별도 식별자와 테스트 키를 쓰는 설치본에서 수행하세요. 개발용 실행 파일에서는 설치가 차단됩니다.
 
 ## 구성
 

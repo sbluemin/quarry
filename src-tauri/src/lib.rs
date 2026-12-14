@@ -4,6 +4,7 @@ mod guard;
 pub mod mcp;
 pub mod model;
 pub mod store;
+mod updates;
 
 use anyhow::{Context, Result};
 use model::{Engine, Output, Profile, Request};
@@ -303,6 +304,9 @@ fn set_unsaved(guard: State<'_, ExitGuard>, value: bool) {
 }
 
 fn needs_confirmation(app: &tauri::AppHandle) -> bool {
+    if app.state::<updates::Updates>().in_progress() {
+        return true;
+    }
     let guard = app.state::<ExitGuard>();
     if !guard.unsaved.load(Ordering::SeqCst) {
         return false;
@@ -335,6 +339,8 @@ fn needs_confirmation(app: &tauri::AppHandle) -> bool {
 
 pub fn launch() {
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .manage(ExitGuard::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -415,6 +421,10 @@ pub fn launch() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            updates::check_update,
+            updates::install_update,
+            updates::cancel_update,
+            updates::open_release,
             mcp_config,
             set_unsaved,
             startup,
@@ -430,7 +440,8 @@ pub fn launch() {
         .build(tauri::generate_context!())
         .expect("Quarry를 실행하지 못했습니다.")
         .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested { api, .. } = event
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event
+                && code != Some(tauri::RESTART_EXIT_CODE)
                 && needs_confirmation(app)
             {
                 api.prevent_exit();

@@ -2,6 +2,8 @@ import { shortcut, platform, credentialStore } from "./platform";
 import { setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { McpDialog, McpIcon } from "./McpDialog";
+import { version } from "../package.json";
+import { useUpdates, UpdateDialog } from "./Updates";
 import { ConsoleTarget, Switcher, type ConsoleSource } from "./Switcher";
 import { SnippetList } from "./SnippetList";
 import { currentSnapshot } from "./queryHistory";
@@ -35,6 +37,7 @@ import {
   SquareTerminal,
   CopyPlus,
   Settings2,
+  CircleArrowDown,
   X,
   Plus,
   LockKeyhole,
@@ -110,6 +113,7 @@ function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const metadata = useExplorerCatalog(profiles);
   const [ready, setReady] = useState(false);
+  const updates = useUpdates(ready);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<Panel>("tree");
   const [treeSearchRequest, requestTreeSearch] = useState(0);
@@ -162,6 +166,8 @@ function App() {
   }
   const [mcp, setMcp] = useState(false);
   const [settings, setSettings] = useState(false);
+  const hasDrafts = Object.values(dirty).some(Boolean);
+  const hasJobs = Object.values(busy).some(Boolean);
   const [demoGuide, setDemoGuide] = useState(false);
   const [help, setHelp] = useState(false);
   const [revisions, setRevisions] = useState(() => new Map<string, number>());
@@ -643,9 +649,7 @@ function App() {
           "--sidebar-size": collapsed ? "0px" : "var(--side-expanded)",
         } as React.CSSProperties
       }
-      data-unsaved={
-        Object.values(dirty).some(Boolean) || Object.values(busy).some(Boolean)
-      }
+      data-unsaved={hasDrafts || hasJobs}
     >
       <Titlebar
         tabs={tabs}
@@ -690,6 +694,15 @@ function App() {
           <SquareTerminal />
         </IconBtn>
         <div className="spacer" />
+        {updates.offer && (
+          <IconBtn
+            title={"Quarry " + updates.offer.version + " 업데이트"}
+            className="update-ready"
+            onClick={openDialog(updates.open)}
+          >
+            <CircleArrowDown />
+          </IconBtn>
+        )}
         <IconBtn
           title={theme === "dark" ? "라이트 테마로 전환" : "다크 테마로 전환"}
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -1103,6 +1116,12 @@ function App() {
               run: () => setSettings(true),
             },
             {
+              icon: CircleArrowDown,
+              title: "업데이트 확인",
+              shortcut: "",
+              run: updates.open,
+            },
+            {
               icon: Plug,
               title: "MCP 연결 가이드",
               shortcut: "",
@@ -1253,6 +1272,16 @@ function App() {
             </p>
           </section>
           <footer>
+            <span className="quarry-version">Quarry {version}</span>
+            <button
+              className="plain check-update"
+              onClick={openDialog(updates.open)}
+            >
+              {updates.offer
+                ? updates.offer.version + " 업데이트"
+                : "업데이트 확인"}
+            </button>
+            <span className="spacer" />
             <button className="primary" onClick={() => setSettings(false)}>
               완료
             </button>
@@ -1260,6 +1289,9 @@ function App() {
         </Modal>
       )}
       {mcp && <McpDialog close={() => setMcp(false)} />}
+      {updates.visible && (
+        <UpdateDialog updates={updates} dirty={hasDrafts} busy={hasJobs} />
+      )}
       {demoGuide && <DemoGuide close={() => setDemoGuide(false)} />}
       {help && <Guide close={() => setHelp(false)} />}
     </div>

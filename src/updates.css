@@ -1,0 +1,76 @@
+button.plain.check-update,
+.rail button.iconbtn.update-ready {
+  color: var(--accent);
+}
+.quarry-version,
+.software-update .update-summary span,
+.update-actions .plain {
+  color: var(--muted);
+}
+.quarry-version,
+.check-update {
+  font-size: 12px;
+}
+dialog:has(> .software-update) {
+  width: 470px;
+}
+.software-update {
+  padding: 22px 24px 18px;
+}
+.update-summary,
+.update-summary h3,
+.software-update label {
+  display: flex;
+  align-items: center;
+}
+.update-summary {
+  min-height: 64px;
+  gap: 16px;
+}
+.update-summary img {
+  flex: none;
+}
+.update-summary h3 {
+  font-size: 15px;
+  font-weight: 590;
+  gap: 6px;
+  margin: 0 0 3px;
+}
+.update-summary span {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.update-summary h3 svg {
+  color: var(--muted);
+}
+.update-summary h3 .lucide-circle-check {
+  color: var(--positive);
+}
+.update-summary h3 .lucide-circle-alert {
+  color: var(--warning);
+}
+.software-update label,
+.software-update progress {
+  margin: 16px 0 0 60px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+.software-update progress {
+  display: block;
+  width: calc(100% - 60px);
+}
+.software-update label {
+  width: fit-content;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.software-update input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+.update-actions .plain {
+  margin-left: -6px;
+}

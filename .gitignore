@@ -5,5 +5,8 @@ target
 src-tauri/gen
 *.log
 .env*
+*.key
+*.key.pub
+*.sig
 playwright-report/
 test-results/

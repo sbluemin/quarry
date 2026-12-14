@@ -74,12 +74,14 @@ export function Modal({
   close,
   children,
   wide = false,
+  locked = false,
 }: {
   title: string;
   icon?: ReactNode;
   close: () => void;
   children: ReactNode;
   wide?: boolean;
+  locked?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -93,7 +95,7 @@ export function Modal({
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        if (!locked) close();
       }}
       className={wide ? "wide" : ""}
     >
@@ -102,7 +104,7 @@ export function Modal({
           {icon}
           {title}
         </h2>
-        <IconBtn title="닫기" onClick={close}>
+        <IconBtn title="닫기" onClick={close} disabled={locked}>
           <X />
         </IconBtn>
       </header>

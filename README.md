@@ -25,6 +25,8 @@
 
 Quarry runs on **macOS 13+** (Apple silicon) and **Windows 11** (x64 or ARM64). The interface is currently in Korean.
 
+Starting with v0.5.0, Quarry checks GitHub for stable releases. Open **Settings → Check for updates** (환경 설정 → 업데이트 확인) to install a signed update or turn off automatic checks.
+
 1. **Connect.** Press `⌘N` on macOS or `Ctrl+N` on Windows. Test and save your connection. New connections are read-only by default.
 2. **Filter a SQL table.** Open a table, press `⌘L` or `Ctrl+L`, type a condition like `status = 'paid'`, and press Enter.
 3. **Run the query.** Open the console from the table to keep your filters, sort order, and page limits. Edit with autocomplete and syntax highlighting, then press `⌘Enter` or `Ctrl+Enter`.

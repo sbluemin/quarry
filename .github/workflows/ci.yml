@@ -42,6 +42,8 @@ jobs:
         run: node dev/release-version.mjs
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
       - run: npm ci
+      - name: Check updater signatures using a temporary key
+        run: node --test dev/check-updater-release.mjs
       - run: npm test
       - run: npm run build
       - name: Cache Rust dependencies and debug builds

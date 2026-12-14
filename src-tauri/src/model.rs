@@ -112,6 +112,9 @@ pub struct Output {
     // Editable query for this page. Excludes the driver's one-row lookahead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_query: Option<String>,
+    // Only the identity returned by this insert may be used to reopen the row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inserted_key: Option<Value>,
     pub affected: Option<u64>,
     pub more: bool,
     pub cursor: String,

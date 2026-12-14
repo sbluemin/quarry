@@ -651,7 +651,7 @@ export function EditDialog({
   p: Profile;
   edit: Edit;
   close: (reason?: "stale" | "converged") => void;
-  done: (object: DbObject) => void;
+  done: (object: DbObject, insertedKey?: Doc) => void;
 }) {
   const [edit, setEdit] = useState(initial);
   const form = useRef<HTMLFormElement>(null);
@@ -820,7 +820,7 @@ export function EditDialog({
         throw new Error(
           "이미 삭제되었거나 만료됐습니다. 새로고침 후 확인하세요.",
         );
-      done(object);
+      done(object, out.insertedKey);
     } catch (err) {
       setBusy(false);
       if (isConflict(err) && sent) {

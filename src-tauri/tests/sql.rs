@@ -85,6 +85,10 @@ impl Fixture {
                 })
                 .await?;
             ensure!(out.affected == Some(1));
+            ensure!(
+                out.inserted_key.is_none(),
+                "composite key is not a generated identity"
+            );
         }
         let page = self
             .call(Request {

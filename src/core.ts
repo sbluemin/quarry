@@ -93,6 +93,7 @@ export interface Output {
   rows: unknown[][];
   documents: Doc[];
   sourceQuery?: string;
+  insertedKey?: Doc;
   affected: number | null;
   more: boolean;
   cursor: string;

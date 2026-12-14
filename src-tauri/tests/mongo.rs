@@ -94,7 +94,9 @@ async fn exercise(p: &Profile, r: &mut Request) -> Result<()> {
             "price":{"$numberDecimal":"1234567.123456789"},
             "ratio":{"$numberDouble":"2.0"},
         });
-        assert_eq!(call(p, r, "insert").await?.affected, Some(1));
+        let inserted = call(p, r, "insert").await?;
+        assert_eq!(inserted.affected, Some(1));
+        assert!(inserted.inserted_key.unwrap()["_id"]["$oid"].is_string());
     }
     assert!(
         call(p, r, "databases")

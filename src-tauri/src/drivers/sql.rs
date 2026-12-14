@@ -88,6 +88,7 @@ async fn export_query<C: Session>(client: &mut C, r: &Request) -> Result<String>
 #[derive(Default)]
 struct Description {
     columns: Vec<Column>,
+    identity: Option<String>,
     keys: std::collections::BTreeMap<String, (u64, ForeignKey)>,
 }
 
@@ -128,6 +129,11 @@ impl Description {
     }
 }
 
+struct WriteResult {
+    affected: u64,
+    identity: Option<String>,
+}
+
 trait Session {
     const DIALECT: Dialect;
     async fn version(&mut self) -> Result<String>;
@@ -135,7 +141,7 @@ trait Session {
     async fn objects(&mut self) -> Result<Vec<DbObject>>;
     async fn describe(&mut self, schema: &str, table: &str) -> Result<Description>;
     async fn query(&mut self, sql: &str, limit: usize, read_console: bool) -> Result<Output>;
-    async fn change(&mut self, statement: Statement) -> Result<u64>;
+    async fn change(&mut self, statement: Statement) -> Result<WriteResult>;
 }
 
 async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Result<Output> {
@@ -163,7 +169,11 @@ async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Re
             let dialect = C::DIALECT;
             let schema = dialect.schema(database, &r.schema);
             let table = format!("{}.{}", dialect.ident(schema), dialect.ident(&r.object));
-            let Description { columns, keys } = client.describe(schema, &r.object).await?;
+            let Description {
+                columns,
+                keys,
+                identity,
+            } = client.describe(schema, &r.object).await?;
             ensure!(
                 !columns.is_empty(),
                 "테이블을 찾을 수 없거나 열람 권한이 없습니다."
@@ -185,7 +195,18 @@ async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Re
                 }
                 _ => {
                     let stmt = dialect.change(r, &table, &columns)?;
-                    out.affected = Some(client.change(stmt).await?);
+                    let result = client.change(stmt).await?;
+                    out.affected = Some(result.affected);
+                    if r.action == "insert" && result.affected == 1 {
+                        // Never guess from order, MAX(id), or a partial composite key.
+                        let mut primary = columns.iter().filter(|c| c.primary);
+                        if let (Some(key), None, Some(value)) =
+                            (primary.next(), primary.next(), result.identity)
+                            && identity.as_ref() == Some(&key.name)
+                        {
+                            out.inserted_key = Some(serde_json::json!({(key.name.clone()): value}));
+                        }
+                    }
                 }
             }
             // Missing permissions or hidden columns must never turn a

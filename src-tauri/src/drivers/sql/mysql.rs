@@ -145,6 +145,9 @@ impl Session for Conn {
                 }),
                 _ => None,
             };
+            if extra.contains("auto_increment") {
+                description.identity = Some(name.clone());
+            }
             description.push(
                 Column {
                     name,
@@ -203,7 +206,7 @@ impl Session for Conn {
         Ok(sets.finish())
     }
 
-    async fn change(&mut self, statement: Statement) -> Result<u64> {
+    async fn change(&mut self, statement: Statement) -> Result<WriteResult> {
         let params: Vec<MyValue> = statement
             .params
             .into_iter()
@@ -224,6 +227,7 @@ impl Session for Conn {
         }
         let result = tx.exec_iter(statement.sql, params).await?;
         let affected = result.affected_rows();
+        let identity = result.last_insert_id().map(|id| id.to_string());
         let warnings = result.warnings();
         result.drop_result().await?;
         if affected > 1 || warnings != 0 {
@@ -231,7 +235,7 @@ impl Session for Conn {
             bail!("변경을 취소했습니다. 영향받은 행: {affected}, 서버 경고: {warnings}.");
         }
         tx.commit().await?;
-        Ok(affected)
+        Ok(WriteResult { affected, identity })
     }
 }
 

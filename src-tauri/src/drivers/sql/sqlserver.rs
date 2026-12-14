@@ -164,7 +164,7 @@ impl Session for SqlClient {
                OBJECT_NAME(fk.constraint_object_id), OBJECT_SCHEMA_NAME(fk.referenced_object_id),
                OBJECT_NAME(fk.referenced_object_id), COL_NAME(fk.referenced_object_id, fk.referenced_column_id),
                (SELECT COUNT_BIG(*) FROM sys.foreign_key_columns parts
-                WHERE parts.constraint_object_id=fk.constraint_object_id)
+                WHERE parts.constraint_object_id=fk.constraint_object_id), c.is_identity
              FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id
              JOIN sys.schemas s ON s.schema_id = o.schema_id
              JOIN sys.types t ON t.user_type_id = c.user_type_id
@@ -191,6 +191,9 @@ impl Session for SqlClient {
                 }),
                 _ => None,
             };
+            if row.try_get::<bool, _>(10)? == Some(true) {
+                description.identity = Some(string(row, 0)?);
+            }
             description.push(
                 Column {
                     name: string(row, 0)?,
@@ -257,7 +260,7 @@ impl Session for SqlClient {
         Ok(sets.finish())
     }
 
-    async fn change(&mut self, statement: Statement) -> Result<u64> {
+    async fn change(&mut self, statement: Statement) -> Result<WriteResult> {
         let begin = "SET XACT_ABORT ON; BEGIN TRANSACTION;";
         let write = format!(
             "{};
@@ -265,7 +268,7 @@ impl Session for SqlClient {
              IF @affected > 1 BEGIN ROLLBACK; THROW 50001, 'More than one row matched', 1; END;",
             statement.sql,
         );
-        let count = "SELECT @affected AS affected;";
+        let count = "SELECT @affected AS affected, CONVERT(varchar(42), SCOPE_IDENTITY()) AS inserted_identity;";
         if let Some(check) = statement.check {
             // Keep this transaction open across both parameterized RPCs.
             self.simple_query(begin).await?.into_results().await?;
@@ -319,15 +322,21 @@ fn bound<'a>(sql: &'a str, params: &'a [Param]) -> Result<Query<'a>> {
     Ok(query)
 }
 
-async fn execute_write(client: &mut SqlClient, sql: &str, params: &[Param]) -> Result<u64> {
+async fn execute_write(client: &mut SqlClient, sql: &str, params: &[Param]) -> Result<WriteResult> {
     let mut rows = bound(sql, params)?.query(client).await?.into_row_stream();
-    let mut affected = None;
+    let mut result = None;
     while let Some(row) = rows.try_next().await? {
-        if row.columns().len() == 1 && row.columns()[0].name() == "affected" {
-            affected = row.try_get::<i32, _>(0)?.map(|n| n as u64);
+        if row.columns().len() == 2
+            && row.columns()[0].name() == "affected"
+            && row.columns()[1].name() == "inserted_identity"
+        {
+            result = row.try_get::<i32, _>(0)?.map(|n| WriteResult {
+                affected: n as u64,
+                identity: row.try_get::<&str, _>(1).ok().flatten().map(str::to_owned),
+            });
         }
     }
-    affected.context("변경 결과를 확인할 수 없습니다. 새로고침하세요.")
+    result.context("변경 결과를 확인할 수 없습니다. 새로고침하세요.")
 }
 
 fn type_name(ty: tiberius::ColumnType) -> String {

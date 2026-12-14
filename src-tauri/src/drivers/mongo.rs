@@ -345,7 +345,9 @@ async fn write(collection: &Collection<Document>, r: &Request) -> Result<Output>
     match r.action.as_str() {
         "insert" => {
             let inserted = collection.insert_one(document(r.data.clone())?).await?;
-            result.message = format!("_id · {}", ejson(inserted.inserted_id));
+            let id = ejson(inserted.inserted_id);
+            result.message = format!("_id · {id}");
+            result.inserted_key = Some(serde_json::json!({"_id": id}));
             result.affected = Some(1);
         }
         "update" => {

@@ -101,6 +101,17 @@ test("MongoDB · Extended JSON 문서 추가, 수정, 삭제", async ({
     await create.getByRole("button", { name: "정렬" }).click();
     await create.getByRole("button", { name: "문서 추가" }).click();
     await expect(create).toBeHidden();
+    await page.getByRole("button", { name: "새 문서 보기" }).click();
+    await expect(workspace.getByLabel("필터 조건")).toHaveText(
+      JSON.stringify({ _id: { $eq: key._id } }),
+    );
+    await expect(
+      workspace.getByRole("gridcell", { name: key.orderNo, exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Meta+1");
+    await expect(workspace.getByLabel("필터 조건")).toHaveText(
+      JSON.stringify(key),
+    );
     await workspace
       .getByRole("gridcell", { name: "pending", exact: true })
       .click();

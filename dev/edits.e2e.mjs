@@ -181,6 +181,15 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
           [b, "Note XL", null, "45.70", 17],
         ]);
         expect(rows[0][0]).not.toBe(rows[1][0]);
+        await btn(page, "새 행 보기").click();
+        await expect(cell(work(page), b)).toBeVisible();
+        await expect(work(page).locator(".result-count")).toHaveText("1행");
+        await expect(work(page).getByLabel("필터 조건")).toHaveText(
+          new RegExp(" = " + rows[1][0] + "$"),
+        );
+        await page.keyboard.press("Meta+1");
+        await expect(bar).toHaveText(where);
+        await expect(cell(w, a)).toBeVisible();
       } finally {
         await run("DELETE FROM products WHERE " + where);
       }

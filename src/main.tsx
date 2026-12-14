@@ -55,6 +55,8 @@ import {
   load,
   save,
   redis,
+  equality,
+  type Doc,
   type Profile,
   type Target,
   type Tab,
@@ -159,16 +161,27 @@ function App() {
       bookmarkId: s.bookmarkId || uid(),
     })),
   );
-  const [toast, setToast] = useState("");
+  type Reveal = { uid: string; filter: string; label: string };
+  const [toast, setToast] = useState<{ text: string; reveal?: Reveal }>();
   const timer = useRef<number>(0);
   const count = useRef(0);
   const tab = tabs.find((t) => t.uid === active);
   const profile = (id?: string) => profiles.find((p) => p.id === id);
   const p = profile(tab?.id);
-  const notify = useCallback((text: string) => {
-    setToast(text);
+  const notify = useCallback((text: string, reveal?: Reveal) => {
+    setToast({ text, reveal });
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToast(""), 3600);
+    timer.current = window.setTimeout(
+      function expire() {
+        if (
+          reveal &&
+          document.querySelector(".toast:is(:hover,:focus-within)")
+        ) {
+          timer.current = window.setTimeout(expire, 2000);
+        } else setToast(undefined);
+      },
+      reveal ? 10000 : 3600,
+    );
   }, []);
   const groups = useSections(profiles, notify);
   function select(t: Tab) {
@@ -500,7 +513,7 @@ function App() {
     notify("연결을 저장했습니다.");
     groups.saved(c.id, sectionId, changedTarget);
   }
-  function edited(obj: DbObject) {
+  function edited(obj: DbObject, insertedKey?: Doc) {
     if (!edit) return;
     const t = {
       id: edit.target.id,
@@ -509,7 +522,25 @@ function App() {
     };
     const key = objectKey(t);
     setEdit(undefined);
-    notify("변경 사항을 적용했습니다.");
+    const engine = profile(t.id)!.engine;
+    const entries = Object.entries(insertedKey ?? {});
+    const filter =
+      entries.length === 1 && entries[0][1] != null
+        ? equality(engine, entries[0][0], entries[0][1], true)
+        : null;
+    if (edit.mode === "insert" && !redis(engine)) {
+      const mongo = engine === "mongodb";
+      notify(
+        mongo ? "문서를 추가했습니다." : "행을 추가했습니다.",
+        filter && filter.length <= 3000 && tab && objectKey(tab) === key
+          ? {
+              uid: tab.uid,
+              filter,
+              label: mongo ? "새 문서 보기" : "새 행 보기",
+            }
+          : undefined,
+      );
+    } else notify("변경 사항을 적용했습니다.");
     if (redis(profile(t.id)!.engine)) {
       setRevision((x) => x + 1);
       if (edit.mode === "delete") {
@@ -782,11 +813,27 @@ function App() {
           </button>
         </div>
       </main>
-      {toast && (
+      {toast && (!toast.reveal || toast.reveal.uid === active) && (
         <div role="status" className="toast">
           <Info size={15} />
-          {toast}
-          <IconBtn title="알림 닫기" onClick={() => setToast("")}>
+          {toast.text}
+          {toast.reveal && tab && (
+            <button
+              className="plain"
+              title="저장된 키로 새 탭에서 조회"
+              onClick={() => {
+                if (!toast.reveal) return;
+                setToast(undefined);
+                open(
+                  { id: tab.id, database: tab.database, object: tab.object },
+                  { filter: toast.reveal.filter },
+                );
+              }}
+            >
+              {toast.reveal.label}
+            </button>
+          )}
+          <IconBtn title="알림 닫기" onClick={() => setToast(undefined)}>
             <X />
           </IconBtn>
         </div>

@@ -103,6 +103,7 @@ import {
   SelectionSummary,
   type Selection,
 } from "./Grid";
+import { SaveQuery } from "./SaveQuery";
 import { ConsolePane } from "./ConsolePane";
 
 type Props = {
@@ -125,6 +126,7 @@ type Props = {
   busy: (value: boolean) => void;
   configure: () => void;
   record: (s: Snippet) => void;
+  saved: Snippet[];
   bookmark: (s: Snippet) => boolean;
   refreshTree: () => void;
 };
@@ -230,7 +232,6 @@ export function Workspace(props: Props) {
     [p, t.database, props.objects],
   );
   const savedText = useRef(t.text ?? "");
-  const queryName = useRef<HTMLInputElement>(null);
   function markSaved() {
     savedText.current = text;
     props.dirty(false);
@@ -301,14 +302,7 @@ export function Workspace(props: Props) {
   const [canceling, setCanceling] = useState("");
   const running = useRef("");
   const [confirm, setConfirm] = useState<QuerySnapshot>();
-  const [saveName, setSaveName] = useState<string | null>(null);
-  const saving = saveName != null;
-  useEffect(() => {
-    if (saving) {
-      queryName.current?.focus();
-      queryName.current?.select();
-    }
-  }, [saving]);
+  const [saving, setSaving] = useState<"save" | "copy">();
   const [sel, setSel] = useState<Selection>();
   const [formats, setFormats] = useState<Record<number, string[]>>({});
   const thousands = formats[resultIndex] ?? noFormats;
@@ -921,9 +915,9 @@ export function Workspace(props: Props) {
         e.preventDefault();
         findInPage();
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "s" && !object) {
+      if (mod && !e.altKey && e.key.toLowerCase() === "s" && !object) {
         e.preventDefault();
-        setSaveName(t.title);
+        setSaving(e.shiftKey ? "copy" : "save");
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "r" && object) {
         e.preventDefault();
@@ -1267,7 +1261,7 @@ export function Workspace(props: Props) {
                 </IconBtn>
                 <IconBtn
                   title={shortcut("쿼리 저장 (⌘S)")}
-                  onClick={() => setSaveName(t.title)}
+                  onClick={() => setSaving("save")}
                 >
                   <BookMarked />
                 </IconBtn>
@@ -1953,56 +1947,21 @@ export function Workspace(props: Props) {
           onCancel={() => setConfirm(undefined)}
         />
       )}
-      {saveName != null && (
-        <Modal title="쿼리 저장" close={() => setSaveName(null)}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (
-                props.bookmark({
-                  id: p.id,
-                  database: t.database,
-                  query: text,
-                  label: saveName.trim(),
-                  limit,
-                  date: Date.now(),
-                })
-              )
-                markSaved();
-              setSaveName(null);
-            }}
-          >
-            <section className="modalbody">
-              <input
-                ref={queryName}
-                aria-label="쿼리 이름"
-                autoFocus
-                onFocus={(e) => e.currentTarget.select()}
-                style={{ width: "100%" }}
-                value={saveName}
-                onChange={(e) => setSaveName(e.target.value)}
-              />
-              {t.bookmarkId && (
-                <p>저장된 ‘{t.title}’ 쿼리의 이름과 내용을 업데이트합니다.</p>
-              )}
-              <p>
-                이 기기에 쿼리 원문이 저장됩니다. 비밀 값이 포함되어 있는지
-                확인하세요.
-              </p>
-            </section>
-            <footer>
-              <button type="button" onClick={() => setSaveName(null)}>
-                취소
-              </button>
-              <button
-                className="primary"
-                disabled={!saveName.trim() || !text.trim()}
-              >
-                저장
-              </button>
-            </footer>
-          </form>
-        </Modal>
+      {saving && (
+        <SaveQuery
+          profile={p}
+          tab={t}
+          saved={props.saved}
+          query={text}
+          limit={limit}
+          copy={saving === "copy"}
+          close={() => setSaving(undefined)}
+          save={(item) => {
+            if (!props.bookmark(item)) return false;
+            markSaved();
+            return true;
+          }}
+        />
       )}
       {group && view === "chart" && out && (
         <ChartRows

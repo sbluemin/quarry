@@ -855,3 +855,22 @@ dialog:has(.switcher) h2 {
   font: 12px var(--mono);
   text-align: left;
 }
+.save-destination {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: var(--muted);
+}
+.save-destination .segments {
+  margin-left: auto;
+}
+.save-destination .brand {
+  flex: none;
+}
+.save-query input {
+  width: 100%;
+}
+.save-query p {
+  font-size: 12px;
+}

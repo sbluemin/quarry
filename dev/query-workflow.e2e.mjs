@@ -111,3 +111,58 @@ test("실행 확인을 닫으면 기록이 생기지 않고 응답 대기 취소
   );
   await expect(page.locator(".snippet")).toHaveCount(1);
 });
+
+async function saveQuery(page, name, copy = false) {
+  await activeEditor(page).press(
+    copy ? "ControlOrMeta+Shift+s" : "ControlOrMeta+s",
+  );
+  const modal = page.getByRole("dialog");
+  await modal.getByLabel("쿼리 이름").fill(name);
+  await button(modal, copy ? "사본 저장" : "저장").click();
+  await expect(page.locator(".tab.active")).toContainText(name);
+}
+test("원본과 사본을 분리하고 취소·갱신·재시작해도 각 내용과 행 제한이 유지된다", async ({
+  page,
+  bridge,
+}) => {
+  const invoke = bridge.invoke,
+    sent = [];
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      sent.push(args.request);
+    return invoke(cmd, args);
+  };
+  const editor = await openMySQL(page);
+  await replace(page, sales("paid"));
+  await saveQuery(page, "채널별 결제액");
+  await replace(page, sales("refunded"));
+  const limit = space(page).getByLabel("최대 행 수");
+  await limit.selectOption("25");
+  await editor.press("ControlOrMeta+s");
+  const modal = page.getByRole("dialog"),
+    name = modal.getByLabel("쿼리 이름");
+  await button(modal, "사본 만들기").click();
+  await expect(name).toHaveValue("채널별 결제액 복사본");
+  await name.fill("채널별 결제액");
+  await expect(button(modal, "사본 저장")).toBeDisabled();
+  await name.press("Escape");
+  await expect(page.locator(".snippet")).toHaveCount(1);
+  await expect(editor).toContainText("refunded");
+  await saveQuery(page, "채널별 환불액", true);
+  await expect(page.locator(".snippet")).toHaveCount(2);
+  await replace(page, sales("refunded") + "\n-- refund");
+  await editor.press("ControlOrMeta+s");
+  await button(modal, "저장").click();
+  await expect(page.locator(".snippet")).toHaveCount(2);
+  await page.reload();
+  await button(page, "저장한 쿼리").click();
+  const open = (name) =>
+    page.locator(".snippet-open", { hasText: name }).click();
+  await open("채널별 결제액");
+  await expect(editor).toContainText("'paid'");
+  await expect(limit).toHaveValue("100");
+  await open("채널별 환불액");
+  await expect(editor).toContainText("-- refund");
+  await expect(limit).toHaveValue("25");
+  expect(sent).toEqual([]);
+});

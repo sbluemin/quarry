@@ -765,8 +765,9 @@ function App() {
                     prev[t.uid] === v ? prev : { ...prev, [t.uid]: v },
                   )
                 }
+                saved={saved}
                 bookmark={(s) => {
-                  const bookmarkId = t.bookmarkId ?? uid();
+                  const bookmarkId = s.bookmarkId ?? uid();
                   const ok = storeSnippets([
                     { ...s, bookmarkId },
                     ...saved.filter((a) => a.bookmarkId !== bookmarkId),

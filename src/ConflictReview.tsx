@@ -55,12 +55,14 @@ export function ConflictReview({
       <section className="modalbody conflict-review" data-selecting={selecting}>
         <div role="alert">
           {plan.expiry
-            ? "편집 중 만료 시간이 변경되어 저장하지 않았습니다."
+            ? plan.changes.length > 1
+              ? "편집 중 값과 만료 시간이 변경되어 저장하지 않았습니다."
+              : "편집 중 만료 시간이 변경되어 저장하지 않았습니다."
             : "편집 중 값이 변경되어 저장하지 않았습니다."}
         </div>
         <div className="edit-hint">
           {plan.expiry
-            ? "현재 DB를 선택하면 기존 만료 시각을 유지합니다. 내 입력은 저장할 때부터 적용됩니다."
+            ? "만료 시간은 현재 DB를 선택하면 그대로 유지되고, 내 입력을 선택하면 저장할 때부터 적용됩니다."
             : selecting
               ? "같은 항목을 수정한 경우 편집에 사용할 값을 선택하세요."
               : "아래 항목을 최신 값으로 바꾸고 나머지 입력은 유지합니다."}

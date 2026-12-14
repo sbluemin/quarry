@@ -381,6 +381,55 @@ for (const engine of ["redis", "redisCluster"]) {
         await expect(w.getByRole("grid")).toBeFocused();
         await page.keyboard.press("ArrowDown");
         await expect(w.locator(".current-cell")).toHaveText("0");
+        // A concurrent value and deadline change are one atomic observation.
+        await w.getByRole("gridcell", { name: "corrected" }).click();
+        await page.keyboard.press("F2");
+        await d.getByRole("textbox", { name: /인덱스/ }).fill("my-draft");
+        await btn(d, "5분").click();
+        await query("LSET " + key + " 0 external");
+        await setExpiry(1800);
+        const external = await browse();
+        await save.click();
+        await expect(d.getByRole("alert")).toContainText("값과 만료 시간");
+        await expect(d.locator(".conflict-field")).toHaveCount(2);
+        const keepValue = engine === "redisCluster";
+        await btn(
+          d,
+          keepValue ? "현재 DB external" : "내 입력 my-draft",
+        ).click();
+        await expect(btn(d, "편집에 반영")).toBeDisabled();
+        expect(await query("LINDEX " + key + " 0")).toBe("external");
+        expect((await browse()).expiresAt).toBe(external.expiresAt);
+        await apply(keepValue ? /내 입력 300초/ : /현재 DB \d+초/);
+        await save.click();
+        await expect(d).toHaveCount(0);
+        await expect(w.getByRole("grid")).toBeFocused();
+        expect(await query("LINDEX " + key + " 0")).toBe(
+          keepValue ? "external" : "my-draft",
+        );
+        if (keepValue) expect((await browse()).ttl).toBeLessThanOrEqual(300);
+        else expect((await browse()).expiresAt).toBe(external.expiresAt);
+        await btn(w, "다음 페이지").click();
+        await w.getByRole("gridcell", { name: "v29", exact: true }).click();
+        await page.keyboard.press("F2");
+        await d.getByRole("textbox", { name: /인덱스/ }).fill("discard");
+        await btn(d, "5분").click();
+        await query("LSET " + key + " 29 changed");
+        await setExpiry(975);
+        await save.click();
+        await expect(d.locator(".conflict-field")).toHaveCount(2);
+        await btn(d, "돌아가기").click();
+        await btn(d, "취소").click();
+        await btn(page, "변경 버리기").click();
+        await expect(
+          w.getByRole("gridcell", { name: "changed" }),
+        ).toBeVisible();
+        await expect(w.locator(".current-cell")).toHaveCount(0);
+        await expect(
+          page.getByText(/수정할 항목을 다시 선택하세요/),
+        ).toBeVisible();
+        await btn(w, "이전 페이지").click();
+        await expect(w.locator(".result-count")).toContainText("25행");
         const whole = btn(w, "키 전체 삭제"),
           confirm = btn(d, "키 삭제");
         await whole.click();

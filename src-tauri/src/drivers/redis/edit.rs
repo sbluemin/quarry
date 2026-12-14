@@ -193,13 +193,20 @@ else
 end
 -- Compare an absolute timestamp when changing the expiry. Keeping it is
 -- deliberately independent of concurrent changes to the key's lifetime.
+local timing
 if op ~= 'insert' and ttl ~= '' and expiry ~= '' then
   if expiry ~= '-1' or redis.call('PTTL', key) ~= -1 then
     local deadline = redis.call('PEXPIRETIME', key)
     if deadline ~= tonumber(expiry) then
-      return {deadline, redis.call('TTL', key)}
+      timing = {deadline, redis.call('TTL', key)}
     end
   end
+end
+-- Return both conflicts from this snapshot, never a second client-side
+-- read between the expiry check and the entry check.
+local function conflict(value)
+  if timing then return {timing[1], timing[2], value} end
+  return value
 end
 -- Only compare the entry being edited. A change to another field or
 -- the natural countdown of the key must not reject this edit.
@@ -209,7 +216,7 @@ if op == 'add' then
   elseif command == 'ZADD' then old = redis.call('ZSCORE', key, ARGV[7])
   elseif command == 'SADD' and redis.call('SISMEMBER', key, ARGV[6]) == 1 then return -1 end
   if old then
-    if #old <= 524288 then return old end
+    if #old <= 524288 then return conflict(old) end
     return -1
   end
 elseif op == 'compare' then
@@ -221,10 +228,11 @@ elseif op == 'compare' then
   if not old or (old ~= original and not (
     command == 'ZADD' and tonumber(old) and tonumber(old) == tonumber(original)
   )) then
-    if old and #old <= 524288 then return old end
+    if old and #old <= 524288 then return conflict(old) end
     return 0
   end
 end
+if timing then return timing end
 if command ~= '' then redis.call(command, key, unpack(ARGV, 6)) end
 if ttl == '-1' then redis.call('PERSIST', key)
 elseif ttl ~= '' then redis.call('EXPIRE', key, ttl) end
@@ -360,24 +368,37 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
     }
     command.arg(deadline(data)?);
     let reply: redis::Value = session.query(&command).await?;
+    let key = if kind == "zset" { "score" } else { "value" };
     if let redis::Value::Array(values) = &reply
-        && let [redis::Value::Int(expires_at), redis::Value::Int(ttl)] = values.as_slice()
+        && let [
+            redis::Value::Int(expires_at),
+            redis::Value::Int(ttl),
+            entry @ ..,
+        ] = values.as_slice()
     {
         ensure!(
             (-1..=9_007_199_254_740_991).contains(expires_at),
             "만료 시각이 변경됐습니다. 다시 조회하세요."
         );
-        return Err(crate::model::EditConflict(serde_json::json!({
+        let mut current = serde_json::json!({
             "expiresAt": expires_at, "ttl": ttl,
-        }))
-        .into());
+        });
+        if !entry.is_empty() {
+            let [redis::Value::BulkString(bytes)] = entry else {
+                bail!("항목이 변경됐습니다. 다시 조회하세요.");
+            };
+            current[key] = Value::from(
+                std::str::from_utf8(bytes)
+                    .context("바이너리 값으로 변경됐습니다. 다시 조회하세요.")?,
+            );
+        }
+        return Err(crate::model::EditConflict(current).into());
     }
     // Lua integers signal success or a missing entry. A bulk string is
     // the exact conflicting value observed atomically (including "0"/"1").
     if let redis::Value::BulkString(bytes) = &reply
         && let Ok(current) = std::str::from_utf8(bytes)
     {
-        let key = if kind == "zset" { "score" } else { "value" };
         return Err(crate::model::EditConflict(serde_json::json!({(key):current})).into());
     }
     if add_only && !matches!(reply, redis::Value::Int(1)) {

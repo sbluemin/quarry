@@ -899,6 +899,14 @@ function App() {
             setEdit(undefined);
             if (reason === "converged")
               notify("이미 같은 값이 저장되어 있습니다.");
+            else if (
+              reason === "stale" &&
+              edit.target.object?.kind === "list" &&
+              edit.row
+            )
+              notify(
+                "목록 순서가 바뀌었을 수 있습니다. 수정할 항목을 다시 선택하세요.",
+              );
             if (reason)
               setRefresh((prev) => ({
                 key: objectKey(edit.target),

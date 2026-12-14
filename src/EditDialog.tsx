@@ -568,19 +568,19 @@ export function EditDialog({
       const row = latest.columns.map(({ name }) => merged[name]);
       const next = { ...latest, row };
       setCells(row.map((_, i) => initialCell(next, i)));
-    } else if (conflict.expiry) {
-      if (merged.ttl == null) {
-        const current = initialRedis(latest);
-        setState(
-          mode === "ttl"
-            ? current
-            : { ...state, expiry: "keep", seconds: current.seconds },
-        );
-      }
-      lastInput.current = null;
     } else if (isRedis) {
       const key = state.kind === "zset" ? "score" : "value";
-      setState({ ...state, [key]: String(merged[key]) });
+      let next = state;
+      if (conflict.expiry && merged.ttl == null) {
+        const current = initialRedis(latest);
+        next =
+          mode === "ttl"
+            ? current
+            : { ...state, expiry: "keep", seconds: current.seconds };
+      }
+      if (Object.hasOwn(merged, key))
+        next = { ...next, [key]: String(merged[key]) };
+      setState(next);
       lastInput.current = null;
     } else setSource(pretty(merged));
     setEdit(latest);

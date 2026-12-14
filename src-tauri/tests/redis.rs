@@ -370,7 +370,7 @@ async fn compare_entries_before_applying_value_and_ttl() -> Result<()> {
             // Both clients read 10. The first update wins even when another
             // field has been added, and a stale writer cannot change the TTL.
             call(first).await?;
-            let conflict = call(second).await.unwrap_err();
+            let conflict = call(second.clone()).await.unwrap_err();
             assert!(conflict.to_string().contains("변경"), "{kind}: {conflict}");
             let mut all = get();
             all.limit = 10;
@@ -387,6 +387,18 @@ async fn compare_entries_before_applying_value_and_ttl() -> Result<()> {
             call(ttl).await?;
             let current = call(get()).await?;
             assert!(current.documents[0]["ttl"].as_i64().unwrap() <= 100);
+            second.data["expiresAt"] = page.documents[0]["expiresAt"].clone();
+            let err = call(second).await.unwrap_err();
+            let both = &dbtool_lib::ui_error(err)["current"];
+            assert_eq!(both["expiresAt"], current.documents[0]["expiresAt"]);
+            if kind == "zset" {
+                assert_eq!(both["score"], "-7.125");
+            } else {
+                assert_eq!(both["value"], "7");
+            }
+            let unchanged = call(get()).await?;
+            assert_eq!(unchanged.rows, current.rows);
+            assert_eq!(unchanged.documents[0]["expiresAt"], both["expiresAt"]);
             call(request("delete", &key, Value::Null)).await?;
         }
     }

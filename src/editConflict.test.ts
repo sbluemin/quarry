@@ -242,6 +242,67 @@ test("a Redis expiration-only edit can keep the latest absolute deadline or expl
   });
 });
 
+test("Redis entry and expiry conflicts require two independent choices from the same baseline", () => {
+  const edit: Edit = {
+    ...row,
+    target: {
+      ...row.target,
+      object: { name: "basket", kind: "hash", schema: "" },
+    },
+    ttl: 300,
+    expiresAt: 800000,
+    columns: [
+      { name: "field", kind: "" },
+      { name: "value", kind: "" },
+    ],
+    row: ["ttl", "old"],
+  };
+  const db = { ttl: 599, expiresAt: 1100000, value: "external" };
+  const data = { field: "ttl", value: "mine", ttl: -1 };
+  const plan = prepareConflict("redisCluster", edit, data, db)!;
+  expect(plan.latest.row).toEqual(["ttl", "external"]);
+  expect(plan.latest.expiresAt).toBe(db.expiresAt);
+  expect(plan.changes.map((change) => change.label)).toEqual([
+    "ttl",
+    "만료 시간",
+  ]);
+  expect(resolveConflict(plan, new Map([["ttl", "server"]]))).toBeUndefined();
+  expect(
+    resolveConflict(
+      plan,
+      new Map([
+        ["ttl", "server"],
+        ["value", "draft"],
+      ]),
+    ),
+  ).toEqual({ value: "mine" });
+  expect(
+    resolveConflict(
+      plan,
+      new Map([
+        ["ttl", "draft"],
+        ["value", "server"],
+      ]),
+    ),
+  ).toEqual({ value: "external", ttl: -1 });
+  const add = prepareConflict(
+    "redis",
+    { ...edit, row: undefined },
+    { ...data, onlyIfAbsent: true },
+    db,
+  )!;
+  expect(add.changes.filter((c) => c.overlap)).toHaveLength(2);
+  expect(
+    resolveConflict(
+      add,
+      new Map([
+        ["ttl", "server"],
+        ["value", "draft"],
+      ]),
+    ),
+  ).toEqual({ value: "mine" });
+});
+
 test("Redis scores use the latest baseline and keep the member identity intact", () => {
   const old = {
     ...row,

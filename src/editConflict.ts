@@ -47,6 +47,55 @@ export function prepareConflict(
   server: Doc,
 ): Conflict | undefined {
   if (edit.mode !== "update" && !(redis(engine) && edit.mode === "ttl")) return;
+  const entry = prepareValueConflict(engine, edit, data, server);
+  if (
+    !redis(engine) ||
+    data.ttl == null ||
+    typeof server.expiresAt !== "number" ||
+    typeof server.ttl !== "number"
+  )
+    return entry;
+  const duration = (n: unknown) => (n === -1 ? "무기한" : n + "초");
+  return {
+    expiry: true,
+    latest: {
+      ...(entry?.latest ?? edit),
+      expiresAt: server.expiresAt,
+      ttl: server.ttl,
+    },
+    converged: false,
+    // Choosing the server means KEEP, never rewrite the observed TTL.
+    server: entry?.server ?? {},
+    draft: { ...entry?.draft, ttl: data.ttl },
+    changes: [
+      ...(entry?.changes ?? []).map((change) =>
+        entry?.existing
+          ? {
+              ...change,
+              previous: "추가 전",
+              overlap: change.draft !== change.server,
+            }
+          : change,
+      ),
+      {
+        key: "ttl",
+        label: "만료 시간",
+        previous: duration(edit.ttl),
+        server: duration(server.ttl),
+        draft: duration(data.ttl),
+        overlap: true,
+      },
+    ],
+  };
+}
+
+function prepareValueConflict(
+  engine: Engine,
+  edit: Edit,
+  data: Doc,
+  server: Doc,
+): Conflict | undefined {
+  if (edit.mode !== "update") return;
   let before: Doc;
   let draft: Doc;
   let latest: Edit;
@@ -67,31 +116,6 @@ export function prepareConflict(
     draft = { ...before, ...data };
     latest = { ...edit, row: edit.columns.map(({ name }) => server[name]) };
   } else if (redis(engine)) {
-    if (
-      data.ttl != null &&
-      typeof server.expiresAt === "number" &&
-      typeof server.ttl === "number"
-    ) {
-      const duration = (n: unknown) => (n === -1 ? "무기한" : n + "초");
-      return {
-        expiry: true,
-        latest: { ...edit, expiresAt: server.expiresAt, ttl: server.ttl },
-        converged: false,
-        // Choosing the server means KEEP, never rewrite the observed TTL.
-        server: {},
-        draft: { ttl: data.ttl },
-        changes: [
-          {
-            key: "ttl",
-            label: "만료 시간",
-            previous: duration(edit.ttl),
-            server: duration(server.ttl),
-            draft: duration(data.ttl),
-            overlap: true,
-          },
-        ],
-      };
-    }
     const kind = edit.target.object?.kind;
     const key = kind === "zset" ? "score" : "value";
     const index = edit.columns.findIndex((c) => c.name === key);
@@ -114,7 +138,7 @@ export function prepareConflict(
         existing: true,
         latest: { ...edit, row: [member, old] },
         converged: old === input && data.ttl == null,
-        server,
+        server: { [key]: old },
         draft: { [key]: input },
         changes: [
           {

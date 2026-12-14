@@ -90,6 +90,7 @@ export function Switcher({
       detail: [
         ...location(t),
         t.object?.schema,
+        t.browse?.filter,
         t.pinned ? "고정" : "",
         dirty[t.uid] ? "미저장" : "",
         active === t.uid ? "현재 탭" : "",

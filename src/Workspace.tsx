@@ -24,6 +24,7 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
   Filter,
   Search,
   Maximize2,
@@ -63,6 +64,7 @@ import {
   type Request,
   type Snippet,
   type Tab,
+  type BrowseSettings,
   type Target,
   copy,
 } from "./core";
@@ -108,7 +110,8 @@ type Props = {
   edit: (v: Edit) => void;
   notify: (s: string) => void;
   openConsole: (t: Target, query?: string, limit?: number) => void;
-  openRelated: (t: Target, filter: string) => void;
+  openRelated: (t: Target, browse: BrowseSettings) => void;
+  rememberBrowse: (browse: BrowseSettings) => void;
   busy: (value: boolean) => void;
   configure: () => void;
   record: (s: Snippet) => void;
@@ -214,8 +217,8 @@ export function Workspace(props: Props) {
   const [view, setView] = useState<View>("grid");
   const describe = view === "structure";
   const [limit, setLimit] = useState(props.pageSize);
-  const [filter, setFilter] = useState(t.initialFilter ?? "");
-  const [draft, setDraft] = useState(t.initialFilter ?? "");
+  const [filter, setFilter] = useState(t.browse?.filter ?? "");
+  const [draft, setDraft] = useState(t.browse?.filter ?? "");
   function follow(key: ForeignKey, condition: string) {
     const ms = p.engine === "sqlserver";
     props.openRelated(
@@ -228,12 +231,12 @@ export function Workspace(props: Props) {
           schema: ms ? key.schema : "",
         },
       },
-      condition,
+      { filter: condition },
     );
   }
   const [resumeFocus, setResumeFocus] = useState<"filter" | "grid">();
-  const [sort, setSort] = useState("");
-  const [desc, setDesc] = useState(false);
+  const [sort, setSort] = useState(t.browse?.sort ?? "");
+  const [desc, setDesc] = useState(t.browse?.desc ?? false);
   const [pages, setPages] = useState([{ offset: 0, cursor: "" }]);
   const { offset, cursor } = pages.at(-1)!;
   const [rev, setRev] = useState(0);
@@ -515,6 +518,13 @@ export function Workspace(props: Props) {
     first();
     reload();
   }
+  function compareFilter() {
+    if (!object || job || isRedis) return;
+    props.openRelated(t, { filter: draft.trim(), sort, desc, limit });
+    // The comparison owns its condition. Keep the original tab and its
+    // selection exactly as they were before typing the new predicate.
+    if (!error) setDraft(filter);
+  }
   function first() {
     setPages([{ offset: 0, cursor: "" }]);
   }
@@ -576,6 +586,14 @@ export function Workspace(props: Props) {
       let reopen = false;
       if (request.action === "browse") {
         const identity = pageIdentity(request);
+        if (
+          !isRedis &&
+          (t.browse?.filter !== filter ||
+            t.browse.sort !== sort ||
+            t.browse.desc !== desc ||
+            t.browse.limit !== limit)
+        )
+          props.rememberBrowse({ filter, sort, desc, limit });
         // Rotate only on success. Failed requests, drafts and cancellations
         // must not displace the last known working filter.
         if (newFilter && lastPage.current && !isRedis) {
@@ -1290,6 +1308,21 @@ export function Workspace(props: Props) {
               e.preventDefault();
               applyFilter(draft);
             }}
+            onKeyDownCapture={(e) => {
+              if (
+                e.key !== "Enter" ||
+                !e.altKey ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.shiftKey ||
+                e.nativeEvent.isComposing ||
+                e.keyCode === 229
+              )
+                return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (!e.repeat) compareFilter();
+            }}
           >
             {recent.length ? (
               <RecentFilters
@@ -1345,6 +1378,17 @@ export function Workspace(props: Props) {
             >
               <ListStart />
             </IconBtn>
+            {(draft || filter) && (
+              <IconBtn
+                title={shortcut("새 탭에서 조회 (⌥↵)")}
+                aria-label="새 탭에서 조회"
+                type="button"
+                disabled={!!job}
+                onClick={compareFilter}
+              >
+                <ExternalLink />
+              </IconBtn>
+            )}
             {(draft || filter) && (
               <IconBtn title="필터 초기화" type="button" onClick={resetFilter}>
                 <X />

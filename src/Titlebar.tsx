@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { TabMenu, type TabActions, type MenuAnchor } from "./TabMenu";
-import { closableTabs } from "./tabActions";
+import { closableTabs, comparisonLabel } from "./tabActions";
 import logo from "./logo.svg";
 import type { Profile, Tab } from "./core";
 import { TabIcon } from "./Switcher";
@@ -212,13 +212,14 @@ export function Titlebar({
     if (!peers.length) return null;
     const name = profile(t.id)?.name;
     // Show only the part of the source that disambiguates these titles.
-    const context = peers.every(
-      (o) => o.id === t.id && o.database !== t.database,
-    )
-      ? t.database
-      : peers.every((o) => profile(o.id)?.name !== name)
-        ? name
-        : [name, t.database].filter(Boolean).join(" · ");
+    const comparison = comparisonLabel(t, tabs);
+    const context =
+      comparison ??
+      (peers.every((o) => o.id === t.id && o.database !== t.database)
+        ? t.database
+        : peers.every((o) => profile(o.id)?.name !== name)
+          ? name
+          : [name, t.database].filter(Boolean).join(" · "));
     return <small className="tab-context ell">{context}</small>;
   }
   return (
@@ -249,7 +250,9 @@ export function Titlebar({
               } as React.CSSProperties
             }
             key={t.uid}
-            title={profile(t.id)?.name + " / " + t.database + " / " + t.title}
+            title={[profile(t.id)?.name, t.database, t.title, t.browse?.filter]
+              .filter(Boolean)
+              .join(" / ")}
             onContextMenu={(e) => {
               e.preventDefault();
               showMenu(
@@ -265,6 +268,7 @@ export function Titlebar({
           >
             <button
               aria-label={t.title}
+              aria-description={t.browse?.filter || undefined}
               aria-haspopup="menu"
               aria-keyshortcuts="Shift+F10"
               aria-expanded={target === t}

@@ -18,5 +18,6 @@ export function shortcut(label: string): string {
     .replace(/⇧\s*⌘\s*/g, "Ctrl+Shift+")
     .replace(/⌘\s*/g, "Ctrl+")
     .replaceAll("⇧", "Shift+")
+    .replaceAll("⌥", "Alt+")
     .replaceAll("↵", "Enter");
 }

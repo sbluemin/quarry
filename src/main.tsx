@@ -54,6 +54,7 @@ import {
   type Profile,
   type Target,
   type Tab,
+  type BrowseSettings,
   type Edit,
   type Snippet,
   type DbObject,
@@ -83,7 +84,9 @@ const openDialog =
 const objectKey = (t: Target) =>
   JSON.stringify([t.id, t.database, t.object?.schema, t.object?.name]);
 const tabFor = (t: Target): Tab => ({
-  ...t,
+  id: t.id,
+  database: t.database,
+  object: t.object,
   title: t.object!.name,
   uid: uid(),
 });
@@ -147,17 +150,17 @@ function App() {
     setActive(t.uid);
     setFocus(t);
   }
-  function open(t: Target, initialFilter?: string) {
+  function open(t: Target, browse?: BrowseSettings, independent = !!browse) {
     const old =
-      !initialFilter &&
+      !independent &&
       tabs.find(
-        (a) => a.object && !a.initialFilter && objectKey(a) === objectKey(t),
+        (a) => a.object && !a.independent && objectKey(a) === objectKey(t),
       );
     if (old) {
       select(old);
       return;
     }
-    const item = { ...tabFor(t), initialFilter };
+    const item = { ...tabFor(t), browse, independent };
     setTabs((prev) => [...prev, item]);
     select(item);
   }
@@ -210,7 +213,7 @@ function App() {
     if (!item) return;
     setClosed(rest);
     if (!profile(item.id)) return;
-    if (item.object) return open(item, item.initialFilter);
+    if (item.object) return open(item, item.browse, !!item.independent);
     const bookmark = saved.find(
       (s) => item.bookmarkId && s.bookmarkId === item.bookmarkId,
     );
@@ -500,6 +503,7 @@ function App() {
         openConsole={openConsole}
         actions={{
           pin: (t) => setTabs((prev) => togglePin(prev, t)),
+          compare: (t) => open(t, t.browse, true),
           move: (t, to) => setTabs((prev) => moveTab(prev, t, to)),
           closeMany,
           reopen,
@@ -635,12 +639,19 @@ function App() {
               theme={theme}
               autoAssist={autoAssist}
               objects={metadata.catalog.get(c)?.objects.get(t.database)}
-              pageSize={t.limit ?? pageSize}
+              pageSize={t.browse?.limit ?? t.limit ?? pageSize}
               revision={refresh.key === objectKey(t) ? refresh.seq : 0}
               edit={setEdit}
               notify={notify}
               openConsole={openConsole}
               openRelated={open}
+              rememberBrowse={(browse) =>
+                setTabs((prev) =>
+                  prev.map((item) =>
+                    item.uid === t.uid ? { ...item, browse } : item,
+                  ),
+                )
+              }
               configure={() => setConnection(c)}
               record={(s) => setHistory((prev) => [s, ...prev].slice(0, 100))}
               busy={(v) => setBusy((prev) => ({ ...prev, [t.uid]: v }))}

@@ -100,8 +100,15 @@ export interface Output {
   elapsedMs: number;
 }
 export type Target = { id: string; database: string; object?: DbObject };
+export type BrowseSettings = {
+  filter: string;
+  sort?: string;
+  desc?: boolean;
+  limit?: number;
+};
 export type Tab = Target & {
-  initialFilter?: string;
+  browse?: BrowseSettings;
+  independent?: boolean;
   uid: string;
   title: string;
   pinned?: boolean;

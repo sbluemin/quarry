@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef } from "react";
-import { Pin, PinOff, RotateCcw, SquareTerminal, X } from "lucide-react";
+import { Pin, PinOff, RotateCcw, SquareTerminal, X, Copy } from "lucide-react";
 import type { Tab } from "./core";
 import type { CloseRange } from "./tabActions";
 import { shortcut } from "./platform";
 
 export type TabActions = {
   pin: (tab: Tab) => void;
+  compare: (tab: Tab) => void;
   move: (tab: Tab, to: number) => void;
   closeMany: (tab: Tab, range: CloseRange) => void;
   reopen: () => void;
@@ -101,6 +102,12 @@ export function TabMenu({
       <button role="menuitem" onClick={() => run(openConsole)}>
         <SquareTerminal />이 DB에서 새 콘솔
       </button>
+      {tab.object && tab.browse && (
+        <button role="menuitem" onClick={() => run(() => actions.compare(tab))}>
+          <Copy />
+          같은 조건으로 새 탭 열기
+        </button>
+      )}
       <div role="separator" />
       <button role="menuitem" onClick={() => run(close)}>
         <X />탭 닫기<kbd>{shortcut("⌘ W")}</kbd>

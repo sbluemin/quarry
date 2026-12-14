@@ -81,7 +81,8 @@ main {
   gap: 3px;
 }
 .toolrow {
-  min-height: 41px;
+  /* Keep the same baseline when schema mode hides the 31px insert button. */
+  min-height: 42px;
   padding-block: 3px 8px;
 }
 .toolrow .segments {

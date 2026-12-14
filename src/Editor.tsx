@@ -39,20 +39,30 @@ import {
   Compartment,
   EditorState,
   Prec,
+  StateEffect,
+  StateField,
   type ChangeDesc,
   type Text,
 } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import {
+  Decoration,
+  EditorView,
+  keymap,
+  placeholder,
+  type DecorationSet,
+} from "@codemirror/view";
+import type { TextHit } from "./SearchPreview";
 import { redis, type Column, type Engine } from "./core";
 import { formatJson } from "./formatJson";
 import { errorRange, type FailedQuery } from "./query-error";
 import "./editor.css";
 
 export type EditorHandle = {
+  revealHit: (hit: TextHit) => void;
   focusRange: (range: { anchor: number; head?: number }) => void;
   selection: () => string;
   selectedSource: () => SourceLocation | undefined;
-  focusError: (error: string, failed?: FailedQuery) => void;
+  focusError: (error: string, failed?: FailedQuery) => boolean;
   selectAll: () => void;
   selectStatement: () => void;
   runStatement: () => void;
@@ -121,6 +131,40 @@ function selectStatement(view: EditorView, miss?: () => void) {
 }
 
 const external = Annotation.define<boolean>();
+const highlightHit = StateEffect.define<TextHit>();
+const queryHit = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(highlightHit))
+        return Decoration.set([
+          Decoration.mark({ class: "cm-query-hit" }).range(
+            effect.value.start,
+            effect.value.end,
+          ),
+        ]);
+    }
+    return tr.docChanged || tr.selection ? Decoration.none : value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+// WebKit can deliver the search field's native undo/redo event to another
+// contenteditable too. Only the editor that owns focus may change its history.
+const focusedHistory = Prec.highest(
+  EditorView.domEventHandlers({
+    beforeinput(event, view) {
+      if (
+        event.inputType !== "historyUndo" &&
+        event.inputType !== "historyRedo"
+      )
+        return false;
+      if (view.contentDOM.contains(view.dom.ownerDocument.activeElement))
+        return false;
+      event.preventDefault();
+      return true;
+    },
+  }),
+);
 const assist = new Compartment();
 const darkMode = new Compartment();
 const hint = new Compartment();
@@ -208,6 +252,8 @@ export function Editor({
       parent: host.current!,
       doc: value,
       extensions: [
+        focusedHistory,
+        ...(filter || documentMode ? [] : [queryHit]),
         // Tauri assigns a CSP nonce to the initial stylesheet in packaged builds.
         // CodeMirror needs it for the styles it mounts when an editor opens.
         EditorView.cspNonce.of(
@@ -377,6 +423,25 @@ export function Editor({
   useImperativeHandle(
     api,
     () => ({
+      revealHit: (hit) => {
+        const view = editor.current;
+        if (
+          !view ||
+          hit.start < 0 ||
+          hit.end > view.state.doc.length ||
+          hit.start >= hit.end
+        )
+          return;
+        closeCompletion(view);
+        view.dispatch({
+          selection: { anchor: hit.start },
+          effects: [
+            highlightHit.of(hit),
+            EditorView.scrollIntoView(hit.start, { y: "center", x: "nearest" }),
+          ],
+        });
+        view.focus();
+      },
       focusRange: (range) => {
         const view = editor.current;
         if (
@@ -400,12 +465,18 @@ export function Editor({
       },
       focusError: (error, failed) => {
         const v = editor.current;
-        if (!v) return;
+        if (!v) return false;
         closeCompletion(v);
         const range =
           failed && errorRange(error, failed, v.state.doc.toString());
-        if (range) v.dispatch({ selection: range, scrollIntoView: true });
+        // Do not leave an unrelated statement selected if the diagnostic
+        // no longer has a safe target. Typing a fix would replace it.
+        v.dispatch({
+          selection: range ?? { anchor: v.state.selection.main.head },
+          scrollIntoView: true,
+        });
         v.focus();
+        return !!range;
       },
       selectAll: () => {
         const v = editor.current;

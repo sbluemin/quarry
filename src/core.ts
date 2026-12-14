@@ -117,8 +117,10 @@ export type Tab = Target & {
   pinned?: boolean;
   text?: string;
   bookmarkId?: string;
+  copyOf?: string;
   limit?: number;
 };
+export type ConsoleDraft = { text: string; limit: number };
 export type RunIssue = { message: string; status: "실패" | "대기 취소" };
 export type Snippet = Target & {
   issue?: RunIssue;

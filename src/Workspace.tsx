@@ -1,4 +1,6 @@
 import { mongoFields } from "./mongoFields";
+import type { ChangeDesc, Text } from "@codemirror/state";
+import type { TextHit } from "./SearchPreview";
 import { moveLocation, type SourceLocation } from "./assist/statement";
 import { buildChart, chartColumns, type ChartModel } from "./chart";
 import { useTabStrip, scrollTabs } from "./useTabStrip";
@@ -68,6 +70,7 @@ import {
   type ForeignKey,
   type Output,
   type Profile,
+  type ConsoleDraft,
   type Request,
   type Snippet,
   type Tab,
@@ -123,7 +126,8 @@ type Props = {
   revision: number;
   insertedHere: boolean;
   reselectHere: boolean;
-  draft: (text?: string) => void;
+  draft: (value?: ConsoleDraft) => void;
+  queryHit?: TextHit;
   edit: (v: Edit) => void;
   notify: (s: string) => void;
   openConsole: (t: Target, query?: string, limit?: number) => void;
@@ -146,10 +150,31 @@ type QuerySnapshot = {
   statementLines?: string;
   confirmed?: boolean;
 };
-function originalLocation(run?: QuerySnapshot) {
-  return run?.statementLines
-    ? { from: run.from ?? 0, lines: run.statementLines }
-    : undefined;
+// A previous result can stay on screen alongside a later error. Track their
+// locations independently, including edits made while the request was running.
+function useRunLocation(
+  run: QuerySnapshot | undefined,
+  text: string,
+  trackFullQuery = false,
+) {
+  const [point, setPoint] = useState<SourceLocation>();
+  function original() {
+    if (run && (run.statementLines || trackFullQuery))
+      return { from: run.from ?? 0, lines: run.statementLines ?? "" };
+  }
+  // Re-anchor only for a new response. Subsequent edits use CodeMirror's map.
+  useLayoutEffect(() => {
+    setPoint(run?.source === text ? original() : undefined);
+  }, [run]);
+  function move(value: string, changes: ChangeDesc, doc: Text) {
+    if (!run || (!run.statementLines && !trackFullQuery)) return;
+    setPoint((prev) =>
+      run.source === value
+        ? original()
+        : prev && moveLocation(prev, run.query, changes, doc),
+    );
+  }
+  return [point, move] as const;
 }
 type View = "grid" | "json" | "chart" | "structure";
 type PagePosition = {
@@ -252,8 +277,8 @@ export function Workspace(props: Props) {
     // limit change in an ordinary scratch console needs no discard prompt.
     const changed =
       query !== savedText.current ||
-      (t.bookmarkId && cap !== savedLimit.current);
-    props.draft(changed ? query : undefined);
+      ((t.bookmarkId || t.copyOf) && cap !== savedLimit.current);
+    props.draft(changed ? { text: query, limit: cap } : undefined);
   }
   function markSaved() {
     savedText.current = text;
@@ -322,6 +347,8 @@ export function Workspace(props: Props) {
   const restoring = useRef(false);
   const [error, setError] = useState("");
   const [failedRun, setFailedRun] = useState<QuerySnapshot>();
+  const [failedPosition, moveFailure] = useRunLocation(failedRun, text, true);
+  const [fixRequested, setFixRequested] = useState(false);
   const [job, setJob] = useState("");
   const [canceling, setCanceling] = useState("");
   const running = useRef("");
@@ -351,14 +378,7 @@ export function Workspace(props: Props) {
   const [find, setFind] = useState(false);
   const [searchMatch, setMatch] = useState<Selection & { seq: number }>();
   const [lastRun, setLastRun] = useState<QuerySnapshot>();
-  const [liveSource, setLiveSource] = useState<SourceLocation>();
-  // A request can finish after the editor has changed. Never assume that
-  // offsets from the submitted snapshot still identify a live statement.
-  useLayoutEffect(() => {
-    setLiveSource(
-      lastRun?.source === text ? originalLocation(lastRun) : undefined,
-    );
-  }, [lastRun]);
+  const [liveSource, moveResult] = useRunLocation(lastRun, text);
   const [revealSource, setRevealSource] = useState(false);
   useLayoutEffect(() => {
     if (!revealSource || expanded) return;
@@ -374,6 +394,10 @@ export function Workspace(props: Props) {
     setExpanded(false);
   }
   const [preview, setPreview] = useState(false);
+  function showPreview(e: React.MouseEvent<HTMLButtonElement>) {
+    e.currentTarget.focus({ preventScroll: true });
+    setPreview(true);
+  }
   const [hasSelection, setHasSelection] = useState(false);
   const [outputId, setOutputId] = useState(0);
   const [reselectOn, setReselectOn] = useState<number>();
@@ -696,6 +720,7 @@ export function Workspace(props: Props) {
     running.current = id;
     setJob(id);
     setError("");
+    setFailedRun(undefined);
     const newFilter =
       request.action === "browse" &&
       lastPage.current &&
@@ -939,6 +964,31 @@ export function Workspace(props: Props) {
     }
     if (!object && !expanded) editor.current?.focus();
   }, [active, expanded]);
+  useLayoutEffect(() => {
+    if (!fixRequested || expanded) return;
+    setFixRequested(false);
+    if (!active || !failedRun) return;
+    const target = failedPosition && {
+      source: text,
+      query: failedRun.query,
+      from: failedPosition.from,
+    };
+    if (!editor.current?.focusError(error, target))
+      notify("오류 위치를 찾지 못했습니다. 수정할 부분을 직접 선택하세요.");
+  }, [fixRequested, expanded, active]);
+  // A text match takes precedence over a tab's saved grid focus, including
+  // when the current tab is selected again and the editor is collapsed.
+  const lastHit = useRef<TextHit>(undefined);
+  useLayoutEffect(() => {
+    const hit = props.queryHit;
+    if (!hit || !active || lastHit.current === hit || !editor.current) return;
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
+    lastHit.current = hit;
+    editor.current.revealHit(hit);
+  }, [props.queryHit, active, expanded]);
   useEffect(() => {
     if (!active) return;
     function keydown(e: KeyboardEvent) {
@@ -1138,7 +1188,10 @@ export function Workspace(props: Props) {
             aria-haspopup="dialog"
             title="다른 연결이나 DB의 새 콘솔에서 열기"
             disabled={!text.trim()}
-            onClick={copyConsole}
+            onClick={(e) => {
+              e.currentTarget.focus({ preventScroll: true });
+              copyConsole();
+            }}
           >
             <CopyPlus size={15} />
             <span>다른 연결에서 열기</span>
@@ -1390,13 +1443,8 @@ export function Workspace(props: Props) {
               value={text}
               onChange={(value, changes, doc) => {
                 setText(value);
-                if (lastRun?.statementLines)
-                  setLiveSource((point) =>
-                    lastRun.source === value
-                      ? originalLocation(lastRun)
-                      : point &&
-                        moveLocation(point, lastRun.query, changes, doc),
-                  );
+                moveFailure(value, changes, doc);
+                moveResult(value, changes, doc);
                 reportDraft(value, limit);
               }}
               selectionChanged={setHasSelection}
@@ -1448,11 +1496,13 @@ export function Workspace(props: Props) {
                     disabled={!!job}
                   >
                     <LocateFixed size={14} />
-                    {liveSource.lines}줄 실행됨
+                    {liveSource.lines.includes("–")
+                      ? liveSource.lines + "줄로 이동"
+                      : liveSource.lines + "번째 줄로 이동"}
                   </button>
                   <IconBtn
                     title="실행문 보기"
-                    onClick={() => setPreview(true)}
+                    onClick={showPreview}
                     disabled={!!job}
                   >
                     <SquareTerminal />
@@ -1462,7 +1512,7 @@ export function Workspace(props: Props) {
                 <button
                   disabled={!!job}
                   className="plain executed"
-                  onClick={() => setPreview(true)}
+                  onClick={showPreview}
                   title="이 결과를 만든 명령 확인"
                 >
                   <SquareTerminal size={14} />
@@ -1738,9 +1788,7 @@ export function Workspace(props: Props) {
               <button
                 onClick={() => {
                   setExpanded(false);
-                  requestAnimationFrame(() =>
-                    editor.current?.focusError(error, failedRun),
-                  );
+                  setFixRequested(true);
                 }}
               >
                 <PenLine size={13} />

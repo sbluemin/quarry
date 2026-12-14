@@ -460,6 +460,40 @@ main {
 .snippet b small {
   margin-left: auto;
 }
+.snippet .saved-name,
+.snippet-meta {
+  display: flex;
+  min-width: 0;
+  text-align: left;
+  white-space: pre;
+}
+.snippet .saved-name > mark {
+  flex: none;
+  max-width: 100%;
+}
+.snippet .saved-name:has(mark + :not(:empty)) > mark {
+  max-width: 45%;
+}
+.snippet .saved-name > :last-child {
+  flex: none;
+  max-width: 66%;
+  text-align: left;
+}
+.snippet .saved-name > mark + :last-child {
+  max-width: 55%;
+}
+.snippet .saved-name > :empty {
+  display: none;
+}
+.snippet-meta {
+  align-items: baseline;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
+}
+.snippet-meta > small + small {
+  flex: none;
+}
 .snippet .run-issue {
   flex: none;
   font-size: 11px;

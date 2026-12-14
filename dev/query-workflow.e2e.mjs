@@ -2,6 +2,17 @@ import { test, expect } from "./ui-fixture.mjs";
 const button = (r, name) => r.getByRole("button", { name, exact: true });
 const space = (page) => page.locator(".workspace:not([hidden])");
 const activeEditor = (page) => space(page).getByLabel("쿼리 편집기");
+function observeCommands(bridge) {
+  const invoke = bridge.invoke,
+    commands = [];
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      commands.push({ id: args.id, ...args.request });
+    return invoke(cmd, args);
+  };
+  return commands;
+}
+
 async function openMySQL(page) {
   await page.goto("/");
   await page.getByText("로컬 Docker 데모 열기").click();
@@ -58,13 +69,7 @@ test("실패한 명령은 자동 실행 없이 다시 열고 오류 위치에서
   page,
   bridge,
 }) => {
-  const invoke = bridge.invoke,
-    sent = [];
-  bridge.invoke = (cmd, args) => {
-    if (cmd === "run" && args.request.action === "execute")
-      sent.push(args.request.query);
-    return invoke(cmd, args);
-  };
+  const sent = observeCommands(bridge);
   const editor = await openMySQL(page);
   const bad = sales("refunded").replace("total_krw", "totall_krw");
   await execute(page, bad);
@@ -86,7 +91,7 @@ test("실패한 명령은 자동 실행 없이 다시 열고 오류 위치에서
   await expect(space(page).locator(".prior-issue")).toHaveCount(0);
   await editor.press("ControlOrMeta+Enter");
   await expect(space(page).locator(".result-count")).toHaveText("3행");
-  expect(sent.at(-1)).toBe(sales("refunded"));
+  expect(sent.at(-1).query).toBe(sales("refunded"));
   await page.reload();
   await button(page, "실행 기록").click();
   await expect(page.locator(".snippet")).toHaveCount(0);
@@ -125,13 +130,7 @@ test("원본과 사본을 분리하고 취소·갱신·재시작해도 각 내�
   page,
   bridge,
 }) => {
-  const invoke = bridge.invoke,
-    sent = [];
-  bridge.invoke = (cmd, args) => {
-    if (cmd === "run" && args.request.action === "execute")
-      sent.push(args.request);
-    return invoke(cmd, args);
-  };
+  const sent = observeCommands(bridge);
   const editor = await openMySQL(page);
   await replace(page, sales("paid"));
   await saveQuery(page, "채널별 결제액");
@@ -177,13 +176,7 @@ test("빠른 전환 · 검색된 본문과 열리는 미저장 콘솔 및 원래
   page,
   bridge,
 }) => {
-  const run = bridge.invoke,
-    sent = [];
-  bridge.invoke = (cmd, args) => {
-    if (cmd === "run" && args.request.action === "execute")
-      sent.push(args.request.query);
-    return run(cmd, args);
-  };
+  const sent = observeCommands(bridge);
   await page.setViewportSize({ width: 1024, height: 680 });
   const editor = await openMySQL(page);
   await replace(page, sales("paid"));
@@ -219,18 +212,7 @@ test("다른 연결 · 초안과 제한을 별도 콘솔로 옮기고 명시한 
   page,
   bridge,
 }) => {
-  const invoke = bridge.invoke,
-    sent = [];
-  bridge.invoke = (cmd, args) => {
-    if (cmd === "run" && args.request.action === "execute")
-      sent.push([
-        args.id,
-        args.request.database,
-        args.request.limit,
-        args.request.query,
-      ]);
-    return invoke(cmd, args);
-  };
+  const sent = observeCommands(bridge);
   await page.setViewportSize({ width: 1024, height: 680 });
   const editor = await openMySQL(page),
     limit = space(page).getByLabel("최대 행 수");
@@ -256,12 +238,24 @@ test("다른 연결 · 초안과 제한을 별도 콘솔로 옮기고 명시한 
   await expect(editor).toContainText("refunded");
   await expect(limit).toHaveValue("25");
   await expect(space(page).getByRole("gridcell")).toHaveCount(0);
-  expect(sent).toEqual([["demo-13306", "quarry_demo", 25, sales("paid")]]);
+  expect(sent).toMatchObject([
+    {
+      id: "demo-13306",
+      database: "quarry_demo",
+      limit: 25,
+      query: sales("paid"),
+    },
+  ]);
   await editor.press("ControlOrMeta+Enter");
   await expect(
     space(page).getByRole("gridcell", { name: "1150800" }),
   ).toBeVisible();
-  expect(sent[1]).toEqual(["demo-13307", "quarry_demo", 25, sales("refunded")]);
+  expect(sent[1]).toMatchObject({
+    id: "demo-13307",
+    database: "quarry_demo",
+    limit: 25,
+    query: sales("refunded"),
+  });
   await editor.press("ControlOrMeta+s");
   await expect(button(page.getByRole("dialog"), "사본 만들기")).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -279,13 +273,7 @@ test("복제 범위 · 빠른 전환에서 선택한 문장만 가져오거나 �
   page,
   bridge,
 }) => {
-  const original = bridge.invoke,
-    sent = [];
-  bridge.invoke = (cmd, args) => {
-    if (cmd === "run" && args.request.action === "execute")
-      sent.push(args.request);
-    return original(cmd, args);
-  };
+  const sent = observeCommands(bridge);
   await page.setViewportSize({ width: 1024, height: 680 });
   const editor = await openMySQL(page),
     modal = page.getByRole("dialog");
@@ -321,13 +309,7 @@ test("현재 문장 실행 · 앞뒤 SQL과 따옴표, 빈 줄, 확인이 필요
   page,
   bridge,
 }) => {
-  const invoke = bridge.invoke,
-    sent = [];
-  bridge.invoke = (cmd, args) => {
-    if (cmd === "run" && args.request.action === "execute")
-      sent.push(args.request.query);
-    return invoke(cmd, args);
-  };
+  const sent = observeCommands(bridge);
   await page.setViewportSize({ width: 1024, height: 680 });
   const editor = await openMySQL(page);
   const a = "SELECT 'a;b' AS label;",
@@ -338,8 +320,8 @@ test("현재 문장 실행 · 앞뒤 SQL과 따옴표, 빈 줄, 확인이 필요
   await editor.press("Alt+Enter");
   const work = space(page);
   await expect(work.getByRole("gridcell", { name: "a;b" })).toBeVisible();
-  await expect(button(work, "1줄 실행됨")).toBeVisible();
-  expect(sent).toEqual([a]);
+  await expect(button(work, "1번째 줄로 이동")).toBeVisible();
+  expect(sent.map((c) => c.query)).toEqual([a]);
   await line(1).click();
   await editor.press("Alt+Enter");
   await expect(page.getByText(/SQL 문장을 찾지 못했습니다/)).toBeVisible();
@@ -347,8 +329,8 @@ test("현재 문장 실행 · 앞뒤 SQL과 따옴표, 빈 줄, 확인이 필요
   await button(work, "현재 문장 실행").click();
   await expect(work.getByRole("gridcell", { name: "1150800" })).toBeVisible();
   await expect(editor).toBeFocused();
-  await expect(button(work, "3–7줄 실행됨")).toBeVisible();
-  expect(sent).toEqual([a, sales("refunded")]);
+  await expect(button(work, "3–7줄로 이동")).toBeVisible();
+  expect(sent.map((c) => c.query)).toEqual([a, sales("refunded")]);
   await line(7).click();
   await editor.press("Alt+Enter");
   const confirm = page.getByRole("dialog");
@@ -356,31 +338,25 @@ test("현재 문장 실행 · 앞뒤 SQL과 따옴표, 빈 줄, 확인이 필요
   await expect(confirm).not.toContainText("refunded");
   await button(confirm, "취소").click();
   await expect(work.getByRole("gridcell", { name: "1150800" })).toBeVisible();
-  expect(sent).toEqual([a, sales("refunded"), c]);
+  expect(sent.map((c) => c.query)).toEqual([a, sales("refunded"), c]);
 });
 
 test("실행 위치 · 같은 문장이 반복돼도 실제 실행한 위치로 돌아가며 변경한 문장에는 점프하지 않는다", async ({
   page,
   bridge,
 }) => {
-  const invoke = bridge.invoke,
-    sent = [];
-  bridge.invoke = (cmd, args) => {
-    if (cmd === "run" && args.request.action === "execute")
-      sent.push(args.request.query);
-    return invoke(cmd, args);
-  };
+  const sent = observeCommands(bridge);
   const editor = await openMySQL(page),
     work = space(page);
   const q = sales("delivered");
   await replace(page, [q, sales("paid"), sales("refunded"), q].join("\n\n"));
   await editor.press("Alt+Enter");
-  await expect(button(work, "19–23줄 실행됨")).toBeVisible();
+  await expect(button(work, "19–23줄로 이동")).toBeVisible();
   await editor.press("ControlOrMeta+Home");
   await page.keyboard.insertText("-- 오전 마감\n");
-  await expect(button(work, "20–24줄 실행됨")).toBeVisible();
+  await expect(button(work, "20–24줄로 이동")).toBeVisible();
   await button(work, "결과 확대").click();
-  await button(work, "20–24줄 실행됨").click();
+  await button(work, "20–24줄로 이동").click();
   await expect(editor).toBeFocused();
   await expect(editor.locator(".cm-line").nth(19)).toBeInViewport();
   await expect
@@ -393,7 +369,7 @@ test("실행 위치 · 같은 문장이 반복돼도 실제 실행한 위치로 
   await button(work, "실행문 보기").click();
   await expect(page.getByRole("dialog")).toContainText("delivered");
   await expect(page.getByRole("dialog")).not.toContainText("shipped");
-  expect(sent).toEqual([q]);
+  expect(sent.map((c) => c.query)).toEqual([q]);
 });
 
 test("저장한 쿼리 · 최대 행 수만 바뀌어도 저장과 취소를 구분하고 재실행 없이 복구한다", async ({
@@ -453,12 +429,17 @@ test("검색 결과 삭제 · 숨겨진 저장본은 남고 되돌리면 원래 
   await expect(entries).toContainText("배송팀");
   await button(page, "되돌리기").click();
   await expect(entries).toHaveCount(2);
-  await entries.first().locator(".snippet-open").click();
+  await page.keyboard.press("ControlOrMeta+3");
   await expect(page.locator(".tab")).toHaveCount(3);
   await expect(editor).toContainText("shipped");
   await editor.press("ControlOrMeta+s");
   await expect(button(modal, "원본 수정")).toBeVisible();
   await button(modal, "취소").click();
+  for (let attempt = 0; attempt < 2; ++attempt) {
+    await entries.first().locator(".snippet-open").click();
+    await expect(editor).toContainText("refunded");
+    await expect(page.locator(".tab")).toHaveCount(4);
+  }
   await input.fill("회계팀");
   await button(page, "검색 결과 삭제").click();
   await button(modal, "1개 삭제").click();
@@ -509,4 +490,279 @@ test("기록 정리 · 확인창을 연 후 완료된 쿼리가 있어도 원래
   await button(page, "되돌리기").click();
   await expect(entries).toHaveCount(2);
   await expect(entries.first()).toContainText("later");
+  await button(page, "검색 결과 삭제").click();
+  await button(modal, "2개 삭제").click();
+  await expect(entries).toHaveCount(0);
+  await execute(page, "SELECT 'refunded' AS current_status");
+  await expect(
+    space(page).getByRole("gridcell", { name: "refunded" }),
+  ).toBeVisible();
+  await button(page, "되돌리기").click();
+  await expect(entries).toHaveCount(2);
+  await page.getByLabel("쿼리 검색", { exact: true }).clear();
+  await expect(entries).toHaveCount(3);
+  await expect(entries.first()).toContainText("refunded");
+});
+
+test("저장본 · 행 제한만 다른 초안, 저장본, 수정한 사본을 구별한다", async ({
+  page,
+  bridge,
+}) => {
+  const sent = observeCommands(bridge),
+    editor = await openMySQL(page),
+    work = space(page);
+  const sql =
+    "SELECT order_no, status, total_krw FROM orders ORDER BY id DESC;";
+  const limit = work.getByLabel("최대 행 수");
+  await replace(page, sql);
+  await limit.selectOption("25");
+  await saveQuery(page, "운영 · 최신 주문");
+  await limit.selectOption("100");
+  await editor.press("ControlOrMeta+t");
+  await expect(page.locator(".tab")).toHaveCount(3);
+  const jump = await quick(page, "최신 주문");
+  const results = page.getByRole("dialog").getByRole("option");
+  await expect(results).toHaveCount(2);
+  await expect(results.first()).toContainText("미저장 · 100행");
+  await expect(results.last()).toContainText("저장본 · 25행");
+  await jump.press("Escape");
+  const list = page.locator(".snippet-open");
+  await expect(list).toContainText("저장본 · 25행");
+  await list.click();
+  await expect(limit).toHaveValue("25");
+  await expect(editor).toHaveText(sql);
+  expect(sent).toHaveLength(0);
+  await editor.press("ControlOrMeta+Enter");
+  await expect(work.getByRole("gridcell", { name: "Q-10256" })).toBeVisible();
+  expect(sent).toMatchObject([{ id: "demo-13306", query: sql, limit: 25 }]);
+  await quick(page, "최신 주문");
+  await expect(results).toHaveCount(2);
+  await jump.press("Escape");
+  await limit.selectOption("50");
+  await list.click();
+  await expect(limit).toHaveValue("25");
+  await expect(page.locator(".tab")).toHaveCount(5);
+  await page.keyboard.press("ControlOrMeta+4");
+  await expect(limit).toHaveValue("50");
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(limit).toHaveValue("100");
+  expect(sent).toHaveLength(1);
+});
+
+test("Redis 복제 · DB 번호를 주소나 포트 일부와 혼동하지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const sent = observeCommands(bridge);
+  await bridge.invoke("add_demos");
+  await page.goto("/");
+  await button(page.locator(".source-tree"), "Local Redis").click();
+  await expect(button(page.locator(".source-tree"), "DB 0")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+t");
+  const command = "GET checkout:welcome";
+  await replace(page, command);
+  await button(space(page), "다른 연결에서 열기").click();
+  const input = page.getByLabel("대상 연결과 DB 검색");
+  const results = page.getByRole("dialog").getByRole("option");
+  await input.fill("DB 16");
+  await expect(results).toHaveCount(0);
+  for (const term of ["DB 1", "db1", "Local Redis DB 1"]) {
+    await input.fill(term);
+    await expect(results).toHaveCount(1);
+    await expect(results).toHaveAccessibleName(/Local Redis DB 1 .*16379/);
+    await expect(results.locator(".switch-endpoint mark")).toHaveCount(0);
+  }
+  await input.press("Enter");
+  await expect(activeEditor(page)).toBeFocused();
+  expect(sent).toHaveLength(0);
+  await activeEditor(page).press("ControlOrMeta+Enter");
+  await expect
+    .poll(() => sent)
+    .toMatchObject([{ id: "demo-16379", database: "1", query: command }]);
+});
+
+test("오류 위치 · 앞에 주석을 넣어도 실패한 문장만 고치고, 불확실하면 선택을 지운다", async ({
+  page,
+  bridge,
+}) => {
+  await bridge.invoke("add_demos");
+  await page.goto("/");
+  const tree = page.locator(".source-tree");
+  await button(tree, "Local SQL Server").click();
+  await button(tree, "orders").click();
+  const work = space(page),
+    editor = activeEditor(page);
+  await button(work, "콘솔 열기").click();
+  const bad = "SELECT carrier_memo FROM dbo.orders;",
+    valid = "SELECT COUNT(*) AS order_count FROM dbo.orders;";
+  await replace(page, [bad, valid, bad].join("\n"));
+  await editor.press("Alt+Enter");
+  const fix = button(work, "쿼리 수정");
+  await expect(fix).toBeVisible();
+  await editor.press("ControlOrMeta+Home");
+  await page.keyboard.insertText("-- 월간 점검\n");
+  const lines = editor.locator(".cm-line");
+  const selection = () => page.evaluate(() => getSelection().toString());
+  for (const expected of ["carrier_memo", ""]) {
+    await lines.nth(2).click();
+    await editor.press("ControlOrMeta+Shift+l");
+    await expect.poll(selection).toContain(valid);
+    await fix.click();
+    await expect(editor).toBeFocused();
+    await expect.poll(selection).toBe(expected);
+    if (expected) await page.keyboard.insertText("status");
+  }
+  await expect(lines).toHaveText([
+    "-- 월간 점검",
+    bad,
+    valid,
+    "SELECT status FROM dbo.orders;",
+  ]);
+  await expect(page.getByText(/오류 위치를 찾지 못했습니다/)).toBeVisible();
+});
+
+test("검색 입력 · 실행 취소와 다시 실행은 포커스가 있는 필드에만 적용된다", async ({
+  page,
+}) => {
+  const editor = await openMySQL(page);
+  const initial = await editor.innerText(),
+    draft = "select 123;";
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.type(draft);
+  const dirty = page.locator(".titlebar .dot");
+  const saved = page.getByLabel("쿼리 검색", { exact: true });
+  for (const field of [await quick(page, ""), saved]) {
+    if (field === saved) {
+      await button(page, "저장한 쿼리").click();
+      await saved.click();
+    }
+    await expect(field).toBeFocused();
+    await page.keyboard.type("k");
+    for (const [key, expected] of [
+      ["z", ""],
+      ["Shift+z", "k"],
+      ["z", ""],
+    ]) {
+      await page.keyboard.press("ControlOrMeta+" + key);
+      await expect(field).toHaveValue(expected);
+      await expect(field).toBeFocused();
+      await expect(editor).toHaveText(draft);
+      await expect(dirty).toHaveCount(1);
+    }
+    await field.press("Escape");
+  }
+  await editor.press("ControlOrMeta+z");
+  await expect(editor).toHaveText(initial, { useInnerText: true });
+  await expect(dirty).toHaveCount(0);
+  await editor.press("ControlOrMeta+Shift+z");
+  await expect(editor).toHaveText(draft);
+});
+
+test("본문 검색 · 지난 실행 선택과 확대 상태보다 일치 문장을 우선한다", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const sent = observeCommands(bridge),
+    editor = await openMySQL(page),
+    work = space(page);
+  const lines = Array.from(
+    { length: 87 },
+    (_, i) =>
+      "SELECT order_no FROM orders WHERE order_no = 'Q-" + (10001 + i) + "';",
+  );
+  await replace(page, lines.join("\n"));
+  await editor.press("Alt+Enter");
+  await button(work, "결과 확대").click();
+  await button(work, "87번째 줄로 이동").click();
+  await expect
+    .poll(() => page.evaluate(() => getSelection().toString()))
+    .toBe(lines[86]);
+  await button(work, "다른 연결에서 열기").click();
+  const copy = page.getByLabel("대상 연결과 DB 검색");
+  await copy.fill("maria quarry");
+  await copy.press("Enter");
+  await expect(editor).toHaveText(lines[86]);
+  await expect(work.locator(".crumb")).toHaveText("Local MariaDB");
+  const jump = await quick(page, "Q-10002");
+  await expect(page.locator(".switch-query mark")).toHaveText("Q-10002");
+  await jump.press("Enter");
+  const hit = editor.locator(".cm-query-hit");
+  await expect(hit).toHaveText("Q-10002");
+  await expect(hit).toBeInViewport();
+  await expect(editor).toBeFocused();
+  expect(await page.evaluate(() => getSelection().isCollapsed)).toBe(true);
+  expect(sent).toHaveLength(1);
+  await page.keyboard.press("Alt+Enter");
+  await expect(work.getByRole("gridcell", { name: "Q-10002" })).toBeVisible();
+  await button(work, "결과 확대").click();
+  await quick(page, "Q-10073");
+  await jump.press("Enter");
+  await expect(hit).toBeInViewport();
+  await expect(hit).toHaveText("Q-10073");
+  await page.keyboard.press("Alt+Enter");
+  await expect(work.getByRole("gridcell", { name: "Q-10073" })).toBeVisible();
+  expect(sent.map((c) => [c.id, c.query])).toEqual(
+    [86, 1, 72].map((i) => ["demo-13306", lines[i]]),
+  );
+  await editor.press("ArrowRight");
+  await expect(hit).toHaveCount(0);
+});
+
+test("저장 목록 · 좁은 창에서도 검색어, 버전 접미사와 행 제한을 함께 보여준다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const editor = await openMySQL(page);
+  const name = "월말 상품 수급 점검 · 서울 센터 · 부족 예상 40개";
+  for (const suffix of ["", " · 배포 전"]) {
+    if (suffix) await editor.press("ControlOrMeta+t");
+    await replace(
+      page,
+      "SELECT name, sku, stock FROM products WHERE stock < 40",
+    );
+    await space(page)
+      .getByLabel("최대 행 수")
+      .selectOption(suffix ? "100" : "50");
+    await saveQuery(page, name + suffix);
+  }
+  await page.getByLabel("쿼리 검색", { exact: true }).fill("40개");
+  await page.getByRole("separator", { name: "사이드바 너비" }).press("Home");
+  const rows = page.locator(".snippet-open");
+  await rows.first().hover();
+  await expect(rows.locator(".saved-name mark")).toHaveText(["40개", "40개"]);
+  await expect(rows.first().locator(".saved-name bdi")).toHaveText("· 배포 전");
+  const limits = rows.locator(".snippet-meta small:last-child");
+  await expect(limits).toHaveText(["100행", "50행"]);
+  await expect
+    .poll(() =>
+      rows
+        .locator(
+          ".saved-name mark, .saved-name span:last-child, .snippet-meta small:last-child",
+        )
+        .evaluateAll((els) =>
+          els.every((el) => el.scrollWidth <= el.clientWidth),
+        ),
+    )
+    .toBe(true);
+});
+
+test("대화상자 · 마우스로 열고 Esc로 닫으면 호출 버튼에 복귀한다", async ({
+  page,
+}) => {
+  const editor = await openMySQL(page),
+    work = space(page);
+  await replace(page, sales("paid"));
+  await editor.press("Alt+Enter");
+  await expect(button(work, "실행문 보기")).toBeVisible();
+  await button(page, "실행 기록").click();
+  await page.getByLabel("쿼리 검색", { exact: true }).fill("paid");
+  for (const name of ["다른 연결에서 열기", "실행문 보기", "검색 결과 삭제"]) {
+    const trigger = button(page, name);
+    await trigger.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+  await expect(page.locator(".snippet-open")).toHaveCount(1);
 });

@@ -18,18 +18,28 @@ export function CellMatch({ text, hit }: { text: string; hit: TextHit }) {
   );
 }
 
+function snippetHits(text: string, terms: string[]) {
+  const lower = text.toLowerCase();
+  const hits: TextHit[] = [];
+  for (const term of terms) {
+    if (!term) continue;
+    const start = lower.indexOf(term);
+    if (start >= 0) hits.push({ start, end: start + term.length });
+  }
+  return hits.sort((a, b) => a.start - b.start || b.end - a.end);
+}
+
+// Navigation and the excerpt must point to the same part of the script.
+export function snippetHit(text: string, terms?: string[]) {
+  return terms?.[0] ? snippetHits(text, terms).at(-1) : undefined;
+}
+
 // Show enough context to distinguish similar queries. When several words
 // match, prefer a later term over a common opening like SELECT.
 export function snippetPreview(text: string, terms: string[]): ReactNode {
   if (!terms[0]) return text.slice(0, 240);
-  const lower = text.toLowerCase();
-  const hits: TextHit[] = [];
-  for (const term of terms) {
-    const start = lower.indexOf(term);
-    if (start >= 0) hits.push({ start, end: start + term.length });
-  }
+  const hits = snippetHits(text, terms);
   if (!hits.length) return text.slice(0, 240);
-  hits.sort((a, b) => a.start - b.start || b.end - a.end);
   let from = Math.max(0, hits.at(-1)!.start - 12);
   // Keep a nearby whole word such as WHERE at the start of the preview.
   const partial = /(?:^|\s)(\S{1,6})$/.exec(

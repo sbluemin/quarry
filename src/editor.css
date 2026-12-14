@@ -1,3 +1,7 @@
+.cm-content .cm-query-hit {
+  background: color-mix(in srgb, var(--focus) 22%, transparent);
+  border-radius: 2px;
+}
 .quarry-editor {
   --editor-font: Menlo, Monaco, Consolas, var(--mono);
   --editor-size: 12px;

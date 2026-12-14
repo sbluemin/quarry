@@ -11,9 +11,11 @@ import {
   Table2,
 } from "lucide-react";
 import { Brand, Modal } from "./ui";
-import { snippetPreview } from "./SearchPreview";
+import { currentSnapshot } from "./queryHistory";
+import { snippetHit, snippetPreview, type TextHit } from "./SearchPreview";
 import {
   type Profile,
+  type ConsoleDraft,
   type Tab,
   type Snippet,
   type Target,
@@ -51,7 +53,7 @@ type Entry = {
   bodyTerms?: string[];
   snapshotOf?: string;
   p?: Profile;
-  run: () => void;
+  run: (hit?: TextHit) => void;
 };
 export function Switcher({
   tabs,
@@ -67,14 +69,14 @@ export function Switcher({
   close,
 }: {
   tabs: Tab[];
-  drafts: ReadonlyMap<string, string>;
+  drafts: ReadonlyMap<string, ConsoleDraft>;
   folders: Section[];
   profile: (id: string) => Profile | undefined;
   active: string;
   dirty: Record<string, boolean>;
   saved: Snippet[];
-  open: (s: Snippet, separate?: boolean) => void;
-  select: (t: Tab) => void;
+  open: (s: Snippet, hit?: TextHit) => void;
+  select: (t: Tab, hit?: TextHit) => void;
   actions: {
     icon: LucideIcon;
     title: string;
@@ -100,11 +102,22 @@ export function Switcher({
   const savedTabs = new Map(
     tabs.filter((t) => t.bookmarkId).map((t) => [t.bookmarkId, t.uid]),
   );
+  const snapshotTabs = new Set<string>();
+  const openSnapshots = new Set<Snippet>();
+  for (const s of saved) {
+    const uid = s.bookmarkId && savedTabs.get(s.bookmarkId);
+    if (!uid || !drafts.has(uid)) continue;
+    const copy = currentSnapshot(tabs, s, dirty);
+    if (copy) {
+      snapshotTabs.add(copy.uid);
+      openSnapshots.add(s);
+    }
+  }
   const groups: Entry[] = [
     ...tabs.map((t, i) => ({
       title: t.title,
       tab: t,
-      query: !t.object ? (drafts.get(t.uid) ?? t.text) : undefined,
+      query: !t.object ? (drafts.get(t.uid)?.text ?? t.text) : undefined,
       detail: location(
         t,
         t.browse?.filter ||
@@ -118,6 +131,12 @@ export function Switcher({
       status: [
         t.pinned ? "고정" : "",
         dirty[t.uid] ? "미저장" : "",
+        snapshotTabs.has(t.uid)
+          ? ["저장본", t.limit && t.limit + "행"].filter(Boolean).join(" · ")
+          : "",
+        t.bookmarkId && drafts.has(t.uid)
+          ? drafts.get(t.uid)?.limit + "행"
+          : "",
         active === t.uid ? "현재 탭" : "",
       ]
         .filter(Boolean)
@@ -125,24 +144,29 @@ export function Switcher({
       p: profile(t.id),
       group: "열린 탭",
       shortcut: i < 9 ? "⌘ " + (i + 1) : "",
-      run: () => select(t),
+      run: (hit?: TextHit) => select(t, hit),
     })),
     ...saved
       .filter((s) => profile(s.id))
       .flatMap((s) => {
         const snapshotOf = savedTabs.get(s.bookmarkId);
-        if (snapshotOf && !drafts.has(snapshotOf)) return [];
+        if (snapshotOf && (!drafts.has(snapshotOf) || openSnapshots.has(s)))
+          return [];
         return [
           {
             title: s.label,
             query: s.query,
             snapshotOf,
-            status: snapshotOf ? "저장본 · 사본 열기" : undefined,
+            status: snapshotOf
+              ? ["저장본", s.limit && s.limit + "행", "사본 열기"]
+                  .filter(Boolean)
+                  .join(" · ")
+              : undefined,
             icon: Bookmark,
             detail: location(s).filter(Boolean).join(" · "),
             group: "저장한 쿼리",
             p: profile(s.id),
-            run: () => open(s, !!snapshotOf),
+            run: (hit?: TextHit) => open(s, hit),
           },
         ];
       }),
@@ -159,14 +183,12 @@ export function Switcher({
     return 3;
   }
   const sections = ["열린 탭", "저장한 쿼리", "작업"];
-  // Prefer the live tab. A match found only in its last saved version
-  // must never take the user to different text or replace a draft.
-  const matchedTabs = new Set<string>();
+  // A named draft and its snapshot are two different destinations, even
+  // if their only difference is the maximum number of rows.
   const matches = !search
     ? groups.filter((a) => !a.snapshotOf)
     : groups
         .filter((a) => {
-          if (a.snapshotOf && matchedTabs.has(a.snapshotOf)) return false;
           const names = [a.title, a.detail, a.status, a.group]
             .join(" ")
             .toLowerCase();
@@ -176,7 +198,6 @@ export function Switcher({
             if (!sql || !bodyTerms.every((t) => sql.includes(t))) return false;
             a.bodyTerms = bodyTerms;
           }
-          if (a.tab) matchedTabs.add(a.tab.uid);
           return true;
         })
         .sort((a, b) =>
@@ -223,7 +244,16 @@ export function ConsoleTarget({
   const [term, setTerm] = useState("");
   const { tab, profile, query, limit, selection } = source;
   const [partial, setPartial] = useState(!!selection);
-  const terms = term.toLowerCase().trim().split(/\s+/);
+  const sourceSearch = term.toLowerCase().trim().replace(/\s+/g, " ");
+  // In a Redis target a DB number is one exact field, never a loose
+  // digit in a host, port or a different database (1 versus 10).
+  const dbNumber = redis(profile.engine)
+    ? sourceSearch.match(/(?:^|\s)db\s*(\d+)(?=\s|$)/)
+    : null;
+  const targetSearch = dbNumber
+    ? sourceSearch.replace(dbNumber[0], "").trim()
+    : sourceSearch;
+  const terms = targetSearch.split(/\s+/);
   const family = (engine: Engine) =>
     sql(engine) ? "SQL" : redis(engine) ? "Redis" : "MongoDB";
   // Use only already-known destinations. Opening this picker never connects
@@ -245,6 +275,7 @@ export function ConsoleTarget({
         ...(loaded?.objects.keys() ?? []),
       ]);
       return [...databases].flatMap((database) => {
+        if (dbNumber && database !== String(Number(dbNumber[1]))) return [];
         const target = { id: p.id, database };
         const groups = folders
           .filter((s) => hasMember(s, { id: p.id }) || hasMember(s, target))
@@ -263,10 +294,13 @@ export function ConsoleTarget({
             : database === p.database
               ? 1
               : 3;
-        return [{ p, target, label, endpoint, same, rank }];
+        const exact = [p.name, engines[p.engine][0], label, endpoint].some(
+          (s) => s.toLowerCase() === targetSearch,
+        );
+        return [{ p, target, label, endpoint, same, rank, exact }];
       });
     })
-    .sort((a, b) => a.rank - b.rank);
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || a.rank - b.rank);
   const matches = choices.map(({ p, target, label, endpoint, same, rank }) => ({
     title: p.name,
     engine: p.engine,
@@ -275,7 +309,8 @@ export function ConsoleTarget({
     status: [same && "현재", p.readOnly && "읽기 전용"]
       .filter(Boolean)
       .join(" · "),
-    group: rank === 3 ? "다른 데이터베이스" : "새 콘솔에서 열기",
+    group:
+      !sourceSearch && rank === 3 ? "다른 데이터베이스" : "새 콘솔에서 열기",
     run: () =>
       open(target, partial && selection ? selection : query, limit, tab.title),
   }));
@@ -285,6 +320,11 @@ export function ConsoleTarget({
       searchLabel="대상 연결과 DB 검색"
       placeholder={family(profile.engine) + " 연결, DB 또는 섹션 검색"}
       empty="일치하는 연결이나 DB가 없습니다."
+      highlightTerms={
+        dbNumber
+          ? [...terms.filter(Boolean), "db " + Number(dbNumber[1])]
+          : undefined
+      }
       term={term}
       setTerm={setTerm}
       matches={matches}
@@ -327,6 +367,7 @@ export function ConsoleTarget({
 function SwitchList({
   title,
   searchLabel,
+  highlightTerms,
   placeholder,
   empty,
   term,
@@ -337,6 +378,7 @@ function SwitchList({
 }: {
   title: string;
   searchLabel: string;
+  highlightTerms?: string[];
   placeholder: string;
   empty: string;
   term: string;
@@ -351,7 +393,7 @@ function SwitchList({
     ref.current?.focus();
   }, []);
   const search = term.toLowerCase().trim();
-  const terms = search.split(/\s+/);
+  const terms = highlightTerms ?? search.split(/\s+/);
   function highlight(title: string) {
     if (!search) return title;
     const text = title.toLowerCase();
@@ -370,7 +412,9 @@ function SwitchList({
   function run(entry?: Entry) {
     if (!entry) return;
     close();
-    entry.run();
+    entry.run(
+      entry.query ? snippetHit(entry.query, entry.bodyTerms) : undefined,
+    );
   }
   useEffect(() => {
     document

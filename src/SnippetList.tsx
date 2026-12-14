@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { IconBtn, Brand, Confirm } from "./ui";
 import { shortcut } from "./platform";
-import { snippetPreview } from "./SearchPreview";
+import { snippetHit, snippetPreview, type TextHit } from "./SearchPreview";
 import { aroundDifference, queryDifferences } from "./queryHistory";
 import type { Profile, Snippet, Tab } from "./core";
 function timestamp(ms: number) {
@@ -26,11 +26,28 @@ function timestamp(ms: number) {
       });
 }
 
+// Preserve both the search match and a suffix such as the environment or revision.
+function SavedName({ label, terms }: { label: string; terms: string[] }) {
+  const hit = snippetHit(label, terms);
+  const split =
+    hit?.start ?? label.length - Array.from(label).slice(-7).join("").length;
+  return (
+    <span className="saved-name">
+      <span className="ell">{label.slice(0, split)}</span>
+      {hit && <mark className="ell">{label.slice(hit.start, hit.end)}</mark>}
+      <span className="ell" dir="rtl">
+        <bdi dir="ltr">{label.slice(hit?.end ?? split)}</bdi>
+      </span>
+    </span>
+  );
+}
+
 export function SnippetList({
   notify,
   history,
   entries,
   tabs,
+  dirty,
   profile,
   open,
   update,
@@ -39,8 +56,9 @@ export function SnippetList({
   history: boolean;
   entries: Snippet[];
   tabs: Tab[];
+  dirty: Record<string, boolean>;
   profile: (id: string) => Profile | undefined;
-  open: (s: Snippet) => void;
+  open: (s: Snippet, hit?: TextHit) => void;
   update: (s: Snippet[], restore?: ReadonlyMap<string, string>) => boolean;
 }) {
   const [q, setQ] = useState("");
@@ -55,22 +73,43 @@ export function SnippetList({
   const list = useRef<HTMLDivElement>(null);
   const searching = !!q.trim();
   const kind = history ? "실행 기록" : "저장한 쿼리";
-  // One undo belongs to this panel and only this exact revision. A new
-  // result or save must never be lost by restoring an older list.
+  // Saves can replace an existing item. History only appends to the front,
+  // so a later execution can safely coexist with an undo in this panel.
   useLayoutEffect(() => {
-    if (undo && undo.after !== entries) setUndo(undefined);
+    if (!history && undo && undo.after !== entries) setUndo(undefined);
     const at = focusAfterChange.current;
     if (at === undefined) return;
     focusAfterChange.current = undefined;
     const items =
       list.current?.querySelectorAll<HTMLButtonElement>(".snippet-open");
     (items?.[Math.min(at, items.length - 1)] ?? input.current)?.focus();
-  }, [entries, undo]);
+  }, [entries, undo, history]);
   const differences = useMemo(
     () => queryDifferences(entries.map((s) => s.query.trimStart())),
     [entries],
   );
   const terms = q.trim().toLowerCase().split(/\s+/);
+  const pending = new Set(
+    tabs.filter((t) => t.bookmarkId && dirty[t.uid]).map((t) => t.bookmarkId),
+  );
+  function visit(s: Snippet) {
+    const meta = [
+      s.label,
+      profile(s.id)?.name,
+      s.database,
+      s.issue?.status,
+      s.issue?.message,
+    ]
+      .join(" ")
+      .toLowerCase();
+    open(
+      s,
+      snippetHit(
+        s.query,
+        terms.filter((t) => !meta.includes(t)),
+      ),
+    );
+  }
   const filtered = entries.filter((s) => {
     const p = profile(s.id);
     if (!p) return false;
@@ -111,7 +150,7 @@ export function SnippetList({
     }
     if (from === -1 && e.key === "Enter" && filtered.length) {
       e.preventDefault();
-      open(filtered[0]);
+      visit(filtered[0]);
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
@@ -139,7 +178,10 @@ export function SnippetList({
         <IconBtn
           title={searching ? "검색 결과 삭제" : "모두 삭제"}
           disabled={!filtered.length}
-          onClick={() => setDeleting(filtered)}
+          onClick={(e) => {
+            e.currentTarget.focus({ preventScroll: true });
+            setDeleting(filtered);
+          }}
         >
           <Trash2 />
         </IconBtn>
@@ -201,8 +243,15 @@ export function SnippetList({
             >
               <button
                 className="plain snippet-open"
-                onClick={() => open(s)}
+                onClick={() => visit(s)}
                 title={
+                  (!history
+                    ? s.label +
+                      (pending.has(s.bookmarkId)
+                        ? " · 저장본을 사본으로 열기"
+                        : "") +
+                      "\n"
+                    : "") +
                   db +
                   (s.limit ? " · 최대 " + s.limit + "행" : "") +
                   "\n" +
@@ -212,11 +261,11 @@ export function SnippetList({
               >
                 <b>
                   <Brand engine={p.engine} size={15} />
-                  <span className="ell">
-                    {history
-                      ? timestamp(s.date)
-                      : snippetPreview(s.label, terms)}
-                  </span>
+                  {history ? (
+                    <span className="ell">{timestamp(s.date)}</span>
+                  ) : (
+                    <SavedName label={s.label} terms={terms} />
+                  )}
                   {s.issue && (
                     <span className="run-issue" title={s.issue.message}>
                       {s.issue.status}
@@ -227,9 +276,6 @@ export function SnippetList({
                       {s.result && s.result + " · "}
                       {s.ms} ms
                     </small>
-                  )}
-                  {!history && s.limit != null && (
-                    <small>최대 {s.limit}행</small>
                   )}
                 </b>
                 <code>
@@ -246,7 +292,15 @@ export function SnippetList({
                     snippetPreview(query, terms)
                   )}
                 </code>
-                <small>{snippetPreview(db, terms)}</small>
+                <span className="snippet-meta">
+                  <small>{snippetPreview(db, terms)}</small>
+                  {!history && (
+                    <small>
+                      {pending.has(s.bookmarkId) && "저장본 · "}
+                      {s.limit != null && s.limit + "행"}
+                    </small>
+                  )}
+                </span>
               </button>
               <IconBtn
                 className="copy-snippet"
@@ -257,7 +311,11 @@ export function SnippetList({
               </IconBtn>
               <IconBtn
                 title="항목 삭제"
-                onClick={() => (history ? remove([s]) : setDeleting([s]))}
+                onClick={(e) => {
+                  e.currentTarget.focus({ preventScroll: true });
+                  if (history) remove([s]);
+                  else setDeleting([s]);
+                }}
               >
                 <X />
               </IconBtn>
@@ -265,15 +323,24 @@ export function SnippetList({
           );
         })}
       </div>
-      {undo && entries === undo.after ? (
+      {undo && (history || entries === undo.after) ? (
         <div className="sidehint undo-snippet">
           <span role="status">
-            {undo.before.length - entries.length}개 삭제됨
+            {undo.before.length - undo.after.length}개 삭제됨
           </span>
           <button
             className="plain"
             onClick={() => {
-              if (update(undo.before, undo.links)) {
+              const newer = history
+                ? entries.filter((s) => !undo.after.includes(s))
+                : [];
+              const restored = history
+                ? [...newer, ...undo.before.filter((s) => profile(s.id))].slice(
+                    0,
+                    100,
+                  )
+                : undo.before;
+              if (update(restored, undo.links)) {
                 focusAfterChange.current = 0;
                 setUndo(undefined);
               }

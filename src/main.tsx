@@ -4,6 +4,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { McpDialog, McpIcon } from "./McpDialog";
 import { ConsoleTarget, Switcher, type ConsoleSource } from "./Switcher";
 import { SnippetList } from "./SnippetList";
+import { currentSnapshot } from "./queryHistory";
+import type { TextHit } from "./SearchPreview";
 import { memberKey } from "./sections";
 import {
   closableTabs,
@@ -60,6 +62,7 @@ import {
   equality,
   type Doc,
   type Profile,
+  type ConsoleDraft,
   type Target,
   type Tab,
   type BrowseSettings,
@@ -148,8 +151,10 @@ function App() {
   }, [edit]);
   // An editor can change on every keystroke. Snapshot unsaved text only
   // when opening the switcher, never in persistent or closed-tab state.
-  const drafts = useRef(new Map<string, string>());
-  const [switching, setSwitching] = useState<ReadonlyMap<string, string>>();
+  const drafts = useRef(new Map<string, ConsoleDraft>());
+  const [switching, setSwitching] =
+    useState<ReadonlyMap<string, ConsoleDraft>>();
+  const [queryJump, setQueryJump] = useState<{ uid: string; hit: TextHit }>();
   const copyCommand = useRef<() => void>(null);
   const [copySource, setCopySource] = useState<ConsoleSource>();
   function showSwitcher() {
@@ -203,7 +208,8 @@ function App() {
     );
   }, []);
   const groups = useSections(profiles, notify);
-  function select(t: Tab) {
+  function select(t: Tab, hit?: TextHit) {
+    setQueryJump(hit ? { uid: t.uid, hit } : undefined);
     setActive(t.uid);
     setFocus(t);
     setPaused(undefined);
@@ -237,13 +243,22 @@ function App() {
     target: Target | undefined = focus ?? tab,
     query?: string,
     limit?: number,
-    snippet?: Snippet,
-    title?: string,
+    {
+      snippet,
+      title,
+      hit,
+      copyOf,
+    }: {
+      snippet?: Snippet;
+      title?: string;
+      hit?: TextHit;
+      copyOf?: string;
+    } = {},
   ) {
     if (snippet?.bookmarkId) {
       const existing = tabs.find((a) => a.bookmarkId === snippet.bookmarkId);
       if (existing) {
-        select(existing);
+        select(existing, hit);
         return;
       }
     }
@@ -261,16 +276,44 @@ function App() {
         (snippet?.bookmarkId ? snippet.label : "콘솔 " + ++count.current),
       priorIssue: snippet?.issue,
       bookmarkId: snippet?.bookmarkId,
+      copyOf,
       limit,
       text: query ?? defaultQuery(c, target?.object),
     };
     setTabs((prev) => [...prev, item]);
-    select(item);
+    select(item, hit);
   }
-  function openSnippet(s: Snippet, separate = false) {
-    if (separate)
-      return openConsole(s, s.query, s.limit, undefined, s.label + " · 사본");
-    openConsole(s, s.query, s.limit, s);
+  function consoleTitle(target: Target, title: string, copy = false) {
+    const used = new Set(
+      tabs
+        .filter(
+          (t) =>
+            !t.object && t.id === target.id && t.database === target.database,
+        )
+        .map((t) => t.title),
+    );
+    if (!copy && !used.has(title)) return title;
+    const base = title + " · 사본";
+    let label = base;
+    for (let n = 2; used.has(label); n++) label = base + " " + n;
+    return label;
+  }
+  function openSnippet(s: Snippet, hit?: TextHit) {
+    if (!profile(s.id)) return;
+    const original =
+      s.bookmarkId && tabs.find((t) => t.bookmarkId === s.bookmarkId);
+    // Opening a stored version must use its own query AND limit. Keep a
+    // modified original and any edited copy intact.
+    if (original && dirty[original.uid]) {
+      const copy = currentSnapshot(tabs, s, dirty);
+      if (copy) return select(copy, hit);
+      return openConsole(s, s.query, s.limit, {
+        title: consoleTitle(s, s.label, true),
+        copyOf: s.bookmarkId,
+        hit,
+      });
+    }
+    openConsole(s, s.query, s.limit, { snippet: s, hit });
   }
   function searchTree() {
     setPanel("tree");
@@ -702,6 +745,7 @@ function App() {
           <SnippetList
             key={panel}
             tabs={tabs}
+            dirty={dirty}
             history={panel === "history"}
             entries={panel === "history" ? history : saved}
             profile={profile}
@@ -763,6 +807,7 @@ function App() {
                 t={t}
                 p={c}
                 active={active === t.uid}
+                queryHit={queryJump?.uid === t.uid ? queryJump.hit : undefined}
                 theme={theme}
                 autoAssist={autoAssist}
                 objects={metadata.catalog.get(c)?.objects.get(t.database)}
@@ -813,6 +858,7 @@ function App() {
                             ...a,
                             title: s.label,
                             priorIssue: undefined,
+                            copyOf: undefined,
                             bookmarkId,
                             text: s.query,
                             limit: s.limit,
@@ -967,17 +1013,9 @@ function App() {
           catalog={metadata.catalog}
           close={() => setCopySource(undefined)}
           open={(target, text, limit, title) => {
-            const used = tabs.filter(
-              (t) =>
-                !t.object &&
-                t.id === target.id &&
-                t.database === target.database,
-            );
-            const base = title + " · 사본";
-            let label = title;
-            for (let n = 1; used.some((t) => t.title === label); n++)
-              label = n === 1 ? base : base + " " + n;
-            openConsole(target, text, limit, undefined, label);
+            openConsole(target, text, limit, {
+              title: consoleTitle(target, title),
+            });
           }}
         />
       )}
@@ -1018,7 +1056,7 @@ function App() {
             },
             ...(tab &&
             !tab.object &&
-            (switching.get(tab.uid) ?? tab.text)?.trim()
+            (switching.get(tab.uid)?.text ?? tab.text)?.trim()
               ? [
                   {
                     icon: CopyPlus,
@@ -1250,6 +1288,7 @@ function Guide({ close }: { close: () => void }) {
             Tab: "제안 적용 · 다음 입력 위치",
             "⌘ ↵": "쿼리 실행 · 편집 중 변경 비교",
             "⌘ S": "쿼리 저장",
+            "⇧ ⌘ S": "쿼리 사본 저장",
             "⌘ W": "탭 닫기",
             "⌘ C": "선택한 셀 복사",
           }).map(([k, v]) => (
@@ -1289,6 +1328,11 @@ function Guide({ close }: { close: () => void }) {
           수정하거나 삭제하려면 기본 키가 필요합니다.
         </p>
         <h3>콘솔</h3>
+        <p>
+          {shortcut("⌘P")}로 쿼리 본문을 찾으면 일치하는 위치로 이동합니다. 다른
+          DB에서 비교하려면 ‘다른 연결에서 열기’를 누르세요. 새 콘솔에서 대상을
+          확인한 뒤 직접 실행할 수 있습니다.
+        </p>
         <p>
           입력 중에 나타나는 제안을 ↑ ↓로 고르고 Tab 또는 Enter로 적용하세요.
           Esc로 목록을 닫고 {shortcut("⌘J")}로 다시 열 수 있습니다. SQL은 테이블

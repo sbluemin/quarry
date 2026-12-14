@@ -1,4 +1,22 @@
-import type { Output } from "./core";
+import type { Output, Snippet, Tab } from "./core";
+
+export function currentSnapshot(
+  tabs: Tab[],
+  saved: Snippet,
+  dirty: Record<string, boolean>,
+) {
+  return saved.bookmarkId
+    ? tabs.find(
+        (t) =>
+          t.copyOf === saved.bookmarkId &&
+          !dirty[t.uid] &&
+          t.id === saved.id &&
+          t.database === saved.database &&
+          t.limit === saved.limit &&
+          t.text === saved.query,
+      )
+    : undefined;
+}
 
 // Only the command and its small receipt live in history. Never retain rows
 // or documents after their result tab has closed.

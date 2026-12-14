@@ -760,6 +760,18 @@ export const Grid = memo(function Grid({
       return;
     }
     if (!selection || copyShortcut(e)) return;
+    if (
+      edit &&
+      e.key === "F2" &&
+      !mod &&
+      !e.altKey &&
+      !e.shiftKey &&
+      !e.nativeEvent.isComposing
+    ) {
+      e.preventDefault();
+      edit();
+      return;
+    }
     if (e.key === " " && e.shiftKey) {
       e.preventDefault();
       select(extend({ row, col: 0 }, { row, col: columns.length - 1 }));
@@ -1271,6 +1283,7 @@ export const Grid = memo(function Grid({
                   <button role="menuitem" onClick={edit}>
                     <Pencil size={14} />
                     선택 항목 편집
+                    <kbd aria-hidden="true">F2</kbd>
                   </button>
                 )}
               </>

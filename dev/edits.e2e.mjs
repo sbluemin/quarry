@@ -1,0 +1,99 @@
+import { randomBytes } from "node:crypto";
+import { test, expect } from "./ui-fixture.mjs";
+
+test.use({ viewport: { width: 1024, height: 680 } });
+const btn = (root, name) => root.getByRole("button", { name, exact: true });
+const work = (page) => page.locator(".workspace:not([hidden])");
+const dialog = (page) => page.getByRole("dialog").last();
+const cell = (w, name) =>
+  w.getByRole("gridcell", { name, exact: true }).first();
+const field = (d, name) => d.getByRole("textbox", { name, exact: true });
+
+async function table(page, bridge, engine, name) {
+  const p = (await bridge.invoke("add_demos")).find(
+    (item) => item.engine === engine,
+  );
+  const run = (query) =>
+    bridge.invoke("run", {
+      id: p.id,
+      request: {
+        action: "execute",
+        database: p.database,
+        confirmed: true,
+        query,
+      },
+    });
+  await page.goto("/");
+  const tree = page.locator(".tree");
+  await btn(tree, p.name).click();
+  await btn(tree, name).click();
+  const w = work(page);
+  await w.getByRole("gridcell").first().waitFor();
+  return { w, run };
+}
+
+test("선택한 열에서 바로 수정하고 Esc와 저장 후 같은 표에서 탐색한다", async ({
+  page,
+  bridge,
+}) => {
+  const { w, run } = await table(page, bridge, "mysql", "products");
+  const sku = "UI-" + randomBytes(8).toString("hex");
+  const where = "sku = '" + sku + "'";
+  await run(
+    "INSERT INTO products (sku,name,price,stock) VALUES ('" +
+      sku +
+      "','판매 중',45.70,17)",
+  );
+  try {
+    const filter = w.getByLabel("필터 조건");
+    await filter.fill(where);
+    await filter.press("Enter");
+    await cell(w, "17").click();
+    const grid = w.getByRole("grid"),
+      d = dialog(page);
+    await grid.press("F2");
+    await expect(field(d, "stock")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(grid).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await btn(w, "선택 항목 편집").click();
+    await expect(field(d, "price")).toBeFocused();
+    await page.keyboard.insertText("78.40");
+    await btn(d, "변경 비교").click();
+    await expect(d.locator(".comparison")).toContainText("78.40");
+    await btn(d, "변경 저장").click();
+    await expect(cell(w, "78.40")).toBeVisible();
+    await expect(grid).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(w.locator(".current-cell")).toHaveText("17");
+    expect(
+      (await run("SELECT price,stock FROM products WHERE " + where)).rows,
+    ).toEqual([["78.40", 17]]);
+  } finally {
+    await run("DELETE FROM products WHERE " + where);
+  }
+});
+
+test("맨 끝의 NULL 필드와 잠긴 기본 키에서 편집을 시작한다", async ({
+  page,
+  bridge,
+}) => {
+  const { w } = await table(page, bridge, "mariadb", "orders");
+  await cell(w, "Q-10012").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("F2");
+  const d = dialog(page);
+  await expect(field(d, "note")).toBeFocused();
+  await expect(field(d, "note")).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("F2");
+  await expect(field(d, "order_no")).toBeFocused();
+  await expect(btn(d, "변경 저장")).toBeDisabled();
+  await page.keyboard.insertText("임시 주문");
+  await page.keyboard.press("Escape");
+  await btn(dialog(page), "변경 버리기").click();
+  await expect(w.getByRole("grid")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(w.locator(".current-cell")).toHaveText("Q-10012");
+});

@@ -1,4 +1,11 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   ArrowLeft,
   Braces,
@@ -119,6 +126,7 @@ function SqlFields({
           original.length > 80;
         const props = {
           "aria-label": label,
+          "data-edit-column": i,
           value: cell.mode === "value" ? cell.text : "",
           placeholder:
             cell.mode === "null"
@@ -612,6 +620,22 @@ export function EditDialog({
   done: (object: DbObject) => void;
 }) {
   const [edit, setEdit] = useState(initial);
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const root = form.current;
+    if (!root || initial.mode === "delete") return;
+    const field =
+      root.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `[data-edit-column="${initial.column}"]`,
+      ) ??
+      root.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        "[data-edit-column], .edit-document textarea, .edit-redis :is(input,textarea):not([readonly])",
+      );
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    field.closest(".edit-column")?.scrollIntoView({ block: "nearest" });
+    if (field.hasAttribute("data-edit-column")) field.select();
+  }, [initial]);
   const [conflict, setConflict] = useState<Conflict>();
   const [stale, setStale] = useState(false);
   const { mode, target } = edit;
@@ -761,6 +785,7 @@ export function EditDialog({
     <>
       <Modal title={title} close={dismiss} wide={!deleting && !isRedis}>
         <form
+          ref={form}
           className="edit-dialog"
           data-unsaved={dirty || busy}
           onChange={() => setError("")}

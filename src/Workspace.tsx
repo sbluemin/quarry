@@ -428,6 +428,9 @@ export function Workspace(props: Props) {
   const canInsert = canWrite && ready && (!isRedis || kind !== "string");
   function change(mode: Edit["mode"], selected = true) {
     if (!object) return;
+    // Native dialogs restore the element focused at showModal(), even when
+    // the toolbar or a transient context menu initiated the edit.
+    if (selected && row && view === "grid") focusGrid();
     edit({
       mode,
       target: {
@@ -436,6 +439,7 @@ export function Workspace(props: Props) {
         object: { ...object, kind: kind! },
       },
       columns: data.columns,
+      column: selected ? sel?.col : undefined,
       row: selected ? row : undefined,
       doc: sel && isMongo && selected ? out?.documents[sel.row] : undefined,
       ttl: metadata?.ttl as number | undefined,
@@ -1057,7 +1061,13 @@ export function Workspace(props: Props) {
                 </button>
               )}
               <IconBtn
-                title={!hasKey && out ? "기본 키가 없습니다" : "선택 항목 편집"}
+                title={
+                  !hasKey && out ? "기본 키가 없습니다" : "선택 항목 편집 (F2)"
+                }
+                aria-label={
+                  !hasKey && out ? "기본 키가 없습니다" : "선택 항목 편집"
+                }
+                aria-keyshortcuts="F2"
                 disabled={!canEdit}
                 onClick={() => change("update")}
               >

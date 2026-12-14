@@ -128,6 +128,20 @@ function App() {
   const [connection, setConnection] = useState<Profile>();
   const [addingTo, setAddingTo] = useState("");
   const [edit, setEdit] = useState<Edit>();
+  const editOrigin = useRef<HTMLElement | null>(null);
+  function openEdit(next: Edit) {
+    const active = document.activeElement;
+    editOrigin.current = active instanceof HTMLElement ? active : null;
+    setEdit(next);
+  }
+  useLayoutEffect(() => {
+    if (edit) return;
+    // Closing the discard prompt and the editor together bypasses native focus restoration.
+    const origin = editOrigin.current;
+    editOrigin.current = null;
+    if (origin?.isConnected && document.activeElement === document.body)
+      origin.focus({ preventScroll: true });
+  }, [edit]);
   const [switching, setSwitching] = useState(false);
   const [mcp, setMcp] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -605,7 +619,7 @@ function App() {
             }}
             revision={revision}
             addKey={(target) =>
-              setEdit({ target, mode: "insert", columns: [] })
+              openEdit({ target, mode: "insert", columns: [] })
             }
           />
           <button
@@ -684,7 +698,7 @@ function App() {
                 objects={metadata.catalog.get(c)?.objects.get(t.database)}
                 pageSize={t.browse?.limit ?? t.limit ?? pageSize}
                 revision={refresh.key === objectKey(t) ? refresh.seq : 0}
-                edit={setEdit}
+                edit={openEdit}
                 notify={notify}
                 openConsole={openConsole}
                 openRelated={open}

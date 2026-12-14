@@ -128,6 +128,7 @@ export type Edit = {
   mode: "insert" | "update" | "delete" | "ttl";
   target: Target;
   columns: Column[];
+  column?: number;
   row?: unknown[];
   doc?: Doc;
   ttl?: number;

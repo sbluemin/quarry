@@ -124,7 +124,7 @@ test("MongoDB · 겹치는 필드만 선택하고 다른 사용자의 추가·�
     await button(dlg, /현재 DB.*sent/).click();
     await button(dlg, "편집에 반영").click();
     const merged = { ...latest, count: 15 };
-    expect(JSON.parse(await input.inputValue())).toEqual(merged);
+    expect(JSON.parse(await input.innerText())).toEqual(merged);
     await button(dlg, "변경 저장").click();
     await expect(dlg).toHaveCount(0);
     const read = await run("browse", { filter: JSON.stringify(key) });

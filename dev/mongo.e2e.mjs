@@ -78,6 +78,61 @@ test("MongoDB · 페이지 이동, 문서 필터, 인덱스, 집계 콘솔", asy
   await expect(workspace.locator(".result-count")).toHaveText("1행");
 });
 
+test("MongoDB · 문서 편집기에서 중복 키와 잘못된 쉼표를 고쳐 비교한다", async ({
+  page,
+  bridge,
+}) => {
+  const { workspace: w, profile } = await openOrders(page, bridge);
+  await w.getByRole("gridcell", { name: "Q-10012", exact: true }).click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("F2");
+  const d = page.getByRole("dialog", { name: "문서 수정" });
+  const editor = d.getByLabel("Extended JSON");
+  await expect(editor).toBeFocused();
+  await expect(editor.locator(".cm-activeLine")).toContainText('"status"');
+  // CodeMirror only mounts the visible lines of a long document.
+  const {
+    documents: [original],
+  } = await bridge.invoke("run", {
+    id: profile.id,
+    request: {
+      action: "browse",
+      object: "orders",
+      database: profile.database,
+      filter: JSON.stringify({ orderNo: "Q-10012" }),
+      limit: 1,
+    },
+  });
+  const draft = { ...original, quantity: 4 };
+  const compact = JSON.stringify(draft);
+  const start = compact.slice(0, -1);
+  const format = d.getByRole("button", { name: "정렬" });
+  await editor.fill(start + ',\n"quantity":5}');
+  await format.click();
+  await expect(d.getByRole("alert")).toContainText(
+    '2행 · 같은 객체에 "quantity"',
+  );
+  await expect(editor).toBeFocused();
+  expect(await page.evaluate(() => getSelection().toString())).toBe(
+    '"quantity"',
+  );
+  await editor.fill(start + ",}");
+  await d.getByRole("button", { name: "변경 비교" }).click();
+  await expect(d.getByRole("alert")).toContainText("쉼표");
+  await editor.fill(JSON.stringify(original));
+  await editor.press("Meta+Enter");
+  await expect(d.getByRole("alert")).toContainText("변경된 값이 없습니다");
+  await editor.fill(compact);
+  await format.click();
+  await editor.press("Meta+Enter");
+  await expect(d.locator(".comparison")).toContainText("quantity");
+  await page.keyboard.press("Escape");
+  await expect(editor).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "변경 버리기" }).click();
+  await expect(w.getByRole("grid")).toBeFocused();
+});
+
 test("MongoDB · Extended JSON 문서 추가, 수정, 삭제", async ({
   page,
   bridge,
@@ -118,7 +173,7 @@ test("MongoDB · Extended JSON 문서 추가, 수정, 삭제", async ({
     await workspace.getByRole("button", { name: "선택 항목 편집" }).click();
     const edit = page.getByRole("dialog", { name: "문서 수정" });
     const field = edit.getByLabel("Extended JSON");
-    expect(JSON.parse(await field.inputValue())).toEqual(doc);
+    expect(JSON.parse(await field.innerText())).toEqual(doc);
     await field.fill(JSON.stringify({ ...doc, _id: "invalid" }));
     await edit.getByRole("button", { name: "변경 저장" }).click();
     await expect(edit.getByRole("alert")).toContainText(

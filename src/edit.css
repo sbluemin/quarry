@@ -190,7 +190,7 @@
   align-items: center;
   justify-content: space-between;
 }
-.edit-dialog label {
+.edit-dialog label:not(:where(.cm-panel label)) {
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -198,11 +198,19 @@
   font-size: 12px;
   font-weight: 550;
 }
-.edit-dialog .edit-document textarea {
+.edit-dialog .edit-document .quarry-editor {
   margin: 6px 0;
-  height: clamp(220px, 39vh, 480px);
-  tab-size: 2;
-  background: var(--panel);
+  height: clamp(224px, 44vh, 520px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.edit-dialog .edit-document .quarry-editor:focus-within {
+  border-color: var(--focus);
+}
+.edit-dialog .edit-json-tools > span {
+  font-size: 12px;
+  font-weight: 550;
 }
 .edit-dialog .edit-redis {
   display: grid;

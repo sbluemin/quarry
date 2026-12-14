@@ -37,6 +37,7 @@ import { errorRange, type FailedQuery } from "./query-error";
 import "./editor.css";
 
 export type EditorHandle = {
+  focusRange: (range: { anchor: number; head?: number }) => void;
   selection: () => string;
   selectionStart: () => number;
   focusError: (error: string, failed?: FailedQuery) => void;
@@ -61,8 +62,9 @@ type Props = {
   };
   run: (selectedOrFull: string) => void;
   api: RefObject<EditorHandle | null>;
-  catalog: AssistCatalog;
-  autoAssist: boolean;
+  catalog?: AssistCatalog;
+  autoAssist?: boolean;
+  documentMode?: boolean;
   theme: string;
 };
 
@@ -141,7 +143,8 @@ export function Editor({
   run,
   api,
   catalog,
-  autoAssist,
+  autoAssist = false,
+  documentMode,
   theme,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -188,8 +191,12 @@ export function Editor({
         ),
         Prec.highest(
           keymap.of([
-            { key: "Mod-j", run: showAssist },
-            { key: "Ctrl-Space", run: showAssist },
+            ...(documentMode
+              ? []
+              : [
+                  { key: "Mod-j", run: showAssist },
+                  { key: "Ctrl-Space", run: showAssist },
+                ]),
             { key: "Mod-Enter", run: submit },
             { key: "Tab", run: acceptCompletion },
             { key: "Tab", run: nextSnippetField, shift: prevSnippetField },
@@ -241,7 +248,7 @@ export function Editor({
                             ),
                         },
                       ]),
-                  indentWithTab,
+                  ...(documentMode ? [] : [indentWithTab]),
                 ]),
               ),
             ],
@@ -251,7 +258,11 @@ export function Editor({
         darkMode.of([]),
         EditorState.tabSize.of(2),
         EditorView.contentAttributes.of({
-          "aria-label": filter ? "필터 조건" : "쿼리 편집기",
+          "aria-label": documentMode
+            ? "Extended JSON"
+            : filter
+              ? "필터 조건"
+              : "쿼리 편집기",
           "aria-multiline": String(!filter),
           spellcheck: "false",
           autocapitalize: "off",
@@ -300,6 +311,7 @@ export function Editor({
 
   // Explorer refreshes must not reset the editor's cursor, history or scroll.
   useLayoutEffect(() => {
+    if (!catalog) return;
     // A table temporarily clears the grid during reloads. Keep its last
     // schema available while editing a failed or empty filter.
     if (filter?.columns.length) knownColumns.current = filter.columns;
@@ -332,6 +344,19 @@ export function Editor({
   useImperativeHandle(
     api,
     () => ({
+      focusRange: (range) => {
+        const view = editor.current;
+        if (
+          !view ||
+          Math.max(range.anchor, range.head ?? 0) > view.state.doc.length
+        )
+          return;
+        view.dispatch({
+          selection: range,
+          effects: EditorView.scrollIntoView(range.anchor, { y: "center" }),
+        });
+        view.focus();
+      },
       selection: () => (editor.current ? selection(editor.current) : ""),
       selectionStart: () => {
         const range = editor.current?.state.selection.main;

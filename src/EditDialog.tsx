@@ -40,6 +40,12 @@ import { ConflictReview } from "./ConflictReview";
 import { shortcut } from "./platform";
 import { invalidInput } from "./sql-input";
 import { QueryError } from "./QueryError";
+import { Editor, type EditorHandle } from "./Editor";
+import {
+  DocumentIssue,
+  documentPosition,
+  parseDocument,
+} from "./documentInput";
 import "./edit.css";
 
 type Set<T> = Dispatch<SetStateAction<T>>;
@@ -210,81 +216,6 @@ function SqlFields({
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function parseDocument(source: string): Doc {
-  let doc;
-  try {
-    doc = JSON.parse(source, (_key, value) => {
-      if (
-        typeof value === "number" &&
-        (!Number.isFinite(value) ||
-          (Number.isInteger(value) && !Number.isSafeInteger(value)))
-      ) {
-        throw new Error(
-          "큰 정수는 $numberLong, 고정 소수점은 $numberDecimal 형식으로 입력하세요.",
-        );
-      }
-      return value;
-    });
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    const position = /position (\d+)/.exec(error.message);
-    const line = position
-      ? source.slice(0, Number(position[1])).split("\n").length
-      : undefined;
-    throw new Error(
-      (line ? line + "번째 줄의 " : "") +
-        "JSON 문법을 확인하세요.\n" +
-        error.message,
-    );
-  }
-  if (doc === null || Array.isArray(doc) || typeof doc !== "object")
-    throw new Error("JSON 객체 하나를 입력하세요.");
-  return doc;
-}
-
-function DocumentField({
-  edit,
-  source,
-  setSource,
-  setError,
-}: {
-  edit: Edit;
-  source: string;
-  setSource: Set<string>;
-  setError: Set<string>;
-}) {
-  const format = () => {
-    try {
-      setSource(pretty(parseDocument(source)));
-      setError("");
-    } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
-    }
-  };
-  return (
-    <div className="edit-document">
-      <div className="edit-json-tools">
-        <label htmlFor="edit-doc">Extended JSON</label>
-        <button className="plain" type="button" onClick={format}>
-          <Braces size={15} />
-          정렬
-        </button>
-      </div>
-      <textarea
-        id="edit-doc"
-        spellCheck={false}
-        value={source}
-        onChange={(e) => setSource(e.target.value)}
-      />
-      <p className="edit-hint">
-        {edit.mode === "insert"
-          ? "_id를 생략하면 MongoDB가 자동으로 생성합니다."
-          : "_id는 유지하세요. 저장하면 문서 전체를 교체합니다."}
-      </p>
     </div>
   );
 }
@@ -655,6 +586,7 @@ export function EditDialog({
 }) {
   const [edit, setEdit] = useState(initial);
   const form = useRef<HTMLFormElement>(null);
+  const documentEditor = useRef<EditorHandle>(null);
   const [search, setSearch] = useState("");
   const [review, setReview] = useState<Difference[]>();
   const lastInput = useRef<HTMLElement | null>(null);
@@ -669,6 +601,18 @@ export function EditDialog({
       return;
     }
     const { column } = jump;
+    if (documentEditor.current) {
+      if (column != null) {
+        const pos = documentPosition(
+          pretty(initial.doc),
+          initial.columns[column]?.name,
+        );
+        if (pos) return documentEditor.current.focusRange(pos);
+      }
+      if (initial.mode === "insert" && !lastInput.current)
+        return documentEditor.current.focusRange({ anchor: 4 });
+      return documentEditor.current.focus();
+    }
     if (column == null && lastInput.current?.isConnected) {
       lastInput.current.focus();
       return;
@@ -678,7 +622,7 @@ export function EditDialog({
         `[data-edit-column="${column}"]`,
       ) ??
       root.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-        "[data-edit-column], .edit-document textarea, .edit-redis :is(input,textarea):not([readonly])",
+        "[data-edit-column], .edit-redis :is(input,textarea):not([readonly])",
       );
     if (!field) return;
     field.focus({ preventScroll: true });
@@ -720,6 +664,17 @@ export function EditDialog({
     }),
   );
   const [source, setSource] = useState(originalSource);
+  function formatDocument() {
+    try {
+      setSource(pretty(parseDocument(source)));
+      setError("");
+      documentEditor.current?.focus();
+    } catch (err) {
+      if (err instanceof DocumentIssue)
+        documentEditor.current?.focusRange(err.range);
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
   const [state, setState] = useState(originalState);
   const noun = isRedis ? "키" : isSql ? "행" : "문서";
   const addingMember =
@@ -806,6 +761,8 @@ export function EditDialog({
           const doc = parseDocument(source);
           if (mode === "update" && pretty(doc._id) !== pretty(edit.doc?._id))
             throw new Error("_id는 변경할 수 없습니다.");
+          if (mode === "update" && pretty(doc) === originalSource)
+            throw new Error("공백을 제외하면 변경된 값이 없습니다.");
           request.data = doc;
         }
         if (preview) {
@@ -823,6 +780,8 @@ export function EditDialog({
       done(object, out.insertedKey);
     } catch (err) {
       setBusy(false);
+      if (err instanceof DocumentIssue)
+        documentEditor.current?.focusRange(err.range);
       if (isConflict(err) && sent) {
         setStale(true);
         setReview(undefined);
@@ -931,12 +890,38 @@ export function EditDialog({
                   invalid={invalid}
                 />
               ) : (
-                <DocumentField
-                  edit={edit}
-                  source={source}
-                  setSource={setSource}
-                  setError={setError}
-                />
+                <div className="edit-document" inert={busy}>
+                  <div className="edit-json-tools">
+                    <span>Extended JSON</span>
+                    <button
+                      className="plain"
+                      type="button"
+                      onClick={formatDocument}
+                    >
+                      <Braces size={15} />
+                      정렬
+                    </button>
+                  </div>
+                  <Editor
+                    engine="mongodb"
+                    documentMode
+                    value={source}
+                    onChange={(text) => {
+                      setSource(text);
+                      setError("");
+                    }}
+                    run={() => {
+                      if (dirty && !review) void submit(true);
+                    }}
+                    api={documentEditor}
+                    theme={document.documentElement.dataset.theme ?? "light"}
+                  />
+                  <p className="edit-hint">
+                    {edit.mode === "insert"
+                      ? "_id를 생략하면 MongoDB가 자동으로 생성합니다."
+                      : "_id는 유지하세요. 저장하면 문서 전체를 교체합니다."}
+                  </p>
+                </div>
               )}
             </fieldset>
           </section>

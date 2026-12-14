@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { CircleAlert, Copy, RefreshCw, Settings2 } from "lucide-react";
 import { copy, engines, type Profile } from "./core";
 import type { ConnectionIssue } from "./connection-error";
+import { TreeLabel } from "./SectionControls";
 import { IconBtn } from "./ui";
 import "./tree-issue.css";
 
@@ -49,6 +50,15 @@ export function TreeIssue({
     const el = bubble.current!;
     const tree = button.closest(".source-tree");
     const openedAt = tree?.scrollTop;
+    // Show the target only when it was truncated, including names whose
+    // environment suffix is kept visible by TreeLabel.
+    const names = button
+      .closest(".treeline")
+      ?.querySelectorAll(".node > .ell, .node > .ell > span");
+    const target = el.querySelector<HTMLElement>(".tree-issue-target")!;
+    target.hidden = !Array.from(names ?? []).some(
+      (node) => node.scrollWidth > node.clientWidth,
+    );
     const rect = button.getBoundingClientRect();
     el.style.left =
       Math.min(rect.right + 8, innerWidth - el.offsetWidth - 8) + "px";
@@ -163,6 +173,9 @@ export function TreeIssue({
               }
             }}
           >
+            <span className="tree-issue-target" hidden>
+              <TreeLabel name={database || profile.name} />
+            </span>
             <header>
               <strong>{title}</strong>
               <small>

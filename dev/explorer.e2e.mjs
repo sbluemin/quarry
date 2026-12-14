@@ -450,6 +450,54 @@ for (const action of ["databases", "objects"]) {
   );
 }
 
+test("탐색기 · 읽기 전용 연결의 오류와 이름을 함께 읽고 필요한 동작은 메뉴에서 찾는다", async ({
+  page,
+  bridge,
+}) => {
+  const demos = await bridge.invoke("add_demos");
+  const name = "MySQL QA 1045";
+  const profile = {
+    ...demos.find((p) => p.engine === "mysql"),
+    name,
+    readOnly: true,
+  };
+  const invoke = bridge.invoke;
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "startup") return [[profile], false];
+    if (cmd === "run")
+      throw Error("ERROR 1045 (28000): Access denied for test user");
+    return invoke(cmd, args);
+  };
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await page.goto("/");
+  const tree = page.locator(".source-tree");
+  const row = tree.getByRole("button", { name, exact: true });
+  const marker = tree.locator(".issue-trigger");
+  const tooltip = page.getByRole("tooltip");
+  await row.click();
+  await expect(marker).toHaveCount(1);
+  await marker.hover();
+  await expect(tooltip).toBeVisible();
+  const label = row.locator(".section-label > span").first();
+  expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await expect(tooltip.locator(".tree-issue-target")).toBeHidden();
+  const menu = tree.getByRole("button", { name: name + " 연결 메뉴" });
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "콘솔 열기" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "연결 설정" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("separator", { name: "사이드바 너비" }).press("Home");
+  await marker.hover();
+  if (await label.evaluate((el) => el.scrollWidth > el.clientWidth)) {
+    await expect(tooltip.locator(".tree-issue-target")).toBeVisible();
+    await expect(tooltip.locator(".tree-issue-target")).toHaveText(name);
+  }
+  await marker.click();
+  await expect(page.getByRole("dialog")).toContainText("ERROR 1045");
+});
+
 test("탐색기 · DB마다 다른 오류의 원문을 보존하고 해당 DB만 다시 조회", async ({
   page,
   bridge,

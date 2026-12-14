@@ -13,6 +13,21 @@
 .source-tree .issue-trigger:is(:hover, [aria-expanded="true"]) {
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
+/* On a failed row the menu and the issue dialog already offer these actions. */
+@container sources (max-width: 320px) {
+  .source-tree
+    .source-row
+    .tree-issue-anchor
+    + .tree-tools
+    .iconbtn:not(.arrange),
+  .source-tree
+    .branch
+    .tree-issue-anchor
+    + .tree-tools
+    :is(.db-console, .db-refresh) {
+    display: none;
+  }
+}
 .tree-issue {
   position: fixed;
   z-index: 7;
@@ -49,6 +64,12 @@
   margin-left: auto;
   color: var(--muted);
   font: 11px var(--mono);
+}
+.tree-issue-target:not([hidden]) {
+  display: flex;
+  margin-bottom: 5px;
+  color: var(--muted);
+  line-height: 1.4;
 }
 .tree-issue p {
   display: -webkit-box;

@@ -5,8 +5,8 @@ use std::{os::windows::ffi::OsStrExt, ptr::null};
 use windows_sys::Win32::{
     Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS},
     System::RestartManager::{
-        CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources,
-        RmStartSession,
+        CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmCritical, RmEndSession, RmGetList,
+        RmRegisterResources, RmStartSession,
     },
 };
 
@@ -18,6 +18,20 @@ impl Drop for Session {
             RmEndSession(self.0);
         }
     }
+}
+
+fn blocks_update(info: &RM_PROCESS_INFO) -> bool {
+    if info.Process.dwProcessId == std::process::id() {
+        return false;
+    }
+    // On Windows on Arm the translation cache holds the x64 image until
+    // Quarry exits. It appears alongside us even with no other Quarry open.
+    let service = info
+        .strServiceShortName
+        .iter()
+        .copied()
+        .take_while(|c| *c != 0);
+    !(info.ApplicationType == RmCritical && service.eq("XtaCache".encode_utf16()))
 }
 
 pub(super) fn ensure_unused() -> Result<()> {
@@ -40,14 +54,48 @@ pub(super) fn ensure_unused() -> Result<()> {
     {
         return Err(Failure::Install);
     }
-    // Only this process is allowed. We don't need names or a second call
-    // when more than one process is using the file.
-    let mut info = RM_PROCESS_INFO::default();
-    let (mut needed, mut count, mut reasons) = (0, 1, 0);
-    // SAFETY: count matches the single initialized record passed to RmGetList.
-    match unsafe { RmGetList(session.0, &mut needed, &mut count, &mut info, &mut reasons) } {
-        ERROR_SUCCESS if count == 0 || info.Process.dwProcessId == std::process::id() => Ok(()),
+    // Room for this process plus the OS translation service. Any additional
+    // owner (including an MCP client) blocks the passive installer.
+    let mut owners = [RM_PROCESS_INFO::default(); 2];
+    let (mut needed, mut count, mut reasons) = (0, owners.len() as u32, 0);
+    // SAFETY: count is the number of initialized records in owners.
+    match unsafe {
+        RmGetList(
+            session.0,
+            &mut needed,
+            &mut count,
+            owners.as_mut_ptr(),
+            &mut reasons,
+        )
+    } {
+        ERROR_SUCCESS if !owners[..count as usize].iter().any(blocks_update) => Ok(()),
         ERROR_MORE_DATA | ERROR_SUCCESS => Err(Failure::InUse),
         _ => Err(Failure::Install),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_current_app_and_the_translation_service_can_release_together() {
+        let mut owner = RM_PROCESS_INFO::default();
+        owner.Process.dwProcessId = std::process::id();
+        assert!(!blocks_update(&owner));
+        owner.Process.dwProcessId = 0;
+        assert!(blocks_update(&owner));
+        for (slot, c) in owner
+            .strServiceShortName
+            .iter_mut()
+            .zip("XtaCache".encode_utf16())
+        {
+            *slot = c;
+        }
+        assert!(blocks_update(&owner));
+        owner.ApplicationType = RmCritical;
+        assert!(!blocks_update(&owner));
+        owner.strServiceShortName[8] = b'2' as u16;
+        assert!(blocks_update(&owner));
     }
 }

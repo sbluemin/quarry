@@ -35,6 +35,7 @@ import {
   Minimize2,
   ListFilter,
   ListStart,
+  ListVideo,
   TextSelect,
   LockKeyhole,
   PenLine,
@@ -140,6 +141,7 @@ type QuerySnapshot = {
   source: string;
   limit: number;
   from?: number;
+  statementLines?: string;
   confirmed?: boolean;
 };
 type View = "grid" | "json" | "chart" | "structure";
@@ -817,12 +819,13 @@ export function Workspace(props: Props) {
       }
     }
   }
-  function execute(query: string) {
+  function execute(query: string, statement?: { from: number; lines: string }) {
     submit({
       query,
       source: text,
       limit,
-      from: editor.current?.selectionStart(),
+      from: statement?.from ?? editor.current?.selectionStart(),
+      statementLines: statement?.lines,
     });
   }
   // The editor remains usable during a request. Confirm exactly the text and
@@ -1251,6 +1254,20 @@ export function Workspace(props: Props) {
                     <kbd>{shortcut("⌘ ↵")}</kbd>
                   </button>
                 )}
+                {isSql && (
+                  <button
+                    className="plain run-statement"
+                    disabled={!!job || !text.trim()}
+                    aria-label="현재 문장 실행"
+                    aria-keyshortcuts="Alt+Enter"
+                    title={shortcut("커서가 있는 SQL 문장 실행 (⌥↵)")}
+                    onClick={() => editor.current?.runStatement()}
+                  >
+                    <ListVideo size={16} />
+                    <span>문장 실행</span>
+                    <kbd>{shortcut("⌥↵")}</kbd>
+                  </button>
+                )}
                 <button
                   className="plain assist-trigger"
                   title={shortcut("쿼리 어시스트 열기 (⌘J 또는 Ctrl+Space)")}
@@ -1375,9 +1392,11 @@ export function Workspace(props: Props) {
                 title="이 결과를 만든 명령 확인"
               >
                 <SquareTerminal size={14} />
-                {lastRun.query !== lastRun.source
-                  ? "선택 영역 실행됨"
-                  : "실행문 보기"}
+                {lastRun.statementLines
+                  ? lastRun.statementLines + "줄 실행됨"
+                  : lastRun.query !== lastRun.source
+                    ? "선택 영역 실행됨"
+                    : "실행문 보기"}
               </button>
             )}
             {out && searchButton}

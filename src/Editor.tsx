@@ -25,7 +25,7 @@ import {
   standardKeymap,
 } from "@codemirror/commands";
 import { bracketMatching } from "@codemirror/language";
-import { statementRange } from "./assist/statement";
+import { statementAtCursor, statementRange } from "./assist/statement";
 import { completion } from "./assist/completion";
 import { queryHighlight, languageFor } from "./assist/highlight";
 import type { AssistCatalog } from "./assist/types";
@@ -43,6 +43,7 @@ export type EditorHandle = {
   focusError: (error: string, failed?: FailedQuery) => void;
   selectAll: () => void;
   selectStatement: () => void;
+  runStatement: () => void;
   format: () => Promise<void>;
   focus: () => void;
   focusEnd: () => void;
@@ -60,7 +61,10 @@ type Props = {
     hint: string;
     cancel: () => void;
   };
-  run: (selectedOrFull: string) => void;
+  run: (
+    selectedOrFull: string,
+    statement?: { from: number; lines: string },
+  ) => void;
   api: RefObject<EditorHandle | null>;
   catalog?: AssistCatalog;
   autoAssist?: boolean;
@@ -167,6 +171,15 @@ export function Editor({
   }
   const cancel = filter?.cancel;
   const callbacks = useRef({ run, onChange, cancel, onStatementMiss });
+  function runStatement(v: EditorView) {
+    if (v.composing) return false;
+    closeCompletion(v);
+    const current = statementAtCursor(v.state);
+    v.focus();
+    if (current) callbacks.current.run(current.query, current);
+    else callbacks.current.onStatementMiss?.();
+    return true;
+  }
   useLayoutEffect(() => {
     callbacks.current = { run, onChange, cancel, onStatementMiss };
   }, [run, onChange, cancel, onStatementMiss]);
@@ -239,6 +252,10 @@ export function Editor({
                   ...(redis(engine) || engine === "mongodb"
                     ? []
                     : [
+                        {
+                          key: "Alt-Enter",
+                          run: runStatement,
+                        },
                         {
                           key: "Mod-Shift-l",
                           run: (v: EditorView) =>
@@ -391,6 +408,9 @@ export function Editor({
       },
       assist: () => {
         if (editor.current) showAssist(editor.current);
+      },
+      runStatement: () => {
+        if (editor.current) runStatement(editor.current);
       },
       selectStatement: () => {
         if (editor.current)

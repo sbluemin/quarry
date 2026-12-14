@@ -726,33 +726,42 @@ dialog:has(.switcher) h2 {
   }
 }
 
+.console-actions .run-statement,
 .console-actions .assist-trigger {
   padding-inline: 7px;
   font-size: 12px;
   color: var(--text);
 }
+.console-actions .run-statement svg,
 .console-actions .assist-trigger svg {
   color: var(--accent);
 }
+.console-actions .run-statement kbd,
 .console-actions .assist-trigger kbd {
   margin-left: 3px;
   font: 11px var(--sans);
   color: var(--muted);
 }
-@container (max-width: 825px) {
+@container (max-width: 920px) {
+  .console-actions .run-statement kbd,
   .console-actions .assist-trigger kbd,
   .console-actions .select-statement span {
     display: none;
   }
 }
-@container (max-width: 730px) {
+@container (max-width: 800px) {
   .console-actions > small {
     display: none;
   }
 }
-@container (max-width: 600px) {
+@container (max-width: 700px) {
   .console-actions .assist-trigger span,
   .console-actions kbd {
+    display: none;
+  }
+}
+@container (max-width: 530px) {
+  .console-actions .run-statement span {
     display: none;
   }
 }

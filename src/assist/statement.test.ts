@@ -1,9 +1,36 @@
 import { test, expect } from "vitest";
 import { MariaSQL, MSSQL, MySQL, sql } from "@codemirror/lang-sql";
 import { EditorState } from "@codemirror/state";
-import { statementRange } from "./statement";
+import { statementAtCursor, statementRange } from "./statement";
 
 for (const [name, dialect] of Object.entries({ MySQL, MariaSQL, MSSQL })) {
+  test(
+    name +
+      " only runs the statement under the cursor, with its exact source location",
+    () => {
+      const first = "SELECT ';' AS t; -- 인용 부호";
+      const sql2 = "SELECT COUNT(*)\nFROM orders;";
+      const doc = first + "\n\n-- 주문\n" + sql2 + "\n";
+      const at = (anchor: number, head = anchor) =>
+        statementAtCursor(
+          EditorState.create({
+            doc,
+            selection: { anchor, head },
+            extensions: [sql({ dialect })],
+          }),
+        );
+      expect(at(5)).toEqual({ query: "SELECT ';' AS t;", from: 0, lines: "1" });
+      expect(at(first.length + 1)).toBeUndefined();
+      expect(at(doc.indexOf("주문"))).toBeUndefined();
+      expect(at(5, doc.indexOf("orders"))).toBeUndefined();
+      expect(at(doc.length)).toBeUndefined();
+      expect(at(doc.indexOf("orders"))).toEqual({
+        query: sql2,
+        from: doc.indexOf(sql2),
+        lines: "4–5",
+      });
+    },
+  );
   test(
     name +
       " statement selection handles boundaries, comments and trailing separators",

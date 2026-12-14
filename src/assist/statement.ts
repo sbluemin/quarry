@@ -29,3 +29,23 @@ export function statementRange(state: EditorState) {
   }
   return previous;
 }
+
+// Selecting a statement can suggest a nearby one. Running it must never
+// silently cross a blank line, a comment heading or a multi-statement range.
+export function statementAtCursor(state: EditorState) {
+  const range = statementRange(state);
+  if (!range || state.selection.ranges.length !== 1) return;
+  const { from, to, empty } = state.selection.main;
+  const first = state.doc.lineAt(range.anchor);
+  const last = state.doc.lineAt(range.head);
+  if (from < first.from || to > last.to) return;
+  if (!empty && (from < range.anchor || to > range.head)) return;
+  return {
+    query: state.sliceDoc(range.anchor, range.head),
+    from: range.anchor,
+    lines:
+      first.number === last.number
+        ? String(first.number)
+        : first.number + "–" + last.number,
+  };
+}

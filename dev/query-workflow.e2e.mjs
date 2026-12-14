@@ -316,3 +316,45 @@ test("복제 범위 · 빠른 전환에서 선택한 문장만 가져오거나 �
   await expect(editor).toContainText("refunded");
   expect(sent).toEqual([]);
 });
+
+test("현재 문장 실행 · 앞뒤 SQL과 따옴표, 빈 줄, 확인이 필요한 문장을 구분한다", async ({
+  page,
+  bridge,
+}) => {
+  const invoke = bridge.invoke,
+    sent = [];
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      sent.push(args.request.query);
+    return invoke(cmd, args);
+  };
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const editor = await openMySQL(page);
+  const a = "SELECT 'a;b' AS label;",
+    c = "UPDATE orders SET status = status WHERE 1 = 0;";
+  await replace(page, a + " -- 결제\n\n" + sales("refunded") + "\n" + c);
+  const line = (i) => editor.locator(".cm-line").nth(i);
+  await line(0).click();
+  await editor.press("Alt+Enter");
+  const work = space(page);
+  await expect(work.getByRole("gridcell", { name: "a;b" })).toBeVisible();
+  await expect(button(work, "1줄 실행됨")).toBeVisible();
+  expect(sent).toEqual([a]);
+  await line(1).click();
+  await editor.press("Alt+Enter");
+  await expect(page.getByText(/SQL 문장을 찾지 못했습니다/)).toBeVisible();
+  await line(4).click();
+  await button(work, "현재 문장 실행").click();
+  await expect(work.getByRole("gridcell", { name: "1150800" })).toBeVisible();
+  await expect(editor).toBeFocused();
+  await expect(button(work, "3–7줄 실행됨")).toBeVisible();
+  expect(sent).toEqual([a, sales("refunded")]);
+  await line(7).click();
+  await editor.press("Alt+Enter");
+  const confirm = page.getByRole("dialog");
+  await expect(confirm).toContainText(c);
+  await expect(confirm).not.toContainText("refunded");
+  await button(confirm, "취소").click();
+  await expect(work.getByRole("gridcell", { name: "1150800" })).toBeVisible();
+  expect(sent).toEqual([a, sales("refunded"), c]);
+});

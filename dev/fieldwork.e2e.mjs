@@ -1,0 +1,67 @@
+import { test, expect } from "./ui-fixture.mjs";
+const button = (where, name) =>
+  where.getByRole("button", { name, exact: typeof name === "string" });
+const cell = (where, name) =>
+  where.getByRole("gridcell", { name, exact: true }).first();
+const active = (page) => page.locator(".workspace:not([hidden])");
+async function open(page, bridge, db = "MySQL", table = "orders") {
+  await bridge.invoke("add_demos");
+  await page.goto("/");
+  const src = page
+    .locator(".source")
+    .filter({ has: button(page, "Local " + db) });
+  await button(src, "Local " + db).click();
+  await src.getByTitle(table, { exact: true }).click();
+  const w = active(page);
+  await expect(w.getByRole("gridcell").first()).toBeVisible();
+  return w;
+}
+test.use({ viewport: { width: 1152, height: 720 } });
+test("주문 확인 중 새로고침과 구조 왕복 후 마지막 행, 상세 검색, 수동 너비 유지", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge);
+  const grid = w.getByRole("grid");
+  const header = w.getByRole("columnheader", { name: "order_no" });
+  const resize = header.locator(".resize-col");
+  const pos = await resize.boundingBox();
+  await page.mouse.move(pos.x + pos.width / 2, pos.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(pos.x + 87, pos.y + 10);
+  await page.mouse.up();
+  const width = (await header.boundingBox()).width;
+  expect(width).toBeGreaterThan(150);
+  for (const n of [101, 201]) {
+    await button(w, "다음 페이지").click();
+    await expect(cell(w, "Q-" + (10000 + n))).toBeVisible();
+    expect((await header.boundingBox()).width).toBe(width);
+  }
+  await cell(w, "Q-10201").click();
+  await grid.press("ControlOrMeta+End");
+  const selected = cell(w, "Q-10256");
+  await selected.dblclick();
+  const search = w.getByPlaceholder("필드명 또는 값 찾기");
+  await search.fill("order_no");
+  await selected.click();
+  const before = await grid.evaluate((el) => el.scrollTop);
+  for (const action of ["refresh", "schema"]) {
+    if (action === "refresh") await grid.press("ControlOrMeta+r");
+    else {
+      await button(w, "구조").click();
+      await expect(
+        w.getByRole("columnheader", { name: "열 이름" }),
+      ).toBeVisible();
+      await button(w, "데이터").click();
+    }
+    await expect(w.locator(".current-cell")).toHaveText("Q-10256");
+    await expect(search).toHaveValue("order_no");
+    await expect(selected).toBeInViewport({ ratio: 0.95 });
+    expect((await header.boundingBox()).width).toBe(width);
+    expect(await grid.evaluate((el) => el.scrollTop)).toBe(before);
+  }
+  await button(w, "이전 페이지").click();
+  await expect(cell(w, "Q-10101")).toBeVisible();
+  await expect(w.locator(".current-cell")).toHaveCount(0);
+  await expect(search).toHaveCount(0);
+});

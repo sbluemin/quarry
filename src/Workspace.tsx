@@ -74,7 +74,8 @@ import {
   remapChart,
   type ChartSettings,
 } from "./resultState";
-import { useResultLayouts } from "./resultLayout";
+import { useResultLayouts, type GridLayout } from "./resultLayout";
+import { pageIdentity, rememberCells, restoreCells } from "./browsePosition";
 import { JsonResult } from "./JsonResult";
 import { ExportDialog } from "./ExportDialog";
 import "./results.css";
@@ -223,7 +224,11 @@ export function Workspace(props: Props) {
   const [resultIndex, setResultIndex] = useState(0);
   const out = resultIndex ? batch?.extraResults?.[resultIndex - 1] : batch;
   const layouts = useResultLayouts(batch);
-  const layout = layouts[resultIndex];
+  const [tableLayout, setTableLayout] = useState<GridLayout>({});
+  const layout =
+    object && !describe
+      ? { grid: tableLayout, json: undefined, chart: undefined }
+      : layouts[resultIndex];
   const resultStrip = useTabStrip(
     layouts,
     resultIndex,
@@ -235,7 +240,18 @@ export function Workspace(props: Props) {
   const [charts, setCharts] = useState<
     Record<number, { columns: GridData["columns"]; settings: ChartSettings }>
   >({});
-  const lastPage = useRef<{ filter: string; pages: typeof pages } | null>(null);
+  const lastPage = useRef<{
+    filter: string;
+    pages: typeof pages;
+    identity: string;
+  } | null>(null);
+  const resumePage = useRef<{
+    identity: string;
+    cells: ReturnType<typeof rememberCells>;
+    inspect: boolean;
+    focused: boolean;
+    layout: GridLayout;
+  } | null>(null);
   const restoring = useRef(false);
   const [error, setError] = useState("");
   const [failedRun, setFailedRun] = useState<QuerySnapshot>();
@@ -393,9 +409,25 @@ export function Workspace(props: Props) {
     setMatch(undefined);
     focusGrid();
   }
+  function rememberPage() {
+    if (describe || !lastPage.current || !out) return;
+    // Removing the filter bar for the schema changes the grid height. Read
+    // the scroll position before the browser clamps it to the new viewport.
+    const root = box.current?.querySelector<HTMLElement>(".grid");
+    resumePage.current = {
+      identity: lastPage.current.identity,
+      cells: rememberCells(data, sel, isRedis ? kind : undefined),
+      inspect,
+      focused: root === document.activeElement,
+      layout: root?.clientHeight
+        ? { ...tableLayout, x: root.scrollLeft, y: root.scrollTop }
+        : { ...tableLayout },
+    };
+  }
   function changeView(next: View) {
     if (view === next) return;
     if (describe !== (next === "structure")) {
+      rememberPage();
       // Structure rows and data rows have different column models.
       if (priorPage) {
         // Leave the failed expression in the editor as a draft. Returning
@@ -480,6 +512,7 @@ export function Workspace(props: Props) {
     }
   }
   async function run(request: Request, snapshot?: QuerySnapshot) {
+    if (request.action === "browse") rememberPage();
     const id = uid();
     if (running.current) void api.cancel(running.current);
     running.current = id;
@@ -504,10 +537,40 @@ export function Workspace(props: Props) {
     try {
       const result = await api.run(p.id, request, id);
       if (running.current !== id) return;
-      if (request.action === "browse") lastPage.current = { filter, pages };
+      let restored: Selection | undefined;
+      let reopen = false;
+      if (request.action === "browse") {
+        const identity = pageIdentity(request);
+        lastPage.current = { filter, pages, identity };
+        const saved = resumePage.current;
+        resumePage.current = null;
+        const samePage = saved?.identity === identity;
+        if (samePage && saved.cells) {
+          restored = restoreCells(
+            saved.cells,
+            asGrid(result, isMongo),
+            isRedis ? String(result.documents[0]?.type) : undefined,
+          );
+          reopen = !!restored && saved.inspect;
+          if (
+            restored &&
+            saved.focused &&
+            document.activeElement === document.body
+          )
+            setResumeFocus("grid");
+        }
+        setTableLayout(
+          samePage
+            ? {
+                ...saved.layout,
+                search: reopen ? saved.layout.search : undefined,
+              }
+            : { widths: tableLayout.widths },
+        );
+      }
       setOut(result);
-      setSel(undefined);
-      setInspect(false);
+      setSel(restored);
+      setInspect(reopen);
       setOutputId((n) => n + 1);
       if (snapshot) {
         const activeResult = resultIndex

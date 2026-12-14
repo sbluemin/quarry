@@ -1,0 +1,111 @@
+import { describe, it, expect } from "vitest";
+import { rememberCells, restoreCells, pageIdentity } from "./browsePosition";
+import type { GridData } from "./core";
+const data: GridData = {
+  columns: [
+    { name: "a", primary: true, kind: "int" },
+    { name: "b", primary: true, kind: "int" },
+    { name: "score", kind: "int" },
+  ],
+  rows: [
+    [1, 2, 3],
+    [1, 3, 4],
+    [2, 3, 7],
+  ],
+};
+describe("Restore only the same records on refresh", () => {
+  it("locates a moved composite key with a changed value, not its old row index", () => {
+    const saved = rememberCells(data, { row: 1, col: 2 });
+    expect(
+      restoreCells(saved, {
+        ...data,
+        rows: [
+          [1, 3, 10],
+          [2, 3, 7],
+        ],
+      }),
+    ).toEqual({ row: 0, col: 2, reveal: true });
+    for (const rows of [
+      [[2, 3, 4]],
+      [
+        [1, 3, 4],
+        [1, 3, 4],
+      ],
+      [],
+    ])
+      expect(restoreCells(saved, { ...data, rows })).toBeUndefined();
+    expect(
+      restoreCells(saved, { ...data, columns: data.columns.slice(0, 2) }),
+    ).toBeUndefined();
+  });
+  it("restores reverse ranges only if every row and column is still contiguous", () => {
+    const sel = { row: 0, col: 2, anchor: { row: 2, col: 1 } };
+    const saved = rememberCells(data, sel);
+    expect(restoreCells(saved, data)).toEqual(sel);
+    expect(
+      restoreCells(saved, {
+        ...data,
+        rows: [data.rows[0], [0, 3, 5], data.rows[2]],
+      }),
+    ).toBeUndefined();
+    expect(
+      restoreCells(saved, {
+        ...data,
+        columns: [
+          ...data.columns.slice(0, 2),
+          { kind: "", name: "new" },
+          data.columns[2],
+        ],
+      }),
+    ).toBeUndefined();
+  });
+  it("follows a MongoDB _id with a reordered field and a Redis member, never a list position", () => {
+    const doc = {
+      columns: [
+        { name: "_id", kind: "id", primary: true },
+        { name: "name", kind: "string" },
+      ],
+      rows: [[{ $oid: "123" }, "a"]],
+    };
+    const saved = rememberCells(doc, { row: 0, col: 1 });
+    expect(
+      restoreCells(saved, {
+        columns: doc.columns.slice().reverse(),
+        rows: [["b", { $oid: "123" }]],
+      }),
+    ).toMatchObject({ row: 0, col: 0 });
+    const scores = {
+      columns: data.columns.slice(1),
+      rows: [
+        ["A", 10],
+        ["B", 11],
+      ],
+    };
+    const pos = { row: 1, col: 1 };
+    expect(
+      restoreCells(
+        rememberCells(scores, pos, "zset"),
+        { ...scores, rows: [["B", 15]] },
+        "zset",
+      ),
+    ).toMatchObject({ row: 0, col: 1 });
+    expect(rememberCells(scores, pos, "list")).toBeUndefined();
+  });
+  it("distinguishes a new page, order and predicate", () => {
+    const same = {
+      action: "browse" as const,
+      offset: 0,
+      limit: 100,
+      filter: "",
+      sort: "",
+    };
+    for (const change of [
+      { offset: 100 },
+      { limit: 25 },
+      { sort: "id" },
+      { filter: "id=2" },
+      { cursor: "3" },
+    ])
+      expect(pageIdentity({ ...same, ...change })).not.toBe(pageIdentity(same));
+  });
+});

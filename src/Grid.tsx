@@ -531,8 +531,8 @@ export function Grid({
   }, [menu]);
 
   const scroller = useResultScroll<HTMLDivElement>(layout);
-  const [manual, setManual] = useState<Record<number, number>>(
-    () => layout?.widths ?? {},
+  const [manual, setManual] = useState<Map<string, number>>(
+    () => layout?.widths ?? new Map(),
   );
   useLayoutEffect(() => {
     if (layout) layout.widths = manual;
@@ -550,7 +550,10 @@ export function Grid({
   const indexWidth = Math.max(42, String(start + rows.length).length * 7 + 14);
   // Keep the viewport flexible, but never distribute spare space to the
   // columns. The sticky header and virtual rows share these exact tracks.
-  const widths = [indexWidth, ...defaults.map((w, i) => manual[i] || w)];
+  const widths = [
+    indexWidth,
+    ...defaults.map((w, i) => manual.get(columns[i].name) ?? w),
+  ];
   const tableWidth = widths.reduce((sum, width) => sum + width, 0);
   const v = useVirtualizer({
     count: rows.length,
@@ -663,10 +666,12 @@ export function Grid({
     const width = e.currentTarget.parentElement!.getBoundingClientRect().width,
       x = e.clientX;
     const move = (ev: PointerEvent) =>
-      setManual((prev) => ({
-        ...prev,
-        [i]: Math.min(1500, Math.max(55, width + ev.clientX - x)),
-      }));
+      setManual((prev) =>
+        new Map(prev).set(
+          columns[i].name,
+          Math.min(1500, Math.max(55, width + ev.clientX - x)),
+        ),
+      );
     window.addEventListener("pointermove", move);
     window.addEventListener(
       "pointerup",
@@ -935,7 +940,11 @@ export function Grid({
                   title="드래그하여 열 너비 조절 · 더블클릭으로 자동 맞춤"
                   onPointerDown={(e) => resize(e, i)}
                   onDoubleClick={() =>
-                    setManual((prev) => ({ ...prev, [i]: 0 }))
+                    setManual((prev) => {
+                      const next = new Map(prev);
+                      next.delete(c.name);
+                      return next;
+                    })
                   }
                 />
               </div>

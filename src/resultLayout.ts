@@ -3,7 +3,7 @@ import type { Output } from "./core";
 
 export type ResultPosition = { x?: number; y?: number };
 export type GridLayout = ResultPosition & {
-  widths?: Record<number, number>;
+  widths?: Map<string, number>;
   search?: string;
 };
 

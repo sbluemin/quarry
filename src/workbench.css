@@ -115,6 +115,19 @@ main {
   color: var(--text);
   font-weight: 520;
 }
+.toolrow .delete-entry {
+  width: auto;
+  padding-inline: 6px;
+  font-size: 12px;
+}
+.redismeta .delete-key {
+  font: 12px var(--sans);
+  color: var(--muted);
+  height: 26px;
+  padding-inline: 7px;
+  flex: none;
+}
+.redismeta .delete-key:enabled:hover,
 .toolrow .iconbtn[aria-label*="삭제"]:enabled:hover {
   color: var(--red);
   background: color-mix(in srgb, var(--red) 8%, transparent);
@@ -594,6 +607,7 @@ main {
     display: none;
   }
   .toolrow .segments button span,
+  .toolrow .delete-entry span,
   .filter .pending-label {
     display: none;
   }

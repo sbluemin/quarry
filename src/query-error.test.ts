@@ -19,6 +19,18 @@ it("summarizes duplicate keys without claiming the index is a column", () => {
   ).toBe("이미 사용 중인 키입니다 · IDX_SKU");
 });
 
+it("uses the explicit key in a MongoDB write error and keeps unknown errors intact", () => {
+  const raw =
+    'Kind: WriteError { message: "E11000 duplicate key error collection: shop.orders index: _id_ dup key: { _id: 1 }" }';
+  expect(diagnostic(raw).summary).toContain("_id 필드를 빼세요");
+  expect(diagnostic(raw).duplicateField).toBe("_id");
+  expect(
+    diagnostic(raw.replace("_id_", "custom").replace("_id:", "code:"))
+      .duplicateField,
+  ).toBe("code");
+  expect(diagnostic("E11000").duplicateField).toBeUndefined();
+});
+
 it("identifies schema errors without repeating driver wrappers", () => {
   for (const raw of [wrapped, sqlServer]) {
     const report = diagnostic(raw);

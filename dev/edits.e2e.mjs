@@ -58,9 +58,21 @@ test("선택한 열에서 바로 수정하고 Esc와 저장 후 같은 표에서
     await page.keyboard.press("ArrowLeft");
     await btn(w, "선택 항목 편집").click();
     await expect(field(d, "price")).toBeFocused();
+    await page.keyboard.insertText("0.004");
+    await btn(d, "변경 저장").click();
+    await expect(d.getByRole("alert")).toContainText("소수점 아래 2자리");
+    await expect(field(d, "price")).toBeFocused();
+    expect(
+      (await run("SELECT price FROM products WHERE " + where)).rows,
+    ).toEqual([["45.70"]]);
     await page.keyboard.insertText("78.40");
+    const save = btn(d, "변경 저장");
+    const original = await save.boundingBox();
     await btn(d, "변경 비교").click();
     await expect(d.locator(".comparison")).toContainText("78.40");
+    const preview = await save.boundingBox();
+    expect(Math.abs(original.y - preview.y)).toBeLessThan(1);
+    expect(Math.abs(original.x - preview.x)).toBeLessThan(1);
     await btn(d, "변경 저장").click();
     await expect(cell(w, "78.40")).toBeVisible();
     await expect(grid).toBeFocused();
@@ -112,6 +124,13 @@ test("변경 비교에서 Esc로 입력을 이어가고 숨긴 열로 바로 이
   await note.fill("입금 확인 · 2회");
   await note.press("Meta+Enter");
   await expect(btn(d, "편집으로")).toBeFocused();
+  await btn(d, "모두 되돌리기").click();
+  await expect(btn(d, "변경 저장")).toBeDisabled();
+  await expect(btn(d, "초기화 취소")).toBeVisible();
+  await page.keyboard.press("Meta+z");
+  await expect(status).toHaveValue("확인 중");
+  await expect(note).toHaveValue("입금 확인 · 2회");
+  await note.press("Meta+Enter");
   await page.keyboard.press("Escape");
   await expect(note).toBeFocused();
   await expect(note).toHaveValue("입금 확인 · 2회");
@@ -155,6 +174,18 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
         await expect(field(d, "sku")).toBeFocused();
         await expect(field(d, "id")).toHaveCount(0);
         await expect(d.getByLabel("category 값 설정")).toHaveValue("null");
+        await field(d, "price").fill("24900.567");
+        await btn(d, "변경 비교").click();
+        await expect(d.getByRole("alert")).toContainText(
+          "price · 소수점 아래 2자리",
+        );
+        await expect(field(d, "price")).toBeFocused();
+        await field(d, "price").fill("45.70");
+        await btn(d, "모두 비우기").click();
+        await expect(field(d, "sku")).toHaveValue("");
+        await btn(d, "초기화 취소").click();
+        await expect(field(d, "sku")).toHaveValue(a);
+        await expect(d.getByLabel("category 값 설정")).toHaveValue("null");
         await field(d, "stock").fill("9개");
         await btn(d, "변경 비교").click();
         await expect(field(d, "stock")).toBeFocused();
@@ -190,6 +221,14 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
         await page.keyboard.press("Meta+1");
         await expect(bar).toHaveText(where);
         await expect(cell(w, a)).toBeVisible();
+        await cell(w, a).click();
+        await btn(w, "선택 항목 삭제").click();
+        await run("UPDATE products SET stock=46 WHERE sku = '" + a + "'");
+        await btn(d, "행 삭제").click();
+        await expect(btn(d, "행 삭제")).toBeDisabled();
+        await btn(d, "닫고 다시 조회").click();
+        await expect(cell(w, "46")).toBeVisible();
+        await expect(w.getByRole("grid")).toBeFocused();
       } finally {
         await run("DELETE FROM products WHERE " + where);
       }

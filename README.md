@@ -28,6 +28,7 @@ Quarry runs on **macOS 13+** (Apple silicon) and **Windows 11** (x64 or ARM64). 
 1. **Connect.** Press `⌘N` on macOS or `Ctrl+N` on Windows. Test and save your connection. New connections are read-only by default.
 2. **Filter a SQL table.** Open a table, press `⌘L` or `Ctrl+L`, type a condition like `status = 'paid'`, and press Enter.
 3. **Run the query.** Open the console from the table to keep your filters, sort order, and page limits. Edit with autocomplete and syntax highlighting, then press `⌘Enter` or `Ctrl+Enter`.
+4. **Review an edit.** On a writable connection, select a cell in the table and press `F2`. Press `⌘Enter` or `Ctrl+Enter` to compare changes before saving.
 
 Group connections into [sections](docs/source-sections.png) and pin the same database in multiple sections. Press `⌥Enter` or `Alt+Enter` in a filter to compare results in a new tab. Export selected cells, chart totals, or all matching rows to CSV or JSON.
 

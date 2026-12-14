@@ -283,7 +283,7 @@ export function Explorer(
     profiles: Profile[];
     add: (section?: string) => void;
     groups: SourceSections;
-    revision: number;
+    revisions: ReadonlyMap<string, number>;
     expand: string;
   },
 ) {
@@ -796,7 +796,9 @@ export function Explorer(
                   collapsed={collapsed}
                   expanded={!collapsed && expanded.has(p.id)}
                   toggle={expand}
-                  revision={rev + props.revision}
+                  revision={
+                    rev + (props.revisions.get(memberKey({ id: p.id })) ?? 0)
+                  }
                   info={catalog.get(p) ?? empty}
                   update={update}
                   reveal={reveal?.p === p ? reveal : undefined}
@@ -891,6 +893,7 @@ type SourceProps = Actions & {
   collapsed: boolean;
   p: Profile;
   revision: number;
+  revisions: ReadonlyMap<string, number>;
   info: Catalog;
   update: Update;
   expanded: boolean;
@@ -1015,6 +1018,11 @@ const Source = memo(function Source(props: SourceProps) {
           .map((db) => (
             <Branch
               {...props}
+              revision={
+                revision +
+                (props.revisions.get(memberKey({ id: p.id, database: db })) ??
+                  0)
+              }
               db={db}
               key={db}
               visible={open && shown.has(db)}

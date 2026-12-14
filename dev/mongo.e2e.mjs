@@ -133,6 +133,67 @@ test("MongoDB · 문서 편집기에서 중복 키와 잘못된 쉼표를 고쳐
   await expect(w.getByRole("grid")).toBeFocused();
 });
 
+test("MongoDB · 긴 문서의 중복 _id를 선택하고 입력과 찾기를 유지한다", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { workspace, profile } = await openOrders(page, bridge);
+  const key = { _id: "dupe-" + randomBytes(12).toString("hex") };
+  const run = (action, extra) =>
+    bridge.invoke("run", {
+      id: profile.id,
+      request: {
+        action,
+        confirmed: true,
+        object: "orders",
+        database: profile.database,
+        ...extra,
+      },
+    });
+  page.setDefaultTimeout(5000);
+  await run("insert", { data: { ...key, orderNo: key._id, status: "new" } });
+  try {
+    const doc = {
+      ...key,
+      orderNo: key._id + "-attempt",
+      items: Array.from({ length: 30 }, (_, i) => ({
+        code: "item-" + i,
+        qty: i + 1,
+      })),
+    };
+    await workspace.getByRole("button", { name: "문서 추가" }).click();
+    const d = page.getByRole("dialog");
+    const editor = d.getByLabel("Extended JSON");
+    await editor.fill(JSON.stringify(doc));
+    await d.getByRole("button", { name: "정렬" }).click();
+    await editor.press("ControlOrMeta+End");
+    await d.getByRole("button", { name: "변경 비교" }).click();
+    await d.getByRole("button", { name: "문서 추가" }).click();
+    await expect(d.getByRole("alert")).toContainText("이미 사용 중인 _id");
+    await expect(d.locator("details")).not.toHaveAttribute("open");
+    await expect(editor).toBeFocused();
+    await expect
+      .poll(() => page.evaluate(() => getSelection().toString()))
+      .toBe(key._id);
+    await expect(editor.locator(".cm-activeLine")).toBeInViewport();
+    await editor.press("ControlOrMeta+f");
+    await expect(
+      d.getByRole("textbox", { name: "찾기", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.keyboard.insertText("replacement");
+    await d.getByRole("button", { name: "변경 비교" }).click();
+    await expect(d.locator(".comparison")).toContainText('"replacement"');
+    await expect(d.locator(".comparison")).toContainText("item-29");
+    await page.keyboard.press("Escape");
+    await d.getByRole("button", { name: "취소", exact: true }).click();
+    await page.getByRole("button", { name: "변경 버리기" }).click();
+  } finally {
+    await run("delete", { key });
+  }
+});
+
 test("MongoDB · Extended JSON 문서 추가, 수정, 삭제", async ({
   page,
   bridge,

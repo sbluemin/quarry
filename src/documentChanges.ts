@@ -7,6 +7,7 @@ type Entry = {
   before?: string;
   after?: string;
   draft?: string;
+  wholeArray?: boolean;
 };
 
 function label(path: Path) {
@@ -37,8 +38,50 @@ function reordered(a: Doc, b: Doc) {
     .some((key, i) => key !== keys[i]);
 }
 
-// Preview positional changes, but never merge two concurrent edits to an
-// array by index. EJSON wrappers and changes of type are also single values.
+// Index alone cannot identify an element after a move. Reconcile records
+// only when a unique discriminator is unchanged in all three versions.
+// Prefer explicit identities and never fall back if they have changed.
+function aligned(original: unknown[], server: unknown[], draft: unknown[]) {
+  if (
+    draft.length !== original.length ||
+    !original.length ||
+    !original.every(record) ||
+    !server.every(record) ||
+    !draft.every(record)
+  )
+    return false;
+  const identity = ["_id", "id"].find((key) =>
+    [original, server, draft].some((rows) =>
+      rows.some((row) => Object.hasOwn(row, key)),
+    ),
+  );
+  const candidates = identity ? [identity] : Object.keys(original[0]);
+  return candidates.some((key) => {
+    const seen = new Set<string>();
+    return original.every((row, i) => {
+      const value = field(row, key);
+      if (
+        value == null ||
+        (typeof value !== "string" &&
+          typeof value !== "number" &&
+          !(identity && record(value) && Object.hasOwn(value, "$oid")))
+      )
+        return false;
+      const label = pretty(value);
+      if (
+        seen.has(label) ||
+        pretty(field(server[i], key)) !== label ||
+        pretty(field(draft[i], key)) !== label
+      )
+        return false;
+      seen.add(label);
+      return true;
+    });
+  });
+}
+
+// Preview positional changes. EJSON wrappers, ambiguous arrays and
+// changes of type remain single values during conflict resolution.
 export function documentChanges(before: Doc, after: Doc, draft?: Doc): Entry[] {
   const changes: Entry[] = [];
   function visit(path: Path, a: unknown, b: unknown, mine?: unknown) {
@@ -67,12 +110,19 @@ export function documentChanges(before: Doc, after: Doc, draft?: Doc): Entry[] {
       }
     }
     if (
-      !draft &&
       Array.isArray(a) &&
       Array.isArray(b) &&
-      a.length === b.length
+      a.length === b.length &&
+      (!draft || (Array.isArray(mine) && aligned(a, b, mine)))
     ) {
-      a.forEach((value, index) => visit([...path, index], value, b[index]));
+      a.forEach((value, index) =>
+        visit(
+          [...path, index],
+          value,
+          b[index],
+          Array.isArray(mine) ? mine[index] : undefined,
+        ),
+      );
       return;
     }
     const from = pretty(a),
@@ -84,6 +134,7 @@ export function documentChanges(before: Doc, after: Doc, draft?: Doc): Entry[] {
         before: from,
         after: to,
         draft: pretty(mine),
+        wholeArray: Array.isArray(a) || Array.isArray(b) || Array.isArray(mine),
       });
   }
   visit([], before, after, draft);

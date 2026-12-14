@@ -81,7 +81,7 @@ for (const name of ["Local Redis", "Local Redis Cluster"]) {
         await expect(cell("배송 중")).toBeVisible();
 
         await leaf.click();
-        await active.getByRole("button", { name: "키 삭제" }).click();
+        await active.getByRole("button", { name: "키 전체 삭제" }).click();
         await expect(dialog).toContainText(key);
         await expect(dialog).toContainText("항목 1개");
         const change = async (field, value) =>
@@ -101,7 +101,7 @@ for (const name of ["Local Redis", "Local Redis Cluster"]) {
         );
         await page.keyboard.press("Escape");
         await expect(cell("예약")).toBeVisible();
-        await active.getByRole("button", { name: "키 삭제" }).click();
+        await active.getByRole("button", { name: "키 전체 삭제" }).click();
         await expect(dialog).toContainText("항목 2개");
         await change("예약", "2");
         await dialog.getByRole("button", { name: "키 삭제" }).click();
@@ -110,7 +110,7 @@ for (const name of ["Local Redis", "Local Redis Cluster"]) {
         );
         await page.keyboard.press("Escape");
         await expect(cell("2")).toBeVisible();
-        await active.getByRole("button", { name: "키 삭제" }).click();
+        await active.getByRole("button", { name: "키 전체 삭제" }).click();
         await dialog.getByRole("button", { name: "키 삭제" }).click();
         await expect(dialog).toHaveCount(0);
         await expect(leaf).toHaveCount(0);
@@ -250,7 +250,10 @@ for (const engine of ["redis", "redisCluster"]) {
         expect((await run("browse")).documents[0].ttl).toBeGreaterThan(1100);
         await page.keyboard.press("Escape");
         await page.getByRole("button", { name: "변경 버리기" }).click();
-        await remove("reserved");
+        await w
+          .getByRole("gridcell", { name: "reserved", exact: true })
+          .click();
+        await w.getByRole("button", { name: "선택한 필드 삭제" }).click();
         await expect(d.locator("pre")).toContainText("reserved");
         await run("update", entry("reserved", "7"));
         await confirm.click();
@@ -265,6 +268,8 @@ for (const engine of ["redis", "redisCluster"]) {
         await expect(w.getByRole("gridcell", { name: "stock" })).toBeVisible();
         await expect(w.getByRole("grid")).toBeFocused();
         await expect(w.locator(".current-cell")).toHaveCount(0);
+        await page.keyboard.press("ArrowDown");
+        await expect(w.locator(".current-cell")).toHaveText("stock");
         await remove("stock");
         await expect(d).toContainText("마지막 항목");
         await expect(confirm).toBeDisabled();
@@ -273,6 +278,131 @@ for (const engine of ["redis", "redisCluster"]) {
         expect(after.documents[0].ttl).toBeGreaterThan(1100);
       } finally {
         await run("delete");
+      }
+    },
+  );
+}
+
+for (const engine of ["redis", "redisCluster"]) {
+  test(
+    engine +
+      " · 만료 시각과 보이지 않는 항목을 대조하고 다른 연결은 새로고침하지 않는다",
+    async ({ page, bridge }) => {
+      const p = (await bridge.invoke("add_demos")).find(
+        (p) => p.engine === engine,
+      );
+      const key = "quarry-ttl:{0}:" + randomUUID();
+      const invoke = bridge.invoke;
+      const run = (request) =>
+        invoke("run", {
+          id: p.id,
+          request: { object: key, confirmed: true, database: "0", ...request },
+        });
+      const query = async (q) =>
+        (await run({ action: "execute", query: q })).rows[0][0];
+      const browse = async () =>
+        (await run({ action: "browse", limit: 25 })).documents[0];
+      const calls = [];
+      bridge.invoke = (cmd, args) => {
+        if (cmd === "run") calls.push([args.id, args.request.action]);
+        return invoke(cmd, args);
+      };
+      await run({
+        action: "insert",
+        data: { type: "list", value: "first", ttl: 1200 },
+      });
+      try {
+        await query(
+          "RPUSH " +
+            key +
+            " " +
+            Array.from({ length: 29 }, (_, i) => "v" + (i + 1)).join(" "),
+        );
+        await page.setViewportSize({ width: 1024, height: 680 });
+        await page.goto("/");
+        const btn = (el, name) =>
+          el.getByRole("button", { name, exact: typeof name === "string" });
+        const w = page.locator(".workspace:not([hidden])"),
+          d = page.getByRole("dialog");
+        const tree = page.locator(".source-tree");
+        await btn(tree, "Local MySQL").click();
+        await btn(tree, "orders").click();
+        await expect(w.getByRole("gridcell").first()).toBeVisible();
+        await btn(tree, p.name).click();
+        const pattern = page.getByPlaceholder(/SCAN/).first();
+        await pattern.fill(key);
+        await pattern.press("Enter");
+        await page.locator(".leaf", { hasText: key }).click();
+        const first = w.getByRole("gridcell", { name: "first", exact: true });
+        await first.click();
+        await w
+          .getByRole("combobox", { name: "페이지 행 수" })
+          .selectOption({ label: "25행씩" });
+        await expect(w.locator(".result-count")).toContainText("25행");
+        calls.length = 0;
+        const setExpiry = (n) => query("EXPIRE " + key + " " + n);
+        const apply = async (option) => {
+          await btn(d, option).click();
+          await btn(d, "편집에 반영").click();
+        };
+        const save = btn(d, "변경 저장");
+        await btn(w, "만료 시간 설정").click();
+        await btn(d, "1시간").click();
+        await btn(d, "변경 비교").click();
+        await setExpiry(600);
+        await save.click();
+        await expect(d.getByRole("alert")).toContainText("만료 시간");
+        expect((await browse()).ttl).toBeLessThanOrEqual(600);
+        await apply(/내 입력 3600/);
+        await setExpiry(720);
+        await save.click();
+        await expect(d.getByRole("alert")).toContainText("만료 시간");
+        await apply(/내 입력 3600/);
+        await save.click();
+        await expect(w.locator(".redismeta")).toContainText(
+          /TTL (?:3600|3599)초/,
+        );
+        await expect(w.getByRole("grid")).toBeFocused();
+        await first.click();
+        await page.keyboard.press("F2");
+        await d.getByRole("textbox", { name: /인덱스/ }).fill("corrected");
+        await btn(d, "5분").click();
+        await setExpiry(2700);
+        await save.click();
+        await expect(d.getByRole("alert")).toContainText("만료 시간");
+        expect(await query("LINDEX " + key + " 0")).toBe("first");
+        await apply(/현재 DB /);
+        const initial = (await browse()).expiresAt;
+        await save.click();
+        await expect(
+          w.getByRole("gridcell", { name: "corrected" }),
+        ).toBeVisible();
+        expect((await browse()).expiresAt).toBe(initial);
+        await expect(w.getByRole("grid")).toBeFocused();
+        await page.keyboard.press("ArrowDown");
+        await expect(w.locator(".current-cell")).toHaveText("0");
+        const whole = btn(w, "키 전체 삭제"),
+          confirm = btn(d, "키 삭제");
+        await whole.click();
+        await expect(d).toContainText("전체 값을 다시 확인");
+        await query("LSET " + key + " 29 OTHER");
+        await confirm.click();
+        await expect(d.getByRole("alert")).toContainText("삭제하지 않았습니다");
+        expect(await query("LINDEX " + key + " 29")).toBe("OTHER");
+        await btn(d, "닫고 다시 조회").click();
+        await whole.click();
+        await setExpiry(2400);
+        await confirm.click();
+        await expect(d.getByRole("alert")).toContainText("만료 시간");
+        expect(await query("LLEN " + key)).toBe(30);
+        expect(
+          calls.filter(
+            ([id, action]) =>
+              id !== p.id || !["update", "browse", "delete"].includes(action),
+          ),
+        ).toEqual([]);
+      } finally {
+        await run({ action: "delete" });
       }
     },
   );

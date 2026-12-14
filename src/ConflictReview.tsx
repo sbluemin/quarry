@@ -53,11 +53,19 @@ export function ConflictReview({
   return (
     <>
       <section className="modalbody conflict-review" data-selecting={selecting}>
-        <div role="alert">편집 중 값이 변경되어 저장하지 않았습니다.</div>
+        <div role="alert">
+          {plan.expiry
+            ? "편집 중 만료 시간이 변경되어 저장하지 않았습니다."
+            : "편집 중 값이 변경되어 저장하지 않았습니다."}
+        </div>
         <div className="edit-hint">
-          {selecting
-            ? "같은 항목을 수정한 경우 편집에 사용할 값을 선택하세요."
-            : "아래 항목을 최신 값으로 바꾸고 나머지 입력은 유지합니다."}
+          {plan.expiry
+            ? "현재 DB를 선택하면 기존 만료 시각을 유지합니다. 내 입력은 저장할 때부터 적용됩니다."
+            : selecting
+              ? "같은 항목을 수정한 경우 편집에 사용할 값을 선택하세요."
+              : "아래 항목을 최신 값으로 바꾸고 나머지 입력은 유지합니다."}
+          {overlaps.some((c) => c.wholeArray) &&
+            " 배열은 선택한 쪽의 전체 값으로 교체되어 다른 쪽의 변경이 사라집니다."}
         </div>
         <div className="conflict-head">
           <span>항목</span>

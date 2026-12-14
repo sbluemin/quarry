@@ -4,6 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { McpDialog, McpIcon } from "./McpDialog";
 import { Switcher } from "./Switcher";
 import { SnippetList } from "./SnippetList";
+import { memberKey } from "./sections";
 import {
   closableTabs,
   moveTab,
@@ -149,7 +150,11 @@ function App() {
   const [settings, setSettings] = useState(false);
   const [demoGuide, setDemoGuide] = useState(false);
   const [help, setHelp] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const [revisions, setRevisions] = useState(() => new Map<string, number>());
+  function refreshCatalog(id: string, database?: string) {
+    const key = memberKey({ id, database });
+    setRevisions((prev) => new Map(prev).set(key, (prev.get(key) ?? 0) + 1));
+  }
   const [refresh, setRefresh] = useState<{ key: string; seq: number }>({
     key: "",
     seq: 0,
@@ -541,8 +546,10 @@ function App() {
           : undefined,
       );
     } else notify("변경 사항을 적용했습니다.");
-    if (redis(profile(t.id)!.engine)) {
-      setRevision((x) => x + 1);
+    if (redis(engine)) {
+      // Value, member and TTL edits leave the set of keys unchanged.
+      if (edit.mode === "insert" || edit.mode === "delete")
+        refreshCatalog(t.id, t.database);
       if (edit.mode === "delete") {
         removeTabs((a) => objectKey(a) === key);
         return;
@@ -648,7 +655,7 @@ function App() {
               setAddingTo(section);
               setConnection(initialProfile());
             }}
-            revision={revision}
+            revisions={revisions}
             addKey={(target) =>
               openEdit({ target, mode: "insert", columns: [] })
             }
@@ -773,7 +780,7 @@ function App() {
                   setCollapsed(false);
                   return ok;
                 }}
-                refreshTree={() => setRevision((x) => x + 1)}
+                refreshTree={() => refreshCatalog(t.id)}
               />
             );
           })}
@@ -1147,6 +1154,7 @@ function Guide({ close }: { close: () => void }) {
             "⌘ F": "표 · JSON · 편집기 찾기",
             "⌘ L": "표 필터 입력",
             "⌥↵": "필터를 새 탭에서 조회",
+            F2: "선택한 셀 편집",
             "⇧ ⌘ L": "SQL 문장 선택",
             "⇧ ⌘ C": "열 이름 포함 복사",
             "⌘ B": "사이드바",
@@ -1154,7 +1162,7 @@ function Guide({ close }: { close: () => void }) {
             "⇧ ⌘ T": "닫은 탭 다시 열기",
             "⌘ J": "쿼리 어시스트",
             Tab: "제안 적용 · 다음 입력 위치",
-            "⌘ ↵": "선택 영역 또는 전체 실행",
+            "⌘ ↵": "쿼리 실행 · 편집 중 변경 비교",
             "⌘ S": "쿼리 저장",
             "⌘ W": "탭 닫기",
             "⌘ C": "선택한 셀 복사",
@@ -1177,6 +1185,11 @@ function Guide({ close }: { close: () => void }) {
           더블클릭으로 초기화합니다.
         </p>
         <h3>탐색과 편집</h3>
+        <p>
+          셀에서 F2로 편집하고 {shortcut("⌘↵")}로 저장할 값을 비교하세요. Esc로
+          편집에 돌아갑니다. 입력을 모두 초기화했다면 다른 값을 입력하기 전에
+          {shortcut(" ⌘Z")}로 복구할 수 있습니다.
+        </p>
         <p>
           열 제목을 클릭해 정렬하고 우클릭해 왼쪽 열을 고정합니다. 셀을 두 번
           누르면 상세 정보가 열립니다. 셀을 우클릭해 조건을 추가하거나 값을

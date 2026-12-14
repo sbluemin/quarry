@@ -74,14 +74,31 @@ export function parseDocument(source: string): Doc {
   return doc as Doc;
 }
 
-export function documentPosition(source: string, name?: string) {
+export function documentPosition(
+  source: string,
+  name?: string,
+  select = false,
+) {
   if (name == null) return;
   const object = jsonLanguage.parser.parse(source).topNode.firstChild;
   if (object?.name !== "Object") return;
   for (const property of object.getChildren("Property")) {
     const key = property.firstChild,
       value = property.lastChild;
-    if (key && value && JSON.parse(source.slice(key.from, key.to)) === name)
-      return { anchor: value.from };
+    if (key && value && JSON.parse(source.slice(key.from, key.to)) === name) {
+      if (!select) return { anchor: value.from };
+      // Let a user type the replacement directly, keeping quotes and the
+      // standard ObjectId wrapper in a long, otherwise valid draft.
+      const oid = value.getChild("Property");
+      const text =
+        value.name === "Object" &&
+        oid?.firstChild &&
+        source.slice(oid.firstChild.from, oid.firstChild.to) === '"$oid"'
+          ? oid.lastChild
+          : value;
+      return text?.name === "String"
+        ? { anchor: text.from + 1, head: text.to - 1 }
+        : { anchor: value.from, head: value.to };
+    }
   }
 }

@@ -223,7 +223,7 @@ fn quoted(key: &str) -> String {
     text
 }
 
-pub(super) async fn browse(session: &Session, r: &Request) -> Result<Output> {
+pub(super) async fn browse(session: &Session, r: &Request, protect: bool) -> Result<Output> {
     let key = &r.object;
     let kind: String = session.query(cmd("TYPE").arg(key)).await?;
     let (size_command, names): (&str, &[&str]) = match kind.as_str() {
@@ -236,9 +236,23 @@ pub(super) async fn browse(session: &Session, r: &Request) -> Result<Output> {
         "none" => bail!("키를 찾을 수 없습니다. 삭제되었거나 만료된 키입니다."),
         _ => bail!("{kind} 키는 콘솔에서 조회해 주세요."),
     };
-    let ttl: i64 = session.query(cmd("TTL").arg(key)).await?;
+    let ttl_command = &mut cmd("TTL");
+    let size_query = &mut cmd(size_command);
+    let (ttl, size, expiry) = tokio::join!(
+        session.query::<i64>(ttl_command.arg(key)),
+        session.query::<usize>(size_query.arg(key)),
+        async {
+            if !protect {
+                return None;
+            }
+            // PEXPIRETIME is constant during the countdown. A connection with
+            // restricted permissions can still browse even if it cannot read it.
+            session.query::<i64>(cmd("PEXPIRETIME").arg(key)).await.ok()
+        }
+    );
+    let ttl = ttl?;
     ensure!(ttl != -2, "만료된 키입니다.");
-    let size: usize = session.query(cmd(size_command).arg(key)).await?;
+    let size = size?;
     let unit = if kind == "string" { "bytes" } else { "개" };
     let ttl_text = if ttl == -1 {
         "만료 없음".into()
@@ -253,6 +267,12 @@ pub(super) async fn browse(session: &Session, r: &Request) -> Result<Output> {
     };
     if r.action == "describe" {
         return Ok(output);
+    }
+    if protect && let Some(deadline) = expiry.or_else(|| (ttl == -1).then_some(-1)) {
+        ensure!(deadline != -2, "만료된 키입니다.");
+        if (-1..=9_007_199_254_740_991).contains(&deadline) {
+            output.documents[0]["expiresAt"] = json!(deadline);
+        }
     }
     let limit = r.limit.clamp(1, 1000);
     let end = r
@@ -327,6 +347,18 @@ pub(super) async fn browse(session: &Session, r: &Request) -> Result<Output> {
             }
         }
         _ => unreachable!(),
+    }
+    if protect && kind != "string" && size > output.rows.len() && size <= 1000 {
+        let script = concat!(
+            include_str!("snapshot.lua"),
+            "\nreturn fingerprint(KEYS[1], ARGV[1])"
+        );
+        if let Ok(Some(digest)) = session
+            .query::<Option<String>>(cmd("EVAL_RO").arg(script).arg(1).arg(key).arg(&kind))
+            .await
+        {
+            output.documents[0]["digest"] = json!(digest);
+        }
     }
     Ok(output)
 }

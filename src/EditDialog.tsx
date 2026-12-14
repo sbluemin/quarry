@@ -40,6 +40,7 @@ import { ConflictReview } from "./ConflictReview";
 import { shortcut } from "./platform";
 import { invalidInput } from "./sql-input";
 import { QueryError } from "./QueryError";
+import { diagnostic } from "./query-error";
 import { documentChanges } from "./documentChanges";
 import { Editor, type EditorHandle } from "./Editor";
 import {
@@ -91,6 +92,7 @@ function SqlFields({
   setCells,
   search,
   setSearch,
+  onRevert,
   invalid,
 }: {
   edit: Edit;
@@ -98,6 +100,7 @@ function SqlFields({
   setCells: Set<Cell[]>;
   search: string;
   setSearch: (value: string) => void;
+  onRevert: (column: string) => void;
   invalid?: string;
 }) {
   const filter = search.trim().toLowerCase();
@@ -207,7 +210,10 @@ function SqlFields({
                   <IconBtn
                     type="button"
                     title={label + " 되돌리기"}
-                    onClick={() => patch(i, initialCell(edit, i))}
+                    onClick={() => {
+                      patch(i, initialCell(edit, i));
+                      onRevert(label);
+                    }}
                   >
                     <Undo2 />
                   </IconBtn>
@@ -247,6 +253,14 @@ function initialRedis(edit: Edit) {
 }
 type RedisState = ReturnType<typeof initialRedis>;
 
+function expiryBaseline(edit: Edit) {
+  if (edit.expiresAt == null)
+    throw new Error(
+      "만료 시각을 확인할 수 없습니다. Redis의 PEXPIRETIME 권한을 확인하고 다시 조회하세요.",
+    );
+  return edit.expiresAt;
+}
+
 function redisData(edit: Edit, state: RedisState): Doc {
   const { kind, value, field, score, seconds, expiry } = state;
   const data: Doc = { type: kind };
@@ -259,6 +273,8 @@ function redisData(edit: Edit, state: RedisState): Doc {
       );
     data.ttl = ttl;
   }
+  if (data.ttl != null && edit.mode !== "insert")
+    data.expiresAt = expiryBaseline(edit);
   if (edit.mode === "ttl") return data;
   if (
     edit.mode === "update" &&
@@ -382,7 +398,7 @@ function RedisFields({
         <label>
           만료 시간
           {mode === "ttl" && typeof ttl === "number"
-            ? " · 현재 " + (ttl === -1 ? "무기한" : ttl + "초")
+            ? " · 조회 시 " + (ttl === -1 ? "무기한" : ttl + "초")
             : ""}
           <select {...input("expiry")}>
             {mode === "update" && (
@@ -455,14 +471,31 @@ function identity(p: Profile, edit: Edit): Doc | undefined {
   return Object.fromEntries(keys);
 }
 
-function DeleteReview({ p, edit }: { p: Profile; edit: Edit }) {
+function partialKey(edit: Edit) {
+  const snapshot = edit.keySnapshot;
+  return snapshot &&
+    snapshot.type !== "string" &&
+    snapshot.size > snapshot.rows.length
+    ? snapshot
+    : undefined;
+}
+
+function DeleteReview({
+  p,
+  edit,
+  acknowledge,
+}: {
+  p: Profile;
+  edit: Edit;
+  acknowledge: (confirmed: boolean) => void;
+}) {
   if (edit.mode === "removeEntry") {
     const noun = edit.target.object?.kind === "hash" ? "필드" : "멤버";
     return (
       <div className="edit-delete">
         <p>
           {edit.lastEntry
-            ? "마지막 항목은 키와 함께 삭제됩니다. 키를 지우려면 ‘키 삭제’를 사용하세요."
+            ? "마지막 항목은 키와 함께 삭제됩니다. 키를 지우려면 ‘키 전체 삭제’를 사용하세요."
             : "선택한 " +
               noun +
               " 하나만 삭제합니다. 키와 만료 시간은 유지합니다."}
@@ -480,10 +513,7 @@ function DeleteReview({ p, edit }: { p: Profile; edit: Edit }) {
   const isRedis = redis(p.engine);
   const snapshot = edit.keySnapshot;
   const size = snapshot?.size.toLocaleString("ko-KR");
-  const partial =
-    snapshot &&
-    snapshot.type !== "string" &&
-    snapshot.size > snapshot.rows.length;
+  const partial = partialKey(edit);
   const summary = isRedis
     ? edit.target.object?.name
     : p.engine === "mongodb"
@@ -506,12 +536,25 @@ function DeleteReview({ p, edit }: { p: Profile; edit: Edit }) {
         삭제 후에는 되돌릴 수 없습니다.
       </p>
       <pre>{summary}</pre>
-      {partial && (
-        <p className="edit-hint">
-          전체 개수와 현재 페이지 {snapshot.rows.length}개 항목의 값을 다시
-          확인합니다.
-        </p>
-      )}
+      {partial &&
+        (partial.digest ? (
+          <p className="edit-hint">
+            현재 페이지 밖의 항목을 포함해 전체 값을 다시 확인합니다.
+          </p>
+        ) : (
+          <label className="unchecked-key">
+            <input
+              type="checkbox"
+              required
+              onChange={(e) => acknowledge(e.target.checked)}
+            />
+            <span>
+              현재 페이지 밖의{" "}
+              {(partial.size - partial.rows.length).toLocaleString("ko-KR")}개
+              항목은 변경 여부를 확인할 수 없습니다. 이 항목도 모두 삭제합니다.
+            </span>
+          </label>
+        ))}
     </div>
   );
 }
@@ -634,9 +677,16 @@ export function EditDialog({
   const form = useRef<HTMLFormElement>(null);
   const documentEditor = useRef<EditorHandle>(null);
   const [search, setSearch] = useState("");
-  const [review, setReview] = useState<Difference[]>();
+  const editBody = useRef<HTMLElement>(null);
+  const [review, setReview] = useState<{
+    rows: Difference[];
+    height?: number;
+  }>();
   const lastInput = useRef<HTMLElement | null>(null);
-  const [jump, setJump] = useState({ column: initial.column });
+  const [jump, setJump] = useState<{
+    column?: number;
+    range?: { anchor: number; head?: number };
+  }>({ column: initial.column });
   const [invalid, setInvalid] = useState<string>();
   const reviewButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -649,6 +699,7 @@ export function EditDialog({
     }
     const { column } = jump;
     if (documentEditor.current) {
+      if (jump.range) return documentEditor.current.focusRange(jump.range);
       if (column != null) {
         const pos = documentPosition(
           pretty(initial.doc),
@@ -731,6 +782,12 @@ export function EditDialog({
     }
   }
   const [state, setState] = useState(originalState);
+  // A single checkpoint belongs to this dialog. Typing again starts a new draft.
+  const [checkpoint, setCheckpoint] = useState<{
+    cells: Cell[];
+    source: string;
+    state: RedisState;
+  }>();
   const noun =
     mode === "removeEntry"
       ? state.kind === "hash"
@@ -770,14 +827,31 @@ export function EditDialog({
   const noChange =
     !dirty && (mode === "ttl" || (mode === "update" && !addingMember));
   const recheck = deleting && stale;
-  const blocked = busy || p.readOnly || noChange || edit.lastEntry || recheck;
+  const [acknowledged, setAcknowledged] = useState(false);
+  const partial = partialKey(edit);
+  const blocked =
+    busy ||
+    p.readOnly ||
+    noChange ||
+    edit.lastEntry ||
+    recheck ||
+    (partial && !partial.digest && !acknowledged);
   function reset() {
     setInvalid(undefined);
+    setCheckpoint({ cells, source, state });
     setCells(originalCells);
     setSource(originalSource);
     setState(originalState);
     setError("");
-    setReview(undefined);
+    resume();
+  }
+  function undoReset() {
+    if (!checkpoint || dirty || busy) return;
+    setCells(checkpoint.cells);
+    setSource(checkpoint.source);
+    setState(checkpoint.state);
+    setCheckpoint(undefined);
+    resume();
   }
   const path = [
     p.name,
@@ -823,7 +897,10 @@ export function EditDialog({
       };
       if (isRedis && mode === "delete") {
         if (!edit.keySnapshot) throw new Error("키를 다시 조회하세요.");
-        request.original = edit.keySnapshot;
+        request.original = {
+          ...edit.keySnapshot,
+          expiresAt: expiryBaseline(edit),
+        };
       }
       if (mode === "removeEntry") request.data = { type: state.kind };
       if (!deleting) {
@@ -839,14 +916,19 @@ export function EditDialog({
         } else if (isRedis) request.data = redisData(edit, state);
         else {
           const doc = parseDocument(source);
-          if (mode === "update" && pretty(doc._id) !== pretty(edit.doc?._id))
+          if (mode === "update" && pretty(doc._id) !== pretty(edit.doc?._id)) {
+            setJump({ range: documentPosition(source, "_id", true) });
             throw new Error("_id는 변경할 수 없습니다.");
+          }
           if (mode === "update" && pretty(doc) === originalSource)
             throw new Error("공백을 제외하면 변경된 값이 없습니다.");
           request.data = doc;
         }
         if (preview) {
-          setReview(differences(p, edit, request.data, state));
+          setReview({
+            rows: differences(p, edit, request.data, state),
+            height: editBody.current?.offsetHeight,
+          });
           return;
         }
       }
@@ -860,7 +942,7 @@ export function EditDialog({
       done(object, out.insertedKey);
     } catch (err) {
       setBusy(false);
-      if (isRedis && deleting) setStale(true);
+      if (deleting) setStale(true);
       if (err instanceof DocumentIssue)
         documentEditor.current?.focusRange(err.range);
       if (isConflict(err) && sent) {
@@ -870,7 +952,15 @@ export function EditDialog({
         if (plan?.converged) close("converged");
         else if (plan) setConflict(plan);
         else setError("원본이 변경되었습니다. 새로고침 후 다시 확인하세요.");
-      } else setError(err instanceof Error ? err.message : String(err));
+      } else {
+        const message = err instanceof Error ? err.message : String(err);
+        if (sent && p.engine === "mongodb") {
+          const field = diagnostic(message).duplicateField;
+          setReview(undefined);
+          setJump({ range: documentPosition(source, field, true) });
+        }
+        setError(message);
+      }
     }
   };
   const applyConflict = (merged: Doc) => {
@@ -880,6 +970,16 @@ export function EditDialog({
       const row = latest.columns.map(({ name }) => merged[name]);
       const next = { ...latest, row };
       setCells(row.map((_, i) => initialCell(next, i)));
+    } else if (conflict.expiry) {
+      if (merged.ttl == null) {
+        const current = initialRedis(latest);
+        setState(
+          mode === "ttl"
+            ? current
+            : { ...state, expiry: "keep", seconds: current.seconds },
+        );
+      }
+      lastInput.current = null;
     } else if (isRedis) {
       const key = state.kind === "zset" ? "score" : "value";
       setState({ ...state, [key]: String(merged[key]) });
@@ -920,9 +1020,32 @@ export function EditDialog({
           ref={form}
           className="edit-dialog"
           data-unsaved={dirty || busy}
-          onChange={() => {
+          onChange={(e) => {
+            if (deleting) return;
             setError("");
             setInvalid(undefined);
+            if (!(
+              e.target instanceof HTMLInputElement && e.target.type === "search"
+            ))
+              setCheckpoint(undefined);
+          }}
+          onKeyDownCapture={(e) => {
+            if (
+              !checkpoint ||
+              dirty ||
+              e.nativeEvent.isComposing ||
+              !(e.metaKey || e.ctrlKey) ||
+              e.altKey ||
+              e.shiftKey ||
+              e.key.toLowerCase() !== "z" ||
+              (e.target as HTMLElement).closest(
+                'input[type="search"], .cm-panel',
+              )
+            )
+              return;
+            e.preventDefault();
+            e.stopPropagation();
+            undoReset();
           }}
           onSubmit={(e) => {
             e.preventDefault();
@@ -955,15 +1078,20 @@ export function EditDialog({
             )}
             {isRedis && mode !== "insert" && <code>{state.kind}</code>}
           </div>
-          <section className="modalbody" hidden={!!review || !!conflict}>
+          <section
+            ref={editBody}
+            className="modalbody"
+            hidden={!!review || !!conflict}
+          >
             <fieldset
               disabled={busy}
               onFocus={(event) => {
-                lastInput.current = event.target;
+                if (!(event.target instanceof HTMLButtonElement))
+                  lastInput.current = event.target;
               }}
             >
               {deleting ? (
-                <DeleteReview p={p} edit={edit} />
+                <DeleteReview p={p} edit={edit} acknowledge={setAcknowledged} />
               ) : isRedis ? (
                 <RedisFields edit={edit} state={state} setState={setState} />
               ) : isSql ? (
@@ -973,6 +1101,11 @@ export function EditDialog({
                   setCells={setCells}
                   search={search}
                   setSearch={setSearch}
+                  onRevert={(name) => {
+                    setError("");
+                    setInvalid(undefined);
+                    resume(name);
+                  }}
                   invalid={invalid}
                 />
               ) : (
@@ -993,6 +1126,7 @@ export function EditDialog({
                     documentMode
                     value={source}
                     onChange={(text) => {
+                      setCheckpoint(undefined);
                       setSource(text);
                       setError("");
                     }}
@@ -1012,8 +1146,11 @@ export function EditDialog({
             </fieldset>
           </section>
           {review && (
-            <section className="modalbody">
-              <Comparison rows={review} jump={isSql ? resume : undefined} />
+            <section className="modalbody" style={{ height: review.height }}>
+              <Comparison
+                rows={review.rows}
+                jump={isSql ? resume : undefined}
+              />
               {p.engine === "mongodb" && mode === "update" && (
                 <p className="edit-hint">
                   저장 시 원본과 다시 비교한 뒤 문서 전체를 교체합니다.
@@ -1023,7 +1160,7 @@ export function EditDialog({
           )}
           {error && (
             <div className="edit-error">
-              {isSql ? (
+              {!isRedis ? (
                 <QueryError error={error} />
               ) : (
                 <ErrorBox error={error} />
@@ -1077,7 +1214,23 @@ export function EditDialog({
                   className="plain reset"
                 >
                   <RotateCcw size={14} />
-                  {edit.template ? "모두 비우기" : "원래대로"}
+                  {edit.template
+                    ? "모두 비우기"
+                    : dirtyCount > 1
+                      ? "모두 되돌리기"
+                      : "원래대로"}
+                </button>
+              )}
+              {checkpoint && !dirty && (
+                <button
+                  type="button"
+                  className="plain"
+                  title={shortcut("초기화 취소 (⌘Z)")}
+                  aria-keyshortcuts="Control+Z Meta+Z"
+                  onClick={undoReset}
+                  disabled={busy}
+                >
+                  <Undo2 size={14} /> 초기화 취소
                 </button>
               )}
               <button type="button" onClick={dismiss} disabled={busy}>

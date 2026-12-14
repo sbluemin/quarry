@@ -28,6 +28,37 @@ it("checks integer limits without rounding bigint or silently truncating text", 
   expect(issue("tinyint", "-1")).toBeUndefined();
   expect(issue("tinyint", "255")).toBeDefined();
 });
+it("protects DECIMAL and NUMERIC inputs from implicit rounding without converting to double", () => {
+  for (const kind of ["decimal(12,2)", "NUMERIC(12, 2)"]) {
+    for (const amount of ["24900.567", "-0.004", ".011", "0.0090"]) {
+      expect(issue(kind, amount, "sqlserver")?.error).toContain("2자리");
+    }
+    for (const amount of [
+      ".01",
+      "+0.00",
+      "000000000000001.2300",
+      "-9999999999.99",
+      "100.",
+    ]) {
+      expect(issue(kind, amount)).toBeUndefined();
+    }
+    for (const amount of ["1e-3", "NaN", "", "1,000", "10000000000"]) {
+      expect(issue(kind, amount)).toBeDefined();
+    }
+  }
+  expect(issue("decimal(10,2) unsigned", "-1")).toBeDefined();
+  expect(
+    issue("numeric(38,6)", "12345678901234567890123456789012.123456"),
+  ).toBeUndefined();
+  expect(
+    issue("numeric(38,6)", "12345678901234567890123456789012.1234561"),
+  ).toBeDefined();
+  expect(issue("decimal(3,3)", ".125")).toBeUndefined();
+  expect(issue("decimal(3,3)", "1.0")).toBeDefined();
+  expect(issue("decimal(3,0)", "1.2")).toBeDefined();
+  expect(issue("decimal(3,0)", "1.00")).toBeUndefined();
+});
+
 it("mirrors binary bindings and skips null, unknown and unchanged inputs", () => {
   expect(issue("varbinary(4)", "0xAff1")).toBeUndefined();
   expect(issue("blob", "0x0")).toBeDefined();

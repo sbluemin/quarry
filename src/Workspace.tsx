@@ -433,10 +433,11 @@ export function Workspace(props: Props) {
     hasKey &&
     (isRedis || (view === "grid" && !!row));
   const canInsert = canWrite && ready && (!isRedis || kind !== "string");
+  const entryKind = isRedis && ["hash", "set", "zset"].includes(kind!);
   const canRemoveEntry =
-    isRedis &&
+    entryKind &&
     canRemove &&
-    ["hash", "set", "zset"].includes(kind!) &&
+    view === "grid" &&
     row?.every((v) => typeof v === "string" || typeof v === "number");
   const canDuplicate =
     isSql &&
@@ -448,7 +449,7 @@ export function Workspace(props: Props) {
     if (!object) return;
     // Native dialogs restore the element focused at showModal(), even when
     // the toolbar or a transient context menu initiated the edit.
-    if (selected && row && view === "grid") focusGrid();
+    if (view === "grid") focusGrid();
     edit({
       mode,
       target: {
@@ -467,10 +468,12 @@ export function Workspace(props: Props) {
               type: kind!,
               size: Number(metadata?.size),
               rows: data.rows,
+              digest: metadata?.digest as string | undefined,
             }
           : undefined,
       doc: sel && isMongo && selected ? out?.documents[sel.row] : undefined,
       ttl: metadata?.ttl as number | undefined,
+      expiresAt: metadata?.expiresAt as number | undefined,
     });
   }
   const stale =
@@ -690,13 +693,17 @@ export function Workspace(props: Props) {
             isRedis ? String(result.documents[0]?.type) : undefined,
           );
           reopen = !!restored && saved.inspect;
-          if (
-            saved.focused &&
-            (document.activeElement === document.body ||
-              document.activeElement === box.current?.querySelector(".grid"))
-          )
-            setResumeFocus(restored ? "grid" : "emptySelection");
         }
+        // Keyboard navigation can resume even when there is no reliable
+        // row identity (for example a list index or a newly inserted row).
+        if (
+          samePage &&
+          saved.focused &&
+          view === "grid" &&
+          (document.activeElement === document.body ||
+            document.activeElement === box.current?.querySelector(".grid"))
+        )
+          setResumeFocus(restored ? "grid" : "emptySelection");
         setTableLayout(
           samePage
             ? {
@@ -1101,13 +1108,25 @@ export function Workspace(props: Props) {
               >
                 <Pencil />
               </IconBtn>
-              <IconBtn
-                title={isRedis ? "키 삭제" : "선택 항목 삭제"}
-                disabled={!canRemove}
-                onClick={() => change("delete")}
-              >
-                <Trash2 />
-              </IconBtn>
+              {(!isRedis || entryKind) && (
+                <IconBtn
+                  className={isRedis ? "delete-entry" : undefined}
+                  title={
+                    isRedis
+                      ? kind === "hash"
+                        ? "선택한 필드 삭제"
+                        : "선택한 멤버 삭제"
+                      : "선택 항목 삭제"
+                  }
+                  disabled={isRedis ? !canRemoveEntry : !canRemove}
+                  onClick={() => change(isRedis ? "removeEntry" : "delete")}
+                >
+                  <Trash2 />
+                  {isRedis && (
+                    <span>{kind === "hash" ? "필드 삭제" : "멤버 삭제"}</span>
+                  )}
+                </IconBtn>
+              )}
               <i className="sep" />
             </>
           )}
@@ -1369,6 +1388,16 @@ export function Workspace(props: Props) {
             {kind === "zset" && view !== "chart" && (
               <button className="plain" onClick={() => sortOn("score")}>
                 {desc ? "높은 점수순" : "낮은 점수순"}
+              </button>
+            )}
+            {canWrite && (
+              <button
+                className="plain delete-key"
+                disabled={!canRemove}
+                title="키와 모든 항목 삭제"
+                onClick={() => change("delete")}
+              >
+                <Trash2 size={13} /> 키 전체 삭제
               </button>
             )}
           </div>
@@ -1685,7 +1714,18 @@ export function Workspace(props: Props) {
                     data={data}
                     number={pageOffset + sel.row + 1}
                     edit={canEdit ? () => change("update") : undefined}
-                    remove={canRemove ? () => change("delete") : undefined}
+                    remove={
+                      (isRedis ? canRemoveEntry : canRemove)
+                        ? () => change(isRedis ? "removeEntry" : "delete")
+                        : undefined
+                    }
+                    removeLabel={
+                      isRedis
+                        ? kind === "hash"
+                          ? "필드 삭제"
+                          : "멤버 삭제"
+                        : undefined
+                    }
                     close={() => setInspect(false)}
                     notify={notify}
                   />

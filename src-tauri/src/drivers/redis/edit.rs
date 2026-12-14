@@ -24,6 +24,17 @@ fn append_bytes(command: &mut redis::Cmd, value: &Value) -> Result<()> {
     Ok(())
 }
 
+fn deadline(data: &Value) -> Result<String> {
+    match data.get("expiresAt") {
+        None => Ok(String::new()),
+        Some(value) => Ok(value
+            .as_i64()
+            .filter(|n| (-1..=9_007_199_254_740_991).contains(n))
+            .context("만료 시각을 확인할 수 없습니다. 다시 조회하세요.")?
+            .to_string()),
+    }
+}
+
 // The editor sends the same bounded rows it rendered, never a list of commands.
 fn guarded_delete(r: &Request) -> Result<redis::Cmd> {
     let original = &r.original;
@@ -40,7 +51,11 @@ fn guarded_delete(r: &Request) -> Result<redis::Cmd> {
     );
     let mut command = cmd("EVAL");
     command
-        .arg(include_str!("delete_key.lua"))
+        .arg(concat!(
+            include_str!("snapshot.lua"),
+            "\n",
+            include_str!("delete_key.lua")
+        ))
         .arg(1)
         .arg(&r.object)
         .arg(kind)
@@ -80,6 +95,9 @@ fn guarded_delete(r: &Request) -> Result<redis::Cmd> {
             _ => bail!("키 유형을 확인하세요."),
         }
     }
+    command
+        .arg(deadline(original)?)
+        .arg(original["digest"].as_str().unwrap_or_default());
     Ok(command)
 }
 
@@ -145,7 +163,7 @@ pub(super) async fn remove_entry(session: &Session, r: &Request) -> Result<Outpu
         .await?;
     ensure!(
         removed != -1,
-        "마지막 항목은 키와 함께 삭제됩니다. 키를 지우려면 ‘키 삭제’를 사용하세요."
+        "마지막 항목은 키와 함께 삭제됩니다. 키를 지우려면 ‘키 전체 삭제’를 사용하세요."
     );
     ensure!(
         removed == 1,
@@ -163,6 +181,7 @@ pub(super) async fn remove_entry(session: &Session, r: &Request) -> Result<Outpu
 const APPLY: &str = r#"
 local key, op, expected = KEYS[1], ARGV[1], ARGV[2]
 local ttl, original, command = ARGV[3], ARGV[4], ARGV[5]
+local expiry = table.remove(ARGV)
 local current = redis.call('TYPE', key).ok
 if op == 'insert' then
   if current ~= 'none' then return redis.error_reply('ERR Key already exists') end
@@ -170,6 +189,16 @@ else
   if current == 'none' then return redis.error_reply('ERR Key expired or deleted') end
   if expected ~= '' and current ~= expected then
     return redis.error_reply('WRONGTYPE Key type changed, refresh before editing')
+  end
+end
+-- Compare an absolute timestamp when changing the expiry. Keeping it is
+-- deliberately independent of concurrent changes to the key's lifetime.
+if op ~= 'insert' and ttl ~= '' and expiry ~= '' then
+  if expiry ~= '-1' or redis.call('PTTL', key) ~= -1 then
+    local deadline = redis.call('PEXPIRETIME', key)
+    if deadline ~= tonumber(expiry) then
+      return {deadline, redis.call('TTL', key)}
+    end
   end
 end
 -- Only compare the entry being edited. A change to another field or
@@ -228,12 +257,16 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
         let affected: u64 = if r.original.is_null() {
             session.query(cmd("DEL").arg(&r.object)).await?
         } else {
-            let removed: u64 = session.query(&guarded_delete(r)?).await?;
+            let removed: i64 = session.query(&guarded_delete(r)?).await?;
+            ensure!(
+                removed != -1,
+                "만료 시간이 변경되어 키를 삭제하지 않았습니다. 닫으면 다시 조회합니다."
+            );
             ensure!(
                 removed == 1,
                 "조회 후 키가 변경되었거나 만료되어 삭제하지 않았습니다. 닫으면 다시 조회합니다."
             );
-            removed
+            1
         };
         return Ok(Output {
             affected: Some(affected),
@@ -325,7 +358,20 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
             _ => bail!("지원하지 않는 Redis 키 형식입니다."),
         };
     }
+    command.arg(deadline(data)?);
     let reply: redis::Value = session.query(&command).await?;
+    if let redis::Value::Array(values) = &reply
+        && let [redis::Value::Int(expires_at), redis::Value::Int(ttl)] = values.as_slice()
+    {
+        ensure!(
+            (-1..=9_007_199_254_740_991).contains(expires_at),
+            "만료 시각이 변경됐습니다. 다시 조회하세요."
+        );
+        return Err(crate::model::EditConflict(serde_json::json!({
+            "expiresAt": expires_at, "ttl": ttl,
+        }))
+        .into());
+    }
     // Lua integers signal success or a missing entry. A bulk string is
     // the exact conflicting value observed atomically (including "0"/"1").
     if let redis::Value::BulkString(bytes) = &reply

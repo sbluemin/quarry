@@ -16,11 +16,13 @@ type Change = {
   server?: string;
   draft?: string;
   overlap: boolean;
+  wholeArray?: boolean;
   path?: (string | number)[];
 };
 export type Conflict = {
   latest: Edit;
   existing?: boolean;
+  expiry?: boolean;
   converged: boolean;
   changes: Change[];
   server: Doc;
@@ -44,7 +46,7 @@ export function prepareConflict(
   data: Doc,
   server: Doc,
 ): Conflict | undefined {
-  if (edit.mode !== "update") return;
+  if (edit.mode !== "update" && !(redis(engine) && edit.mode === "ttl")) return;
   let before: Doc;
   let draft: Doc;
   let latest: Edit;
@@ -65,6 +67,31 @@ export function prepareConflict(
     draft = { ...before, ...data };
     latest = { ...edit, row: edit.columns.map(({ name }) => server[name]) };
   } else if (redis(engine)) {
+    if (
+      data.ttl != null &&
+      typeof server.expiresAt === "number" &&
+      typeof server.ttl === "number"
+    ) {
+      const duration = (n: unknown) => (n === -1 ? "무기한" : n + "초");
+      return {
+        expiry: true,
+        latest: { ...edit, expiresAt: server.expiresAt, ttl: server.ttl },
+        converged: false,
+        // Choosing the server means KEEP, never rewrite the observed TTL.
+        server: {},
+        draft: { ttl: data.ttl },
+        changes: [
+          {
+            key: "ttl",
+            label: "만료 시간",
+            previous: duration(edit.ttl),
+            server: duration(server.ttl),
+            draft: duration(data.ttl),
+            overlap: true,
+          },
+        ],
+      };
+    }
     const kind = edit.target.object?.kind;
     const key = kind === "zset" ? "score" : "value";
     const index = edit.columns.findIndex((c) => c.name === key);
@@ -130,10 +157,11 @@ export function prepareConflict(
       return;
     latest = { ...edit, doc: server };
     const changes = documentChanges(edit.doc, server, data).map(
-      ({ name, path, before, after, draft }) => ({
+      ({ name, path, before, after, draft, wholeArray }) => ({
         key: name,
         label: name,
         path,
+        wholeArray,
         previous: before,
         server: after,
         draft,

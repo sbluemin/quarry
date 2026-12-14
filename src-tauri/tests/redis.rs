@@ -3,7 +3,7 @@
 use anyhow::Result;
 use dbtool_lib::{
     dispatch,
-    model::{Engine, Profile, Request},
+    model::{Engine, Output, Profile, Request},
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -110,6 +110,10 @@ async fn exercise(p: Profile) -> Result<()> {
         } else {
             assert!(page.more);
             assert_eq!(page.documents[0]["size"], 2);
+            assert!(
+                page.documents[0]["digest"].is_string(),
+                "missing {kind} digest"
+            );
             if matches!(*kind, "hash" | "zset") {
                 let command = if *kind == "hash" {
                     format!("HGETALL {key}")
@@ -254,6 +258,67 @@ async fn redis_cluster() -> Result<()> {
         ..Default::default()
     })
     .await
+}
+
+#[tokio::test]
+#[ignore = "requires dev Docker stack"]
+async fn compare_expiry_and_hidden_page_before_writing() -> Result<()> {
+    for (engine, port) in [(Engine::Redis, 16379), (Engine::RedisCluster, 17000)] {
+        let profile = Profile {
+            engine,
+            port,
+            read_only: false,
+            database: "0".into(),
+            ..Default::default()
+        };
+        let key = format!("quarry-expiry:{{0}}:{}", Uuid::new_v4());
+        let call = |q| dispatch(&profile, "", q);
+        let list = |action, value| request(action, &key, value);
+        let page = || list("browse", Value::Null);
+        let delete = |out: &Output| {
+            let mut req = list("delete", Value::Null);
+            req.original = out.documents[0].clone();
+            req.original["rows"] = json!(out.rows);
+            req
+        };
+        call(list("insert", json!({"type":"list","value":"A","ttl":900}))).await?;
+        call(list("update", json!({"type":"list","value":"B"}))).await?;
+        let before = call(page()).await?;
+        let expires = &before.documents[0]["expiresAt"];
+        assert!(expires.is_number());
+        assert!(before.documents[0]["digest"].is_string());
+        call(list("update", json!({"type":"list","value":"C","index":1}))).await?;
+        let after = call(page()).await?;
+        assert_eq!(before.rows, after.rows);
+        assert_ne!(before.documents[0]["digest"], after.documents[0]["digest"]);
+        assert!(call(delete(&before)).await.is_err());
+        call(list(
+            "update",
+            json!({"type":"list","ttl":1200,"expiresAt":expires}),
+        ))
+        .await?;
+        assert!(
+            call(delete(&after))
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("만료 시간")
+        );
+        for stale in [
+            json!({"type":"list","ttl":-1,"expiresAt":expires}),
+            json!({"type":"list","index":0,"value":"D","ttl":300,"expiresAt":expires}),
+        ] {
+            let err = call(list("update", stale)).await.unwrap_err();
+            let remote = &dbtool_lib::ui_error(err)["current"];
+            assert!(remote["ttl"].as_i64().unwrap() > 1100);
+            assert_ne!(&remote["expiresAt"], expires);
+        }
+        let last = call(page()).await?;
+        assert_eq!(last.rows, before.rows);
+        call(delete(&last)).await?;
+        assert!(call(page()).await.is_err());
+    }
+    Ok(())
 }
 
 #[tokio::test]

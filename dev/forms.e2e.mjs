@@ -65,6 +65,12 @@ test("행 편집 · 열 이름 검색, 저장 전 변경 비교와 열별 되돌
   await expect(status).toHaveValue("처리 예정");
   await button(edit, "status 되돌리기").click();
   await expect(status).toHaveValue("paid");
+  await expect(status).toBeFocused();
+  expect(
+    await status.evaluate((e) =>
+      e.value.slice(e.selectionStart, e.selectionEnd),
+    ),
+  ).toBe("paid");
   await expect(button(edit, "변경 저장")).toBeDisabled();
   await button(edit, "취소").click();
   await expect(edit).toBeHidden();

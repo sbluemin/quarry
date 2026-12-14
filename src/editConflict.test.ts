@@ -110,7 +110,50 @@ test("MongoDB keeps typed additions, remote and local deletions, and handles key
   expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
 });
 
-test("MongoDB keeps local and remote siblings and treats wrappers and arrays as indivisible", () => {
+test("MongoDB reconciles separate phone records only when identities remain distinct and aligned", () => {
+  const phones = [
+    { type: "업무", number: "555-01" },
+    { type: "집", number: "555-02" },
+  ];
+  const doc = { _id: 4, phones };
+  const server = {
+    ...doc,
+    phones: [phones[0], { ...phones[1], number: "555-65" }],
+  };
+  const draft = {
+    ...doc,
+    phones: [{ ...phones[0], number: "555-98" }, phones[1]],
+  };
+  const plan = prepareConflict("mongodb", { ...row, doc }, draft, server)!;
+  expect(plan.changes.map((c) => c.key)).toEqual(["phones[1].number"]);
+  expect(resolveConflict(plan, new Map())).toEqual({
+    ...doc,
+    phones: [draft.phones[0], server.phones[1]],
+  });
+  const both = prepareConflict("mongodb", { ...row, doc }, draft, {
+    ...doc,
+    phones: [{ ...phones[0], number: "555-03" }, server.phones[1]],
+  })!;
+  expect(both.changes.filter((c) => c.overlap).map((c) => c.key)).toEqual([
+    "phones[0].number",
+  ]);
+  for (const alternative of [
+    [...server.phones].reverse(),
+    server.phones.slice(0, 1),
+    [server.phones[1], server.phones[1]],
+  ]) {
+    const conflict = prepareConflict("mongodb", { ...row, doc }, draft, {
+      ...doc,
+      phones: alternative,
+    })!;
+    expect(conflict.changes).toMatchObject([
+      { key: "phones", wholeArray: true, overlap: true },
+    ]);
+    expect(resolveConflict(conflict, new Map())).toBeUndefined();
+  }
+});
+
+test("MongoDB keeps local and remote siblings and treats wrappers and ambiguous arrays as indivisible", () => {
   const doc = {
     _id: "ID",
     customer: { city: "서울", name: "Kim", phone: "1" },
@@ -183,6 +226,20 @@ test("MongoDB distinguishes dotted keys and nested removals from missing and pro
   const result = resolveConflict(plan, new Map([["a.b", "server"]]))!;
   expect(result).toStrictEqual({ ...server, a: { ...server.a, c: 5 } });
   expect(Object.getPrototypeOf(result.a)).toBe(Object.prototype);
+});
+
+test("a Redis expiration-only edit can keep the latest absolute deadline or explicitly replace it", () => {
+  const edit = { ...row, mode: "ttl" as const, ttl: 300, expiresAt: 800000 };
+  const db = { ttl: 598, expiresAt: 1100000 };
+  const plan = prepareConflict("redis", edit, { ttl: 3600 }, db)!;
+  expect(plan.latest.expiresAt).toBe(db.expiresAt);
+  expect(plan.latest.ttl).toBe(db.ttl);
+  expect(plan.expiry).toBe(true);
+  expect(resolveConflict(plan, new Map())).toBeUndefined();
+  expect(resolveConflict(plan, new Map([["ttl", "server"]]))).toEqual({});
+  expect(resolveConflict(plan, new Map([["ttl", "draft"]]))).toEqual({
+    ttl: 3600,
+  });
 });
 
 test("Redis scores use the latest baseline and keep the member identity intact", () => {

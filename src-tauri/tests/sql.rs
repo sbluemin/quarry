@@ -69,6 +69,20 @@ impl Fixture {
         let cols = self.call(self.request("describe")).await?.columns;
         ensure!(cols.len() == 6 && cols[0].primary && cols[1].primary && cols[2].nullable);
         ensure!(cols[5].generated);
+        for amount in ["0.004", "24900.567", "10000000000.00"] {
+            let wrong = self
+                .call(Request {
+                    data: json!({"id": "80", "part": 2, "amount": amount}),
+                    confirmed: true,
+                    ..self.request("insert")
+                })
+                .await
+                .unwrap_err();
+            ensure!(
+                wrong.root_cause().to_string().contains("자릿수"),
+                "{wrong:#}"
+            );
+        }
         let text = "O'Brien'); DELETE FROM table_name; -- 공백과 한글 ✨";
         for n in 1..=3 {
             let out = self

@@ -1,10 +1,16 @@
--- Verify just the displayed page plus the type and total cardinality.
--- Avoid DUMP or a full scan on large keys. TTL countdown is not a conflict.
+-- Always verify the visible rows, even when a second, whole-key check
+-- was possible. An expiry conflict has its own actionable message.
 local key, kind = KEYS[1], ARGV[1]
-local count = {string='STRLEN', list='LLEN', hash='HLEN', set='SCARD', zset='ZCARD', stream='XLEN'}
-if redis.call('TYPE', key).ok ~= kind or redis.call(count[kind], key) ~= tonumber(ARGV[2]) then
+local digest, expiry = table.remove(ARGV), table.remove(ARGV)
+if not count[kind] or redis.call('TYPE', key).ok ~= kind or redis.call(count[kind], key) ~= tonumber(ARGV[2]) then
   return 0
 end
+if expiry ~= '' then
+  if expiry == '-1' then
+    if redis.call('PTTL', key) ~= -1 then return -1 end
+  elseif redis.call('PEXPIRETIME', key) ~= tonumber(expiry) then return -1 end
+end
+if digest ~= '' and fingerprint(key, kind) ~= digest then return 0 end
 if kind == 'string' then
   if redis.call('GET', key) ~= ARGV[3] then return 0 end
 elseif kind == 'list' then

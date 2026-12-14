@@ -267,7 +267,17 @@ pub(crate) async fn export(
     writer: &mut crate::export::Writer<'_>,
 ) -> Result<()> {
     ensure!(!r.database.is_empty(), "데이터베이스를 선택하세요.");
-    let db = connect(p, password)?.database(&r.database);
+    let client = connect(p, password)?;
+    let result = export_cursor(client.database(&r.database), r, writer).await;
+    client.shutdown().await;
+    result
+}
+
+async fn export_cursor(
+    db: Database,
+    r: &Request,
+    writer: &mut crate::export::Writer<'_>,
+) -> Result<()> {
     let mut cursor = if r.action == "browse" {
         ensure!(!r.object.is_empty(), "컬렉션을 선택하세요.");
         let (filter, sort) = filter_sort(r)?;
@@ -381,6 +391,14 @@ async fn write(collection: &Collection<Document>, r: &Request) -> Result<Output>
 
 pub async fn run(p: &Profile, password: &str, r: &Request) -> Result<Output> {
     let client = connect(p, password)?;
+    let result = execute_request(&client, p, r).await;
+    // Clients are request-local. Finish driver teardown after all cursors
+    // drop, before a short-lived UI bridge or MCP process exits its runtime.
+    client.shutdown().await;
+    result
+}
+
+async fn execute_request(client: &Client, p: &Profile, r: &Request) -> Result<Output> {
     let mut output = Output::default();
     if r.action == "test" {
         let admin = client.database("admin");

@@ -6,9 +6,30 @@ type Diagnostic = {
   line?: number;
   jsonColumn?: number;
   trailingComma?: boolean;
+  duplicateField?: string;
 };
 
 export function diagnostic(raw: string): Diagnostic {
+  // An index name is not a field name. Use the key the server identifies
+  // explicitly, never infer a field from a custom or compound index name.
+  const mongo =
+    /\bE11000 duplicate key error collection: [^\n]+? index: (.{1,256}?) dup key:\s*\{\s*([^:,\n{}]+):/i.exec(
+      raw,
+    );
+  if (mongo) {
+    const duplicateField = mongo[2].trim();
+    if (mongo[1] === "_id_" && duplicateField === "_id")
+      return {
+        summary:
+          "이미 사용 중인 _id입니다. 다른 값으로 바꾸거나 _id 필드를 빼세요.",
+        duplicateField,
+      };
+    return {
+      summary:
+        "이미 사용 중인 키입니다 · " + mongo[1] + " · 중복된 값을 바꿔 주세요.",
+      duplicateField,
+    };
+  }
   const json =
     /JSON 문법을 확인하세요\.?: (.+?) at line (\d+) column (\d+)/i.exec(raw);
   if (json) {

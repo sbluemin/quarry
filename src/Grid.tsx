@@ -764,7 +764,22 @@ export const Grid = memo(function Grid({
       selectPage();
       return;
     }
-    if (!selection || copyShortcut(e)) return;
+    if (!selection) {
+      if (!mod && !e.altKey && e.key.startsWith("Arrow")) {
+        e.preventDefault();
+        const first = {
+          row: Math.min(
+            rows.length - 1,
+            Math.ceil(e.currentTarget.scrollTop / ROW_HEIGHT),
+          ),
+          col: 0,
+        };
+        select(first);
+        reveal(first);
+      }
+      return;
+    }
+    if (copyShortcut(e)) return;
     if (
       edit &&
       e.key === "F2" &&
@@ -1374,6 +1389,7 @@ export function Inspector({
   close,
   edit,
   remove,
+  removeLabel = "행 삭제",
   notify,
   number,
 }: {
@@ -1384,6 +1400,7 @@ export function Inspector({
   close: () => void;
   edit?: () => void;
   remove?: () => void;
+  removeLabel?: string;
   notify: Props["notify"];
   number: number;
 }) {
@@ -1450,7 +1467,7 @@ export function Inspector({
           </IconBtn>
         )}
         {remove && (
-          <IconBtn title="행 삭제" onClick={remove}>
+          <IconBtn title={removeLabel} onClick={remove}>
             <Trash2 />
           </IconBtn>
         )}

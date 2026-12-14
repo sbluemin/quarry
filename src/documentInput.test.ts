@@ -31,5 +31,10 @@ it("keeps adjacent objects distinct and rejects unsafe integers and malformed JS
 it("targets a top-level field rather than an earlier occurrence inside another field", () => {
   const src = '{"order":{"id":"A"},"id":"B"}';
   expect(documentPosition(src, "id")).toEqual({ anchor: src.indexOf('"B"') });
+  const range = documentPosition(src, "id", true)!;
+  expect(src.slice(range.anchor, range.head)).toBe("B");
+  const oid = '{"_id":{"$oid": "507f191e810c19729de860ea"}}';
+  const inner = documentPosition(oid, "_id", true)!;
+  expect(oid.slice(inner.anchor, inner.head)).toBe("507f191e810c19729de860ea");
   expect(documentPosition(src, "other")).toBeUndefined();
 });

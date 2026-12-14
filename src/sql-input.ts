@@ -11,8 +11,38 @@ const widths = new Map([
   ["bigint", 64],
 ]);
 
+// Check the text, never a JS Number. A fixed-point column can silently
+// round on assignment, including converting a non-zero price to zero.
+function decimalError(kind: string, value: string) {
+  const spec = /^(?:decimal|numeric)\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)/i.exec(kind);
+  if (!spec) return;
+  const scale = Number(spec[2]);
+  const places = Number(spec[1]) - scale;
+  const unsigned = /\bunsigned\b/i.test(kind);
+  if (
+    !/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value) ||
+    (unsigned && value.startsWith("-"))
+  )
+    return unsigned
+      ? "0 이상의 숫자를 입력하세요."
+      : "숫자를 입력하세요. 소수점에는 마침표를 사용하세요.";
+  const [whole, fraction = ""] = value.replace(/^[+-]?0*/, "").split(".");
+  if (whole.length > places)
+    return places === 0
+      ? "절댓값이 1보다 작아야 합니다."
+      : "정수 부분은 최대 " + places + "자리입니다.";
+  if (fraction.replace(/0+$/, "").length > scale)
+    return scale === 0
+      ? "소수점 없이 입력하세요."
+      : "소수점 아래 " +
+          scale +
+          "자리까지 입력하세요. 저장하면 값이 반올림될 수 있습니다.";
+}
+
 function inputError(engine: Engine, kind: string, value: string) {
   const type = kind.toLowerCase().split(/[ (]/, 1)[0];
+  if (type === "decimal" || type === "numeric")
+    return decimalError(kind, value);
   if (/^(?:binary|varbinary|(?:tiny|medium|long)?blob|image)$/.test(type)) {
     if (!/^0x(?:[0-9a-fA-F]{2})*$/.test(value))
       return "0x 뒤에 두 자리씩 16진수로 입력하세요.";

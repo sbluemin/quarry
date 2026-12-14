@@ -517,9 +517,44 @@ impl Param {
                 }
             }
             "bit" if dialect == Dialect::Mysql => Ok(Self::UInt(text.parse()?)),
+            "decimal" | "numeric" => {
+                validate_decimal(c, &text)?;
+                Ok(Self::Text(text))
+            }
             _ => Ok(Self::Text(text)),
         }
     }
+}
+
+// The live catalog can differ from the one used to open the editor.
+// Do not let a narrower DECIMAL silently round a confirmed price.
+fn validate_decimal(column: &Column, text: &str) -> Result<()> {
+    let Some((precision, scale)) = column
+        .kind
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .and_then(|(spec, _)| spec.split_once(','))
+    else {
+        return Ok(());
+    };
+    let places: usize = precision.trim().parse()?;
+    let scale: usize = scale.trim().parse()?;
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    ensure!(
+        (!whole.is_empty() || !fraction.is_empty())
+            && whole
+                .bytes()
+                .chain(fraction.bytes())
+                .all(|c| c.is_ascii_digit())
+            && !(text.starts_with('-') && column.kind.contains("unsigned"))
+            && whole.trim_start_matches('0').len() <= places.saturating_sub(scale)
+            && fraction.trim_end_matches('0').len() <= scale,
+        "{} 열은 {} 형식입니다. 정수와 소수 자릿수를 확인하세요.",
+        column.name,
+        column.kind
+    );
+    Ok(())
 }
 
 fn binary(bytes: &[u8]) -> Value {

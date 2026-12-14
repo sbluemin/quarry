@@ -216,6 +216,28 @@
   display: grid;
   gap: 16px;
 }
+.edit-dialog .edit-delete label.unchecked-key {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  line-height: 1.55;
+  font-weight: 450;
+  cursor: pointer;
+}
+.edit-dialog .unchecked-key input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 2px 0 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.edit-dialog .unchecked-key input:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 2px;
+}
 .edit-dialog .edit-redis-line {
   display: flex;
   align-items: flex-end;

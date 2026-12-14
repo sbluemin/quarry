@@ -157,7 +157,7 @@ pub(crate) async fn export(
     let session = Session::connect(p, password, &r.database).await?;
     let mut expected = None;
     loop {
-        let page = keys::browse(&session, &r).await?;
+        let page = keys::browse(&session, &r, false).await?;
         let metadata = &page.documents[0];
         let kind = metadata["type"]
             .as_str()
@@ -230,7 +230,9 @@ pub async fn run(p: &Profile, password: &str, r: &Request) -> Result<Output> {
         }
         "databases" => session.databases().await,
         "objects" => keys::scan(&session, r).await,
-        "describe" | "browse" => keys::browse(&session, r).await,
+        "describe" | "browse" => {
+            keys::browse(&session, r, !p.read_only && r.action == "browse").await
+        }
         "insert" | "update" | "delete" => edit::apply(&session, r).await,
         "removeEntry" => edit::remove_entry(&session, r).await,
         "execute" => console::execute(&session, r).await,

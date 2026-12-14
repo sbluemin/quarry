@@ -134,9 +134,15 @@ export type Edit = {
   row?: unknown[];
   template?: unknown[];
   lastEntry?: boolean;
-  keySnapshot?: { type: string; size: number; rows: unknown[][] };
+  keySnapshot?: {
+    type: string;
+    size: number;
+    rows: unknown[][];
+    digest?: string;
+  };
   doc?: Doc;
   ttl?: number;
+  expiresAt?: number;
 };
 export type GridData = {
   columns: Column[];

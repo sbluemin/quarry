@@ -135,6 +135,14 @@ export function SaveQuery({
           )}
         </section>
         <footer>
+          <small className="saved-limit">
+            최대{" "}
+            {existing && !asCopy && tab.limit && tab.limit !== limit
+              ? tab.limit + " → "
+              : ""}
+            {limit}행
+          </small>
+          <span className="spacer" />
           <button type="button" onClick={close}>
             취소
           </button>

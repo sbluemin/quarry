@@ -246,8 +246,18 @@ export function Workspace(props: Props) {
     [p, t.database, props.objects],
   );
   const savedText = useRef(t.text ?? "");
+  const savedLimit = useRef(props.pageSize);
+  function reportDraft(query: string, cap: number) {
+    // For a bookmark the row cap is part of what Save persists. A one-off
+    // limit change in an ordinary scratch console needs no discard prompt.
+    const changed =
+      query !== savedText.current ||
+      (t.bookmarkId && cap !== savedLimit.current);
+    props.draft(changed ? query : undefined);
+  }
   function markSaved() {
     savedText.current = text;
+    savedLimit.current = limit;
     props.draft();
   }
   const editor = useRef<EditorHandle>(null);
@@ -1360,7 +1370,11 @@ export function Workspace(props: Props) {
                 <select
                   aria-label="최대 행 수"
                   value={limit}
-                  onChange={(e) => setLimit(+e.target.value)}
+                  onChange={(e) => {
+                    const cap = +e.target.value;
+                    setLimit(cap);
+                    reportDraft(text, cap);
+                  }}
                 >
                   {pageSizes.map((v) => (
                     <option value={v} key={v}>
@@ -1383,7 +1397,7 @@ export function Workspace(props: Props) {
                       : point &&
                         moveLocation(point, lastRun.query, changes, doc),
                   );
-                props.draft(value !== savedText.current ? value : undefined);
+                reportDraft(value, limit);
               }}
               selectionChanged={setHasSelection}
               onStatementMiss={() =>

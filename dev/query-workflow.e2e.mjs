@@ -395,3 +395,34 @@ test("실행 위치 · 같은 문장이 반복돼도 실제 실행한 위치로 
   await expect(page.getByRole("dialog")).not.toContainText("shipped");
   expect(sent).toEqual([q]);
 });
+
+test("저장한 쿼리 · 최대 행 수만 바뀌어도 저장과 취소를 구분하고 재실행 없이 복구한다", async ({
+  page,
+}) => {
+  const editor = await openMySQL(page);
+  await replace(page, sales("paid"));
+  await saveQuery(page, "월간 집계");
+  const limit = space(page).getByLabel("최대 행 수"),
+    modal = page.getByRole("dialog"),
+    dirty = page.locator(".titlebar .dot");
+  await limit.selectOption("25");
+  await expect(dirty).toHaveCount(1);
+  await editor.press("ControlOrMeta+w");
+  await expect(modal).toContainText("저장하지 않은 변경");
+  await button(modal, "취소").click();
+  await limit.selectOption("100");
+  await expect(dirty).toHaveCount(0);
+  await limit.selectOption("25");
+  await replace(page, sales("shipped"));
+  await replace(page, sales("paid"));
+  await expect(dirty).toHaveCount(1);
+  await editor.press("ControlOrMeta+s");
+  await expect(modal).toContainText("최대 100 → 25행");
+  await button(modal, "저장").click();
+  await expect(dirty).toHaveCount(0);
+  await editor.press("ControlOrMeta+w");
+  await page.locator(".snippet-open", { hasText: "월간 집계" }).click();
+  await expect(limit).toHaveValue("25");
+  await expect(editor).toContainText("paid");
+  await expect(space(page).getByRole("gridcell")).toHaveCount(0);
+});

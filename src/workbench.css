@@ -904,6 +904,10 @@ dialog:has(.switcher) h2 {
   font: 12px var(--mono);
   text-align: left;
 }
+.saved-limit {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
 .save-destination {
   display: flex;
   align-items: center;

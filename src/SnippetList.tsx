@@ -160,7 +160,12 @@ export function SnippetList({
               <button
                 className="plain snippet-open"
                 onClick={() => open(s)}
-                title={db + "\n" + s.query.slice(0, 1000)}
+                title={
+                  db +
+                  (s.limit ? " · 최대 " + s.limit + "행" : "") +
+                  "\n" +
+                  s.query.slice(0, 1000)
+                }
                 onKeyDown={(e) => navigate(e, index)}
               >
                 <b>
@@ -180,6 +185,9 @@ export function SnippetList({
                       {s.result && s.result + " · "}
                       {s.ms} ms
                     </small>
+                  )}
+                  {!history && s.limit != null && (
+                    <small>최대 {s.limit}행</small>
                   )}
                 </b>
                 <code>

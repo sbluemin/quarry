@@ -495,7 +495,32 @@ test("탐색기 · 읽기 전용 연결의 오류와 이름을 함께 읽고 필
     await expect(tooltip.locator(".tree-issue-target")).toHaveText(name);
   }
   await marker.click();
-  await expect(page.getByRole("dialog")).toContainText("ERROR 1045");
+  const detail = page.getByRole("dialog");
+  await expect(detail).toContainText("ERROR 1045");
+  await page.mouse.move(850, 250);
+  const repeated = detail.locator(".tree-issue-target");
+  expect(await repeated.isVisible()).toBe(
+    await label.evaluate((el) => el.scrollWidth > el.clientWidth),
+  );
+  await page.keyboard.press("Escape");
+  profile.name =
+    "커머스 데이터 플랫폼 · 대한민국 서울 · 정기결제 정산 파이프라인 · 고객 주문 조회 전용 · 운영 1045";
+  await page.reload();
+  await tree.getByRole("button", { name: profile.name, exact: true }).click();
+  await marker.hover();
+  await expect(tooltip.locator(".tree-issue-target")).toBeVisible();
+  await marker.click();
+  await expect(repeated).toBeVisible();
+  await expect(repeated).toHaveText(profile.name);
+  const fits = await repeated.evaluate(
+    (el) =>
+      el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
+  );
+  expect(fits).toBe(true);
+  const bounds = await detail.boundingBox();
+  await page.mouse.move(800, 450);
+  await page.keyboard.press("Tab");
+  expect(await detail.boundingBox()).toEqual(bounds);
 });
 
 test("탐색기 · DB마다 다른 오류의 원문을 보존하고 해당 DB만 다시 조회", async ({

@@ -13,6 +13,13 @@
 .source-tree .issue-trigger:is(:hover, [aria-expanded="true"]) {
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
+/* Measure the label at rest and keep the dialog's actions in the same
+   place when the pointer leaves the row. The marker stays at the end. */
+.source-tree
+  .treeline:has(> .tree-issue-anchor [aria-expanded="true"])
+  .tree-tools {
+  display: none;
+}
 /* On a failed row the menu and the issue dialog already offer these actions. */
 @container sources (max-width: 320px) {
   .source-tree
@@ -70,6 +77,18 @@
   margin-bottom: 5px;
   color: var(--muted);
   line-height: 1.4;
+}
+.tree-issue[role="dialog"] .tree-issue-target:not([hidden]) {
+  display: block;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  max-height: 2.8em;
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .tree-issue p {
   display: -webkit-box;

@@ -50,6 +50,7 @@ export function TreeIssue({
     const el = bubble.current!;
     const tree = button.closest(".source-tree");
     const openedAt = tree?.scrollTop;
+    if (expanded) el.focus({ preventScroll: true });
     // Show the target only when it was truncated, including names whose
     // environment suffix is kept visible by TreeLabel.
     const names = button
@@ -70,8 +71,6 @@ export function TreeIssue({
           innerHeight - el.offsetHeight - 8,
         ),
       ) + "px";
-    if (expanded) el.focus({ preventScroll: true });
-
     const hide = () => show(undefined);
     function closeOnMove(e: Event) {
       if (e.target instanceof Node && el.contains(e.target)) return;
@@ -174,7 +173,11 @@ export function TreeIssue({
             }}
           >
             <span className="tree-issue-target" hidden>
-              <TreeLabel name={database || profile.name} />
+              {expanded ? (
+                database || profile.name
+              ) : (
+                <TreeLabel name={database || profile.name} />
+              )}
             </span>
             <header>
               <strong>{title}</strong>

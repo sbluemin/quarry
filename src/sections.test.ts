@@ -4,6 +4,7 @@ import {
   memberKey,
   moveMember,
   putSection,
+  removeShortcut,
   reorderSection,
   sectionFor,
   sectionsFor,
@@ -78,7 +79,7 @@ describe("Local source sections", () => {
       members: [pin2, one, pin],
     });
     expect(sectionFor(moved, one)?.name).toBe("개인");
-    const unpinned = moveMember(moved, pin, "");
+    const unpinned = removeShortcut(moved, pin, "b");
     expect(unpinned.map((s) => s.members)).toEqual([
       [two],
       [pin2, one],
@@ -103,14 +104,28 @@ describe("Local source sections", () => {
     });
     expect(added.map((s) => s.members)).toEqual([
       [one],
-      [],
+      [pin],
       [pin, three],
       [two],
     ]);
     const next = deleteSection(added, "c");
-    expect(next.map((s) => s.members)).toEqual([[one], [], [two, three]]);
+    expect(next.map((s) => s.members)).toEqual([[one], [pin], [two, three]]);
     expect(deleteSection(next, "")).toBe(next);
     expect(sectionsFor(next, profiles)).toEqual(next);
+  });
+  it("shares DB shortcuts, but removes or drags just the requested copy", () => {
+    const shared = moveMember(layout(), pin, "a");
+    const restored = sectionsFor(shared, profiles);
+    expect(restored.map((s) => s.members)).toEqual([
+      [two, one, pin],
+      [pin],
+      [three],
+    ]);
+    expect(removeShortcut(restored, pin, "a")).toEqual(layout());
+    expect(
+      moveMember(restored, pin, "b", undefined, "a").map((s) => s.members),
+    ).toEqual([[two, one], [pin], [three]]);
+    expect(moveMember(restored, pin, "")).toBe(restored);
   });
   it("pins the unfiled section last, and reveals every connection after the final group is removed", () => {
     const start = layout();

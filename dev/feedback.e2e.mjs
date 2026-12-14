@@ -230,3 +230,170 @@ test("차트 원본의 행 번호로 선택해도 원래 표에서 해당 행으
   await expect(w.locator(".inspector")).toContainText(value);
   await expect(w.locator(".current-cell")).toBeInViewport();
 });
+
+test("DB 바로가기 여러 섹션에 놓기 · 편집, 검색, 바로가기별 제거 및 재시작", async ({
+  page,
+  bridge,
+}) => {
+  const calls = await setup(page, bridge);
+  await orders(page);
+  await cell(work(page), "Q-10012").click();
+  const baseline = calls.length;
+  await btn(page, "섹션 추가").click();
+  const d = dialog(page);
+  await d.getByLabel("섹션 이름").fill("배송 추적");
+  await d.evaluate((el) =>
+    Promise.all(el.getAnimations().map((a) => a.finished)),
+  );
+  const y = await d.boundingBox();
+  await btn(d, "DB 바로가기").click();
+  await d.getByLabel("DB 검색").fill("quarry_demo");
+  await d.getByLabel("Local MySQL · quarry_demo").check();
+  await d.getByLabel("Local MariaDB · quarry_demo").check();
+  expect((await d.boundingBox()).y).toBe(y.y);
+  await btn(d, "섹션 만들기").click();
+  const pins = page.locator(".section-shortcut");
+  await expect(pins).toHaveCount(2);
+  await pins.first().press("Shift+F10");
+  await menu(page, "새 섹션에 추가").click();
+  await d.getByLabel("섹션 이름").fill("월간 마감");
+  await btn(d, "섹션 만들기").click();
+  await expect(pins).toHaveCount(3);
+  const mysql = src(page, "MySQL");
+  await mysql.locator(".branch .node").first().press("Shift+F10");
+  for (const name of ["배송 추적", "월간 마감"])
+    await expect(menu(page, name)).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
+  for (const name of ["배송 추적", "월간 마감"]) {
+    await page.keyboard.press("ControlOrMeta+k");
+    const search = page.getByRole("combobox", { name: "소스 및 객체 검색" });
+    await search.fill(name + " orders");
+    await expect(page.getByRole("listbox").getByRole("option")).toHaveCount(1);
+    await search.press("Escape");
+    await page.keyboard.press("ControlOrMeta+p");
+    await d.getByRole("combobox").fill(name + " orders");
+    await expect(d.getByRole("option")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+  }
+  await btn(page, "월간 마감").click({ button: "right" });
+  await menu(page, "섹션 편집").click();
+  await d.getByLabel("DB 검색").fill("마감 없음");
+  await expect(d.getByLabel("Local MySQL · quarry_demo")).toHaveCount(0);
+  await d.getByLabel("DB 검색").fill("Redis 0");
+  await d.getByLabel("Local Redis · DB 0", { exact: true }).check();
+  await btn(d, "저장").click();
+  await expect(pins).toHaveCount(4);
+  expect(calls.slice(baseline)).toHaveLength(0);
+  await expect(work(page).locator(".current-cell")).toHaveText("Q-10012");
+  await page.reload();
+  await expect(pins).toHaveCount(4);
+  await pins.nth(2).press("Shift+F10");
+  await menu(page, "바로가기 제거").click();
+  await expect(pins).toHaveCount(3);
+  await expect(pins.first()).toContainText("Local MySQL");
+  await expect(pins.last()).toContainText("DB 0");
+});
+
+test("끝만 다른 섹션과 동일 주문 표의 환경 및 조건을 좁은 화면에서도 식별한다", async ({
+  page,
+  bridge,
+}) => {
+  await setup(page, bridge);
+  const base =
+    "커머스 데이터 플랫폼 · 대한민국 서울 · 정기결제 정산 파이프라인 - ";
+  await create(page, base + "운영", "MySQL");
+  await create(page, base + "검증", "MariaDB");
+  const mysql = src(page, "MySQL");
+  await btn(mysql, "Local MySQL").press("Shift+F10");
+  for (const suffix of ["운영", "검증"]) {
+    const item = menu(page, base + suffix);
+    await expect(item).toHaveAttribute("title", base + suffix);
+    await expect(item).toBeInViewport({ ratio: 0.99 });
+    expect(
+      await item
+        .locator(".section-destination")
+        .evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.scrollHeight <= el.clientHeight + 1,
+        ),
+    ).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1580, height: 920 });
+  for (const name of ["MySQL", "MariaDB"]) {
+    await orders(page, name);
+    await filter(page, "status = 'paid'", true);
+    await count(page, 70);
+  }
+  const tabs = page.locator(".tab-context");
+  await expect(tabs).toHaveText([
+    "Local MySQL · 전체",
+    "Local MySQL · status=paid",
+    "Local MariaDB · 전체",
+    "Local MariaDB · status=paid",
+  ]);
+  await expect
+    .poll(() =>
+      page
+        .locator(".tab-label .ell")
+        .evaluateAll((es) =>
+          es.every((e) => e.clientWidth + 1 >= e.scrollWidth),
+        ),
+    )
+    .toBe(true);
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await page.keyboard.press("ControlOrMeta+p");
+  const d = dialog(page);
+  await d.getByRole("combobox").fill("orders");
+  await expect(d.getByRole("option")).toHaveCount(4);
+  await expect(
+    d.getByRole("option").last().locator(".switch-status"),
+  ).toHaveText("현재 탭");
+  const paid = d.getByRole("option", {
+    name: /orders Local MariaDB · status = 'paid'/,
+  });
+  await expect(paid).toContainText("검증");
+  await expect(paid).toBeInViewport({ ratio: 0.98 });
+  await d.getByRole("combobox").fill("orders 운영 paid");
+  await expect(d.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(btn(work(page), "Local MySQL")).toBeVisible();
+  await count(page, 70);
+});
+
+test("긴 섹션 목록에서 이동한 연결 및 새 빈 섹션을 포커스와 함께 노출한다", async ({
+  page,
+  bridge,
+}) => {
+  await setup(page, bridge);
+  const all = Array.from({ length: 22 }, (_, i) => ({
+    name: i === 21 ? "야간 백업" : "업무 " + (i + 1),
+    id: "g-" + i,
+    collapsed: i === 21,
+    members: i === 0 ? [{ id: "demo-13306" }] : [],
+  }));
+  await page.evaluate(
+    (v) => localStorage.setItem("sourceSections.v1", JSON.stringify(v)),
+    all,
+  );
+  await page.reload();
+  const mysql = btn(src(page, "MySQL"), "Local MySQL");
+  await mysql.press("Shift+F10");
+  await menu(page, "야간 백업").press("Enter");
+  await expect(mysql).toBeFocused();
+  await expect(mysql).toBeInViewport({ ratio: 0.98 });
+  await expect(btn(page, "야간 백업")).toBeInViewport({ ratio: 0.98 });
+  await page.keyboard.press("Enter");
+  await expect(mysql).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    src(page, "MySQL").getByTitle("orders", { exact: true }),
+  ).toBeVisible();
+  await mysql.press("Shift+F10");
+  await menu(page, "업무 1").click();
+  await expect(mysql).toBeInViewport({ ratio: 0.98 });
+  await expect(btn(page, "업무 1")).toBeInViewport({ ratio: 0.98 });
+  await create(page, "빈 섹션");
+  await expect(btn(page, "빈 섹션")).toBeInViewport({ ratio: 0.98 });
+  await expect(btn(page, "빈 섹션")).toBeFocused();
+});

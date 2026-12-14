@@ -35,9 +35,10 @@ import {
 } from "lucide-react";
 import { TreeMenu, type MenuAnchor } from "./TreeMenu";
 import type { SourceSections } from "./useSections";
-import { memberKey, type Section } from "./sections";
+import { memberKey, type Member, type Section } from "./sections";
 import {
   SectionControls,
+  SectionName,
   type SectionPopup,
   type SectionDraft,
 } from "./SectionControls";
@@ -106,11 +107,13 @@ function findMatches(
   if (!query) return [];
   const hits: Hit[] = [];
   const terms = query.split(/\s+/);
-  const folders = new Map<string, string>();
+  const folders = new Map<string, string[]>();
   const shortcuts = new Map<string, string[]>();
   for (const s of sections)
     for (const member of s.members) {
-      if (sections.length > 1) folders.set(memberKey(member), s.name);
+      const key = memberKey(member);
+      if (sections.length > 1)
+        folders.set(key, [...(folders.get(key) ?? []), s.name]);
       if (member.database)
         shortcuts.set(member.id, [
           ...(shortcuts.get(member.id) ?? []),
@@ -120,28 +123,26 @@ function findMatches(
   for (const p of profiles) {
     const endpoint = engines[p.engine][0] + " · " + p.host + ":" + p.port;
     function add(name: string, detail: string, db?: string, object?: DbObject) {
-      const pin = db && folders.get(memberKey({ id: p.id, database: db }));
-      const owner = folders.get(memberKey({ id: p.id }));
-      const section =
-        pin && terms.some((term) => pin.toLowerCase().includes(term))
-          ? pin
-          : owner;
-      if (section) detail = section + " · " + detail;
+      const pins = db
+        ? (folders.get(memberKey({ id: p.id, database: db })) ?? [])
+        : [];
+      const owner = folders.get(memberKey({ id: p.id }))?.[0];
+      const pin = pins.find((name) =>
+        terms.some((term) => name.toLowerCase().includes(term)),
+      );
+      const section = pin ?? owner;
+      if (section) detail += " · " + section;
       const lower = name.toLowerCase();
       const qualified = object?.schema === "dbo" ? "dbo." + lower : lower;
       // A connection name on its own should not list all of its children.
       if (
         db &&
         !terms.some((term) => qualified.includes(term)) &&
-        !(
-          pin &&
-          !object &&
-          terms.some((term) => pin.toLowerCase().includes(term))
-        )
+        !(pin && !object)
       )
         return;
       const path = (
-        (db ? [endpoint, owner, pin].join(" ") + " " : "") +
+        (db ? [endpoint, owner, ...pins].join(" ") + " " : "") +
         detail +
         " " +
         qualified
@@ -305,6 +306,9 @@ export function Explorer(
     showMenu({
       trigger,
       target: item.target,
+      pinSection: item.row.classList.contains("shortcut-row")
+        ? item.section.id
+        : undefined,
       x: x ?? rect.left,
       y: y ?? rect.bottom,
     });
@@ -316,6 +320,54 @@ export function Explorer(
   const [cursor, setCursor] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const tree = useRef<HTMLDivElement>(null);
+  function showPlacement(id: string, member?: Member) {
+    // Focus the new row after the menu or native dialog has returned focus
+    // to its old trigger. Scroll only this tree, keeping the group in view.
+    requestAnimationFrame(() => {
+      const root = tree.current;
+      if (!root?.clientHeight) return;
+      const rows = Array.from(
+        root.querySelectorAll<HTMLElement>("[data-organize]"),
+      ).filter((row) => row.dataset.bucket === id);
+      const heading = rows.find((row) =>
+        row.classList.contains("section-heading"),
+      );
+      const target =
+        member &&
+        rows.find(
+          (row) =>
+            row.classList.contains(
+              member.database ? "shortcut-row" : "source-row",
+            ) &&
+            row.dataset.profile === member.id &&
+            row.dataset.db === member.database &&
+            row.clientHeight,
+        );
+      const row = target ?? heading;
+      if (!row) return;
+      row.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+      const bounds = root.getBoundingClientRect();
+      const rect = row.getBoundingClientRect();
+      const title = heading?.getBoundingClientRect().top;
+      const top =
+        title !== undefined && rect.bottom - title <= bounds.height
+          ? title
+          : rect.top;
+      if (top < bounds.top) root.scrollTop += top - bounds.top;
+      else {
+        let bottom = rect.bottom;
+        if (!target && heading) {
+          for (const next of rows.slice(1, 5)) {
+            if (!next.clientHeight) continue;
+            const end = next.getBoundingClientRect().bottom;
+            if (end - top > bounds.height) break;
+            bottom = Math.max(end, bottom);
+          }
+        }
+        if (bottom > bounds.bottom) root.scrollTop += bottom - bounds.bottom;
+      }
+    });
+  }
   const results = useRef<HTMLDivElement>(null);
   const query = search.trim().toLowerCase();
   const matches = useMemo(
@@ -657,7 +709,7 @@ export function Explorer(
                     className={collapsed ? "" : "rotated"}
                     size={14}
                   />
-                  <span className="ell">{name}</span>
+                  <SectionName name={name} />
                   <small>{members.length}</small>
                   {collapsed && selected && (
                     <i aria-hidden="true" className="section-current" />
@@ -680,7 +732,7 @@ export function Explorer(
               if (db)
                 return (
                   <div
-                    key={"pin" + memberKey(member)}
+                    key={JSON.stringify(["pin", id, memberKey(member)])}
                     className="treeline shortcut-row"
                     hidden={collapsed}
                     data-organize=""
@@ -697,8 +749,12 @@ export function Explorer(
                     >
                       <ArrowUpRight size={13} />
                       <Brand engine={p.engine} size={15} />
-                      <span className="ell">{databaseLabel(p, db)}</span>
-                      <small className="ell">{p.name}</small>
+                      <span className="shortcut-label">
+                        <SectionName name={databaseLabel(p, db)} />
+                        <small>
+                          <SectionName name={p.name} />
+                        </small>
+                      </span>
                     </button>
                     <div className="tree-tools">
                       <IconBtn
@@ -735,6 +791,8 @@ export function Explorer(
       </div>
       <SectionControls
         groups={groups}
+        catalog={catalog}
+        reveal={showPlacement}
         profiles={props.profiles}
         add={props.add}
         menu={popup}

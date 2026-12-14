@@ -14,8 +14,10 @@ export const sectionsKey = "sourceSections.v1";
 export const memberKey = (m: Member) => JSON.stringify([m.id, m.database]);
 export const sameMember = (a: Member, b: Member) =>
   a.id === b.id && a.database === b.database;
+export const hasMember = (s: Section, member: Member) =>
+  s.members.some((m) => sameMember(m, member));
 export const sectionFor = (sections: Section[], member: Member) =>
-  sections.find((s) => s.members.some((m) => sameMember(m, member)));
+  sections.find((s) => hasMember(s, member));
 export const foldedName = (name: string) =>
   name.trim().normalize("NFKC").toLowerCase();
 
@@ -36,6 +38,7 @@ export function sectionsFor(
     seen = new Set<string>();
   function read(value: unknown, shortcuts: boolean) {
     const members: Member[] = [];
+    const pins = new Set<string>();
     if (Array.isArray(value))
       for (const entry of value) {
         if (
@@ -55,8 +58,11 @@ export function sectionsFor(
           item.database = entry.database;
         }
         const k = memberKey(item);
-        if (assigned.has(k)) continue;
-        assigned.add(k);
+        // A connection owns a single live tree. Shortcuts are local to each
+        // section, so e.g. support and accounting can share the same DB.
+        const seenKeys = item.database ? pins : assigned;
+        if (seenKeys.has(k)) continue;
+        seenKeys.add(k);
         members.push(item);
       }
     return members;
@@ -100,21 +106,39 @@ export function moveMember(
   member: Member,
   to: string,
   before?: Member,
+  from?: string,
 ) {
   if (
     !sections.some((s) => s.id === to) ||
+    (member.database && !to) ||
     (before && sameMember(member, before))
   )
     return sections;
   return sections.map((s) => {
+    // Only an explicit drag moves an existing shortcut. A menu selection
+    // adds one without disturbing any other section's copy.
+    if (member.database && s.id !== to && s.id !== from) return s;
     const members = s.members.filter((m) => !sameMember(m, member));
-    if (s.id === to && (to || !member.database)) {
+    if (s.id === to) {
       const i = before ? members.findIndex((m) => sameMember(before, m)) : -1;
       members.splice(i === -1 ? members.length : i, 0, member);
       return { ...s, collapsed: false, members };
     }
     return members.length === s.members.length ? s : { ...s, members };
   });
+}
+
+export function removeShortcut(
+  sections: Section[],
+  member: Member,
+  id: string,
+) {
+  if (!member.database) return sections;
+  return sections.map((s) =>
+    s.id === id
+      ? { ...s, members: s.members.filter((m) => !sameMember(m, member)) }
+      : s,
+  );
 }
 
 export function reorderSection(sections: Section[], id: string, delta: number) {
@@ -134,7 +158,9 @@ export function putSection(sections: Section[], entry: Section) {
     old?.members.filter((m) => !m.database && !keys.has(memberKey(m))) ?? [];
   const result = sections.map((s) => {
     if (s.id === entry.id) return entry;
-    const members = s.members.filter((m) => !keys.has(memberKey(m)));
+    const members = s.members.filter(
+      (m) => m.database || !keys.has(memberKey(m)),
+    );
     if (!s.id) members.push(...removed);
     return { ...s, members };
   });

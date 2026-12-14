@@ -2,7 +2,7 @@ import type { Tab } from "./core";
 
 export type CloseRange = "other" | "right";
 
-function shortCondition(text: string) {
+export function shortCondition(text: string) {
   if (!text) return "전체";
   // Only compact plain equality. Keep escapes, unusual identifiers and
   // compound conditions verbatim rather than parsing an SQL expression.

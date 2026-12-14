@@ -114,7 +114,15 @@ export function useSectionDrag(groups: SourceSections) {
             hint = bucket.name + (i < 0 ? "" : after ? " · 아래" : " · 위");
             drop = () =>
               groups.update(
-                moveMember(groups.sections, target, bucket.id, before),
+                moveMember(
+                  groups.sections,
+                  target,
+                  bucket.id,
+                  before,
+                  source!.row.classList.contains("shortcut-row")
+                    ? source!.section.id
+                    : undefined,
+                ),
               );
           }
         }

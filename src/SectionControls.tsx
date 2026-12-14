@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TreeMenu, type MenuAnchor } from "./TreeMenu";
 import {
   ArrowDown,
@@ -14,23 +14,49 @@ import { Brand, Confirm, Modal } from "./ui";
 import {
   deleteSection,
   foldedName,
+  hasMember,
   type Member,
   memberKey,
   moveMember,
   putSection,
+  removeShortcut,
   reorderSection,
   type Section,
-  sectionFor,
 } from "./sections";
 import type { SourceSections } from "./useSections";
 
 export type SectionPopup = MenuAnchor & {
   target: Section | Member;
+  pinSection?: string;
 };
 export type SectionDraft = { initial?: Section; selected?: Member };
 
+// Reserve the tail for environment names that differ only at the end.
+export function SectionName({ name }: { name: string }) {
+  const chars = Array.from(name);
+  if (chars.length <= 12)
+    return (
+      <span className="ell" title={name}>
+        {name}
+      </span>
+    );
+  const tail = 7;
+  return (
+    <span className="ell section-label" title={name}>
+      <span>{chars.slice(0, chars.length - tail).join("")}</span>
+      <span>{chars.slice(chars.length - tail).join("")}</span>
+    </span>
+  );
+}
+
+type Catalog = ReadonlyMap<
+  Profile,
+  { databases: string[]; objects: ReadonlyMap<string, unknown> }
+>;
 type Controls = {
   groups: SourceSections;
+  catalog: Catalog;
+  reveal: (id: string, member?: Member) => void;
   profiles: Profile[];
   add: (section: string) => void;
   menu?: SectionPopup;
@@ -40,6 +66,8 @@ type Controls = {
 };
 export function SectionControls({
   groups,
+  catalog,
+  reveal,
   profiles,
   menu,
   edit,
@@ -57,12 +85,14 @@ export function SectionControls({
     return (
       <SectionEditor
         draft={edit}
+        catalog={catalog}
         profiles={profiles}
         groups={groups}
         cancel={() => showEditor()}
         save={(section) => {
           update(putSection(sections, section));
           showEditor();
+          reveal(section.id, edit.selected);
         }}
       />
     );
@@ -90,7 +120,11 @@ export function SectionControls({
   const target = menu.target;
   const section = "members" in target ? target : undefined;
   const item = "members" in target ? undefined : target;
-  const owner = item && sectionFor(sections, item);
+  const owner = item && !item.database ? groups.owner.get(item.id) : undefined;
+  function unpin(member: Member, id: string) {
+    update(removeShortcut(sections, member, id));
+    if (menu?.pinSection === id) reveal(id);
+  }
   const index = section ? sections.indexOf(section) : -1;
   const title = section
     ? section.name + " 섹션"
@@ -150,30 +184,44 @@ export function SectionControls({
           <strong className="ell">{title}</strong>
           {sections
             .filter((s) => s.id || (!item.database && sections.length > 1))
-            .map((s) => (
-              <button
-                role="menuitem"
-                aria-current={owner === s ? true : undefined}
-                key={s.id}
-                onClick={() => {
-                  if (owner !== s) update(moveMember(sections, item, s.id));
-                }}
-              >
-                {owner === s && <Check />}
-                <span className="ell">{s.name}</span>
-              </button>
-            ))}
+            .map((s) => {
+              const checked = hasMember(s, item);
+              return (
+                <button
+                  role="menuitem"
+                  aria-current={checked ? true : undefined}
+                  title={s.name}
+                  aria-description={
+                    item.database
+                      ? checked
+                        ? "이 섹션에서 바로가기 제거"
+                        : "이 섹션에 바로가기 추가"
+                      : undefined
+                  }
+                  key={s.id}
+                  onClick={() => {
+                    if (item.database && checked) return unpin(item, s.id);
+                    if (!checked) update(moveMember(sections, item, s.id));
+                    reveal(s.id, item);
+                  }}
+                >
+                  {checked && <Check />}
+                  <span className="section-destination">{s.name}</span>
+                </button>
+              );
+            })}
           {sections.length > 1 && <div role="separator" />}
           <button
             role="menuitem"
             onClick={() => showEditor({ selected: item })}
           >
-            <FolderPlus />새 섹션에 추가
+            <FolderPlus />
+            {owner?.id ? "새 섹션으로 이동" : "새 섹션에 추가"}
           </button>
-          {owner && item.database && (
+          {menu.pinSection && item.database && (
             <button
               role="menuitem"
-              onClick={() => update(moveMember(sections, item, ""))}
+              onClick={() => unpin(item, menu.pinSection!)}
             >
               <Trash2 />
               바로가기 제거
@@ -187,12 +235,14 @@ export function SectionControls({
 
 function SectionEditor({
   draft,
+  catalog,
   profiles,
   groups,
   save,
   cancel,
 }: {
   draft: SectionDraft;
+  catalog: Catalog;
   profiles: Profile[];
   groups: SourceSections;
   save: (item: Section) => void;
@@ -212,12 +262,52 @@ function SectionEditor({
   const taken = groups.sections.some(
     (s) => s.id !== initial?.id && foldedName(s.name) === normalized,
   );
-  const choices = profiles.filter((p) =>
-    p.name.toLowerCase().includes(query.trim().toLowerCase()),
+  const [dbMode, setDbMode] = useState(
+    () =>
+      !!selected?.database ||
+      (!!origin.length && origin.every((m) => m.database)),
   );
   const selectedIds = new Set(members.map(memberKey));
-  const pins = origin.filter((m) => m.database);
-  const showProfiles = profiles.length > 0 && !selected?.database;
+  const terms = foldedName(query).split(/\s+/);
+  const pinCount = members.filter((m) => m.database).length;
+  const databases = useMemo(
+    () =>
+      profiles.flatMap((p) => {
+        const info = catalog.get(p);
+        const names = new Set([
+          p.database,
+          ...(info?.databases ?? []),
+          ...(info?.objects.keys() ?? []),
+          ...groups.sections.flatMap((s) =>
+            s.members.filter((m) => m.id === p.id).map((m) => m.database),
+          ),
+        ]);
+        return Array.from(names).flatMap((database) =>
+          database ? [{ p, database }] : [],
+        );
+      }),
+    [profiles, catalog, groups.sections],
+  );
+  const available = dbMode
+    ? databases
+    : profiles.map((p) => ({ p, database: undefined }));
+  const choices = available.filter(({ p, database }) => {
+    const full = foldedName(
+      [p.name, database && (redis(p.engine) ? "DB " : "") + database].join(" "),
+    );
+    return terms.every((term) => full.includes(term));
+  });
+  function mode(db: boolean) {
+    setDbMode(db);
+    setQuery("");
+  }
+  function ownerHint(item: Member) {
+    const owner = groups.owner.get(item.id);
+    if (!owner?.id) return;
+    const checked = selectedIds.has(memberKey(item));
+    if (owner.id === initial?.id) return checked ? undefined : "미분류로 이동";
+    return owner.name + (checked ? "에서 이동" : "");
+  }
   function toggle(item: Member) {
     const k = memberKey(item);
     setMembers(
@@ -260,76 +350,91 @@ function SectionEditor({
             />
           </label>
           {taken && <small role="alert">이미 사용 중인 섹션 이름입니다.</small>}
-          {(showProfiles || pins.length > 0) && (
+          {profiles.length > 0 && (
             <>
-              {showProfiles && (
-                <div className="section-members-title">
-                  <span>연결</span>
-                  <small>
-                    {members.filter((m) => !m.database).length}개 선택
-                  </small>
-                  {profiles.length > 7 && (
-                    <input
-                      aria-label="연결 검색"
-                      type="search"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="연결 검색"
-                    />
-                  )}
+              <div className="section-members-title">
+                <div
+                  className="section-modes"
+                  role="group"
+                  aria-label="섹션에 넣을 항목"
+                >
+                  <button
+                    type="button"
+                    aria-label="연결"
+                    aria-pressed={!dbMode}
+                    onClick={() => mode(false)}
+                  >
+                    연결 <small>{members.length - pinCount}</small>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="DB 바로가기"
+                    aria-pressed={dbMode}
+                    onClick={() => mode(true)}
+                    title="여러 섹션에 같은 DB를 추가할 수 있습니다"
+                  >
+                    DB 바로가기 <small>{pinCount}</small>
+                  </button>
                 </div>
-              )}
-              <div className="section-members">
-                {showProfiles &&
-                  choices.map((p) => {
-                    const owner = groups.owner.get(p.id);
-                    return (
-                      <label key={p.id}>
-                        <input
-                          type="checkbox"
-                          aria-label={p.name}
-                          checked={selectedIds.has(memberKey({ id: p.id }))}
-                          onChange={() => toggle({ id: p.id })}
-                        />
-                        <Brand engine={p.engine} size={15} />
-                        <span className="ell" title={p.name}>
-                          {p.name}
-                        </span>
-                        {owner?.id && owner.id !== initial?.id && (
-                          <small className="ell">{owner.name}</small>
-                        )}
-                      </label>
-                    );
-                  })}
-                {showProfiles && !choices.length && (
-                  <p>일치하는 연결이 없습니다.</p>
+                {(dbMode || profiles.length > 7) && (
+                  <input
+                    aria-label={dbMode ? "DB 검색" : "연결 검색"}
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={dbMode ? "연결명 또는 DB 이름" : "연결 검색"}
+                  />
                 )}
-                {pins.length > 0 && (
-                  <div className="section-members-title">DB 바로가기</div>
-                )}
-                {pins.map((m) => {
-                  const p = profiles.find((p) => p.id === m.id);
-                  if (!p) return null;
-                  const db = (redis(p.engine) ? "DB " : "") + m.database;
+              </div>
+              <div
+                className="section-members"
+                key={String(dbMode)}
+                style={{
+                  height: Math.max(profiles.length, databases.length, 2) * 32,
+                }}
+              >
+                {choices.map(({ p, database }) => {
+                  const item: Member = database
+                    ? { id: p.id, database }
+                    : { id: p.id };
+                  const label = database
+                    ? (redis(p.engine) ? "DB " : "") + database
+                    : p.name;
+                  const hint = database ? p.name : ownerHint(item);
+                  const key = memberKey(item);
                   return (
-                    <label key={memberKey(m)}>
+                    <label key={key}>
                       <input
                         type="checkbox"
-                        aria-label={p.name + " · " + db}
-                        checked={selectedIds.has(memberKey(m))}
-                        onChange={() => toggle(m)}
+                        aria-label={database ? p.name + " · " + label : p.name}
+                        checked={selectedIds.has(key)}
+                        onChange={() => toggle(item)}
                       />
                       <Brand engine={p.engine} size={15} />
-                      <span className="ell" title={db}>
-                        {db}
-                      </span>
-                      <small className="ell" title={p.name}>
-                        {p.name}
-                      </small>
+                      <SectionName name={label} />
+                      {hint && (
+                        <small>
+                          <SectionName name={hint} />
+                        </small>
+                      )}
                     </label>
                   );
                 })}
+                {!choices.length && (
+                  <p>
+                    {!dbMode
+                      ? "일치하는 연결이 없습니다."
+                      : query
+                        ? "일치하는 DB가 없습니다."
+                        : "데이터 소스에서 연결을 펼쳐 DB를 불러오세요."}
+                  </p>
+                )}
               </div>
+              <small className="section-hint">
+                {dbMode
+                  ? "기본 DB와 불러온 DB를 여러 섹션에 추가할 수 있습니다."
+                  : "연결은 한 섹션에만 속합니다. 선택하면 이 섹션으로 이동합니다."}
+              </small>
             </>
           )}
         </section>

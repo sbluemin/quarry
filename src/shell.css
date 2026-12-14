@@ -169,16 +169,23 @@
 }
 .tab-label:has(.tab-context) > span.ell {
   flex-shrink: 0;
-  max-width: calc(100% - 52px);
+  max-width: min(112px, calc(100% - 39px));
 }
 .tab button:first-child:enabled:hover {
   background: transparent;
 }
 .tab .tab-context {
+  display: flex;
+  align-items: center;
+  gap: 3px;
   font-weight: 410;
   font-size: 11px;
-  max-width: 105px;
+  max-width: 172px;
   color: var(--muted);
+}
+.tab-context > span:first-child:not(:only-child) {
+  flex: none;
+  max-width: 96px;
 }
 .tab .dot,
 .switch-trigger .dot {
@@ -227,6 +234,9 @@
   border-color: var(--border);
   color: var(--ink);
   background: var(--list-hover);
+}
+.titlebar:has(.tab-context > span + span) .switch-trigger {
+  max-width: 184px;
 }
 .switch-trigger kbd {
   margin-left: auto;

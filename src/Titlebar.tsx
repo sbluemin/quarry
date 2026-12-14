@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { TabMenu, type TabActions, type MenuAnchor } from "./TabMenu";
-import { closableTabs, comparisonLabel } from "./tabActions";
+import { closableTabs, comparisonLabel, shortCondition } from "./tabActions";
 import logo from "./logo.svg";
 import type { Profile, Tab } from "./core";
 import { TabIcon } from "./Switcher";
@@ -210,17 +210,41 @@ export function Titlebar({
   function tabContext(t: Tab) {
     const peers = tabs.filter((o) => o.uid !== t.uid && o.title === t.title);
     if (!peers.length) return null;
-    const name = profile(t.id)?.name;
-    // Show only the part of the source that disambiguates these titles.
-    const comparison = comparisonLabel(t, tabs);
-    const context =
-      comparison ??
-      (peers.every((o) => o.id === t.id && o.database !== t.database)
-        ? t.database
-        : peers.every((o) => profile(o.id)?.name !== name)
-          ? name
-          : [name, t.database].filter(Boolean).join(" · "));
-    return <small className="tab-context ell">{context}</small>;
+    const connection = profile(t.id);
+    const name = connection?.name;
+    const otherSources = peers.filter((o) => o.id !== t.id);
+    const sameName = otherSources.some((o) => profile(o.id)?.name === name);
+    const otherDbs = peers.some(
+      (o) => o.id === t.id && o.database !== t.database,
+    );
+    const otherSchemas = peers.some(
+      (o) =>
+        o.id === t.id &&
+        o.database === t.database &&
+        o.object?.schema !== t.object?.schema,
+    );
+    // Comparisons can span both conditions and sources. Keep both visible
+    // when "all / paid" is repeated in two connections.
+    const source = [
+      otherSources.length ? name : "",
+      sameName && connection ? connection.host + ":" + connection.port : "",
+      otherDbs ? t.database : "",
+      otherSchemas ? t.object?.schema : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const filtered =
+      t.object && (t.browse?.filter || peers.some((o) => o.browse?.filter));
+    const condition =
+      comparisonLabel(t, tabs) ??
+      (filtered ? shortCondition(t.browse?.filter ?? "") : "");
+    return (
+      <small className="tab-context ell">
+        {source && <span className="ell">{source}</span>}
+        {source && condition && " · "}
+        {condition && <span className="ell">{condition}</span>}
+      </small>
+    );
   }
   return (
     <header className="titlebar" data-tauri-drag-region="deep">
@@ -268,7 +292,13 @@ export function Titlebar({
           >
             <button
               aria-label={t.title}
-              aria-description={t.browse?.filter || undefined}
+              aria-description={[
+                profile(t.id)?.name,
+                t.database,
+                t.browse?.filter,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               aria-haspopup="menu"
               aria-keyshortcuts="Shift+F10"
               aria-expanded={target === t}

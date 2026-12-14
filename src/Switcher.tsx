@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Modal } from "./ui";
 import { type Profile, type Tab, type Snippet, redis } from "./core";
-import { sectionFor, type Section } from "./sections";
+import { hasMember, type Section } from "./sections";
 
 export function TabIcon({ t, p }: { t: Tab; p?: Profile }) {
   const Icon = !t.object
@@ -28,6 +28,7 @@ export function TabIcon({ t, p }: { t: Tab; p?: Profile }) {
 type Entry = {
   title: string;
   detail: string;
+  status?: string;
   group: string;
   shortcut?: string;
   icon?: LucideIcon;
@@ -70,13 +71,16 @@ export function Switcher({
   useEffect(() => {
     ref.current?.focus();
   }, []);
-  function location(t: Tab | Snippet) {
-    const names = [profile(t.id)?.name, t.database];
+  function location(t: Tab | Snippet, condition?: string, schema?: string) {
+    const names = [profile(t.id)?.name, condition, t.database, schema];
     if (folders.length > 1) {
-      const owner = sectionFor(folders, { id: t.id });
-      const pin = sectionFor(folders, { id: t.id, database: t.database });
-      if (owner?.id) names.push(owner.name);
-      if (pin && pin !== owner) names.push(pin.name);
+      for (const s of folders)
+        if (
+          s.id &&
+          (hasMember(s, { id: t.id }) ||
+            hasMember(s, { id: t.id, database: t.database }))
+        )
+          names.push(s.name);
     }
     return names;
   }
@@ -87,10 +91,17 @@ export function Switcher({
       query: t.bookmarkId
         ? saved.find((s) => s.bookmarkId === t.bookmarkId)?.query
         : undefined,
-      detail: [
-        ...location(t),
+      detail: location(
+        t,
+        t.browse?.filter ||
+          (t.object && tabs.some((o) => o.title === t.title && o.browse?.filter)
+            ? "전체"
+            : ""),
         t.object?.schema,
-        t.browse?.filter,
+      )
+        .filter(Boolean)
+        .join(" · "),
+      status: [
         t.pinned ? "고정" : "",
         dirty[t.uid] ? "미저장" : "",
         active === t.uid ? "현재 탭" : "",
@@ -133,7 +144,9 @@ export function Switcher({
     ? groups
     : groups
         .filter((a) => {
-          const names = [a.title, a.detail, a.group].join(" ").toLowerCase();
+          const names = [a.title, a.detail, a.status, a.group]
+            .join(" ")
+            .toLowerCase();
           let sql: string | undefined;
           return terms.every(
             (t) =>
@@ -238,7 +251,12 @@ export function Switcher({
                 role="option"
                 id={"switch-" + i}
                 aria-selected={selected === i}
-                aria-label={[a.title, a.detail].filter(Boolean).join(" ")}
+                aria-label={[a.title, a.detail, a.status]
+                  .filter(Boolean)
+                  .join(" ")}
+                title={[a.title, a.detail, a.status]
+                  .filter(Boolean)
+                  .join(" · ")}
                 onMouseMove={() => setIndex(i)}
                 onClick={() => run(a)}
               >
@@ -253,6 +271,7 @@ export function Switcher({
                 )}
                 <strong className="ell">{highlight(a.title)}</strong>
                 <span className="ell">{highlight(a.detail)}</span>
+                {a.status && <span className="switch-status">{a.status}</span>}
                 {a.shortcut && <kbd>{shortcut(a.shortcut)}</kbd>}
               </button>
             </div>

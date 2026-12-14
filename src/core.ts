@@ -255,6 +255,31 @@ export function csv({ columns, rows, documentMode }: GridData) {
       .join("\r\n")
   );
 }
+export async function copy(value: string, notify: (message: string) => void) {
+  try {
+    await navigator.clipboard.writeText(value);
+    notify("클립보드에 복사했습니다.");
+  } catch {
+    notify("복사하지 못했습니다. 텍스트를 선택해 복사하세요.");
+  }
+}
+
+function identifier(engine: Engine, name: string) {
+  const ms = engine === "sqlserver";
+  const close = ms ? "]" : String.fromCharCode(96);
+  return (ms ? "[" : close) + name.replaceAll(close, close + close) + close;
+}
+
+export function qualifiedName(engine: Engine, db: string, object: DbObject) {
+  if (redis(engine)) return object.name;
+  if (engine === "mongodb") return db ? db + "." + object.name : object.name;
+  const parts = db ? [db] : [];
+  if (engine === "sqlserver") parts.push(object.schema || "dbo");
+  return [...parts, object.name]
+    .map((part) => identifier(engine, part))
+    .join(".");
+}
+
 export function defaultQuery(p: Profile, obj?: DbObject) {
   const name = obj?.name;
   if (p.engine === "mongodb")
@@ -266,22 +291,10 @@ export function defaultQuery(p: Profile, obj?: DbObject) {
     return p.engine === "sqlserver"
       ? "SELECT @@VERSION AS version;"
       : "SELECT VERSION() AS version;";
-  if (p.engine === "sqlserver")
-    return (
-      "SELECT TOP (100) *\nFROM [" +
-      (obj?.schema || "dbo").replaceAll("]", "]]") +
-      "].[" +
-      name.replaceAll("]", "]]") +
-      "];"
-    );
-  const tick = String.fromCharCode(96);
-  return (
-    "SELECT *\nFROM " +
-    tick +
-    name.replaceAll(tick, tick + tick) +
-    tick +
-    "\nLIMIT 100;"
-  );
+  const from = qualifiedName(p.engine, "", obj);
+  return p.engine === "sqlserver"
+    ? "SELECT TOP (100) *\nFROM " + from + ";"
+    : "SELECT *\nFROM " + from + "\nLIMIT 100;";
 }
 export function load<T>(key: string, initial: T): T {
   try {
@@ -311,11 +324,7 @@ export function equality(
     if (name.startsWith("$") || name.includes(".")) return null;
     return JSON.stringify({ [name]: { $eq: v } });
   }
-  const ms = engine === "sqlserver";
-  const tick = String.fromCharCode(96);
-  const ident = ms
-    ? "[" + name.replaceAll("]", "]]") + "]"
-    : tick + name.replaceAll(tick, tick + tick) + tick;
+  const ident = identifier(engine, name);
   if (v === null) return ident + " IS NULL";
   if (numericColumn && typeof v === "string" && /^-?\d+(?:\.\d+)?$/.test(v))
     return ident + " = " + v;

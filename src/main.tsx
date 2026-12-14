@@ -556,6 +556,7 @@ function App() {
           <Explorer
             profiles={profiles}
             groups={groups}
+            notify={notify}
             metadata={metadata}
             select={setFocus}
             active={tab}
@@ -787,6 +788,7 @@ function App() {
       {switching && (
         <Switcher
           tabs={tabs}
+          folders={groups.sections}
           active={active}
           dirty={dirty}
           saved={saved}

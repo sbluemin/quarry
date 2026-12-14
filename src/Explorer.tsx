@@ -30,7 +30,10 @@ import {
   FolderPlus,
   Ellipsis,
   ArrowUpRight,
+  Copy,
+  FolderOpen,
 } from "lucide-react";
+import { TreeMenu, type MenuAnchor } from "./TreeMenu";
 import type { SourceSections } from "./useSections";
 import { memberKey, type Section } from "./sections";
 import {
@@ -41,6 +44,8 @@ import {
 import { sectionItem, stepWithin, useSectionDrag } from "./sectionDrag";
 import {
   api,
+  copy,
+  qualifiedName,
   engines,
   redis,
   type Profile,
@@ -59,6 +64,11 @@ type Actions = {
   console: (t: Target) => void;
   configure: (p: Profile) => void;
   addKey: (t: Target) => void;
+  notify: (text: string) => void;
+};
+type ObjectPopup = MenuAnchor & {
+  p: Profile;
+  target: Target & { object: DbObject };
 };
 
 // Search only metadata fetched by the tree during this session. Never open a
@@ -285,6 +295,7 @@ export function Explorer(
     [props.profiles],
   );
   const [popup, showMenu] = useState<SectionPopup>();
+  const [objectMenu, showObjectMenu] = useState<ObjectPopup>();
   const [edit, showEditor] = useState<SectionDraft>();
   const drag = useSectionDrag(groups);
   function organize(trigger: HTMLElement, x?: number, y?: number) {
@@ -702,6 +713,7 @@ export function Explorer(
               return (
                 <Source
                   {...props}
+                  showObjectMenu={showObjectMenu}
                   key={JSON.stringify(p)}
                   p={p}
                   section={id}
@@ -730,11 +742,60 @@ export function Explorer(
         showMenu={showMenu}
         showEditor={showEditor}
       />
+      {objectMenu && (
+        <TreeMenu
+          menu={objectMenu}
+          title={objectMenu.target.object.name}
+          close={() => {
+            showObjectMenu(undefined);
+            objectMenu.trigger.focus({ preventScroll: true });
+          }}
+        >
+          <strong className="ell" title={objectMenu.target.object.name}>
+            {objectMenu.target.object.name}
+          </strong>
+          <button role="menuitem" onClick={() => props.open(objectMenu.target)}>
+            <FolderOpen /> 열기
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => props.console(objectMenu.target)}
+          >
+            <SquareTerminal /> 새 콘솔에서 열기
+          </button>
+          <div role="separator" />
+          <button
+            role="menuitem"
+            onClick={() => copy(objectMenu.target.object.name, props.notify)}
+          >
+            <Copy /> {redis(objectMenu.p.engine) ? "키 이름 복사" : "이름 복사"}{" "}
+            <kbd>{shortcut("⌘ C")}</kbd>
+          </button>
+          {!redis(objectMenu.p.engine) && (
+            <button
+              role="menuitem"
+              onClick={() =>
+                copy(
+                  qualifiedName(
+                    objectMenu.p.engine,
+                    objectMenu.target.database,
+                    objectMenu.target.object,
+                  ),
+                  props.notify,
+                )
+              }
+            >
+              <Copy /> 전체 이름 복사
+            </button>
+          )}
+        </TreeMenu>
+      )}
     </>
   );
 }
 
 type SourceProps = Actions & {
+  showObjectMenu: (menu: ObjectPopup) => void;
   section: string;
   collapsed: boolean;
   p: Profile;
@@ -907,6 +968,21 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
   const loaded = useRef<{ p: Profile; revision: number; glob: string } | null>(
     null,
   );
+  // A SCAN cursor and its keys belong to a single pattern. Changing it must
+  // invalidate the tree and the search catalog even if the new request fails.
+  function applyPattern(value: string) {
+    if (value === glob) return;
+    token.current++;
+    loaded.current = null;
+    setCursor("");
+    setNote("");
+    setError("");
+    update(p, (prev) => ({
+      ...prev,
+      objects: new Map(prev.objects).set(db, []),
+    }));
+    setGlob(value);
+  }
   function get(next = "") {
     const stamp = ++token.current;
     loaded.current = null;
@@ -1032,7 +1108,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (pattern === glob) get();
-                else setGlob(pattern);
+                else applyPattern(pattern);
               }}
             >
               <input
@@ -1059,7 +1135,7 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
                   title="패턴 초기화"
                   onClick={() => {
                     setPattern("");
-                    setGlob("");
+                    applyPattern("");
                   }}
                 >
                   <X />
@@ -1078,7 +1154,13 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
           <ErrorBox error={error} />
           {note && <small>{note}</small>}
           {!busy && !error && !objects.length && (
-            <small>{glob ? "패턴과 일치하는 키 없음" : "객체 없음"}</small>
+            <small>
+              {cursor
+                ? "아직 일치하는 키 없음"
+                : glob
+                  ? "패턴과 일치하는 키 없음"
+                  : "객체 없음"}
+            </small>
           )}
           {objects.map((o) => {
             const isActive =
@@ -1100,6 +1182,42 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
                 className={"leaf " + (isActive ? "chosen" : "")}
                 aria-current={isActive ? "page" : undefined}
                 onClick={() => props.open({ ...target, object: o })}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  props.showObjectMenu({
+                    p,
+                    trigger: e.currentTarget,
+                    target: { ...target, object: o },
+                    x: e.clientX,
+                    y: e.clientY,
+                  });
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    (e.metaKey || e.ctrlKey) &&
+                    !e.altKey &&
+                    !e.shiftKey &&
+                    e.key.toLowerCase() === "c"
+                  ) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void copy(o.name, props.notify);
+                  } else if (
+                    e.key === "ContextMenu" ||
+                    (e.shiftKey && e.key === "F10")
+                  ) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    props.showObjectMenu({
+                      p,
+                      trigger: e.currentTarget,
+                      target: { ...target, object: o },
+                      x: rect.left,
+                      y: rect.bottom,
+                    });
+                  }
+                }}
               >
                 <Icon size={14} />
                 <span className="ell">{title}</span>

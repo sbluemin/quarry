@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Modal } from "./ui";
 import { type Profile, type Tab, type Snippet, redis } from "./core";
+import { sectionFor, type Section } from "./sections";
 
 export function TabIcon({ t, p }: { t: Tab; p?: Profile }) {
   const Icon = !t.object
@@ -38,6 +39,7 @@ type Entry = {
 export function Switcher({
   tabs,
   profile,
+  folders,
   active,
   dirty,
   saved,
@@ -47,6 +49,7 @@ export function Switcher({
   close,
 }: {
   tabs: Tab[];
+  folders: Section[];
   profile: (id: string) => Profile | undefined;
   active: string;
   dirty: Record<string, boolean>;
@@ -67,6 +70,16 @@ export function Switcher({
   useEffect(() => {
     ref.current?.focus();
   }, []);
+  function location(t: Tab | Snippet) {
+    const names = [profile(t.id)?.name, t.database];
+    if (folders.length > 1) {
+      const owner = sectionFor(folders, { id: t.id });
+      const pin = sectionFor(folders, { id: t.id, database: t.database });
+      if (owner?.id) names.push(owner.name);
+      if (pin && pin !== owner) names.push(pin.name);
+    }
+    return names;
+  }
   const groups: Entry[] = [
     ...tabs.map((t, i) => ({
       title: t.title,
@@ -75,8 +88,7 @@ export function Switcher({
         ? saved.find((s) => s.bookmarkId === t.bookmarkId)?.query
         : undefined,
       detail: [
-        profile(t.id)?.name,
-        t.database,
+        ...location(t),
         t.object?.schema,
         t.pinned ? "고정" : "",
         dirty[t.uid] ? "미저장" : "",
@@ -98,7 +110,7 @@ export function Switcher({
         title: s.label,
         query: s.query,
         icon: Bookmark,
-        detail: [profile(s.id)?.name, s.database].filter(Boolean).join(" · "),
+        detail: location(s).filter(Boolean).join(" · "),
         group: "저장한 쿼리",
         p: profile(s.id),
         run: () => open(s),

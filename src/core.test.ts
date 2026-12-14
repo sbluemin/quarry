@@ -6,6 +6,7 @@ import {
   equality,
   records,
   defaultQuery,
+  qualifiedName,
   initialProfile,
 } from "./core";
 describe("result fidelity", () => {
@@ -49,6 +50,21 @@ describe("result fidelity", () => {
   });
 });
 describe("queries", () => {
+  it("qualifies each component individually and leaves Redis keys unchanged", () => {
+    const object = {
+      schema: "ops]",
+      name: "a.b]" + String.fromCharCode(96),
+      kind: "table",
+    };
+    expect(qualifiedName("sqlserver", "sales]", object)).toBe(
+      "[sales]]].[ops]]].[a.b]]`]",
+    );
+    expect(qualifiedName("mysql", "sales`", object)).toBe("`sales```.`a.b]```");
+    expect(qualifiedName("mongodb", "sales", object)).toBe(
+      "sales." + object.name,
+    );
+    expect(qualifiedName("redis", "0", object)).toBe(object.name);
+  });
   it("generates dialect-specific console queries", () => {
     expect(
       defaultQuery(initialProfile("sqlserver"), {

@@ -138,6 +138,11 @@ test("섹션 · DB 바로가기와 원래 그룹에서 모두 찾고 이동, 원
   await expect(btn(page, "주문")).toBeFocused();
   await pin.click();
   await expect(db).toBeFocused();
+  await expect(cell).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ControlOrMeta+p");
+  await dlg(page).getByRole("combobox").fill("즐겨찾기 orders");
+  await expect(dlg(page).getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Escape");
   expect(calls.length).toBe(count);
   await page.reload();
   await expect(pin).toBeVisible();
@@ -188,4 +193,57 @@ test("섹션 · 새 연결 기본 섹션, 기존 연결 편집과 Redis 탐색 �
   await expect(scan).toHaveValue("inventory:*");
   await expect(source(page, "Redis").locator(".leaf").first()).toBeVisible();
   expect(calls.length).toBe(count);
+});
+
+test("섹션 · 같은 Redis 키를 두 환경에서 구분하고 실행 없이 콘솔과 클립보드로 전달", async ({
+  page,
+  bridge,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    });
+  });
+  const { calls } = await prepare(page, bridge);
+  const copied = () => page.evaluate(() => window.copied);
+  await create(page, "캐시", "Redis", "Redis Cluster");
+  const name = "inventory:SKU-210";
+  for (const profile of ["Redis", "Redis Cluster"]) {
+    await btn(page, "Local " + profile).click();
+    await source(page, profile).getByTitle(name, { exact: true }).click();
+    await expect(page.getByRole("gridcell", { name: "stock" })).toBeVisible();
+  }
+  const count = calls.length;
+  await page.keyboard.press("ControlOrMeta+p");
+  await dlg(page).getByRole("combobox").fill("캐시 210");
+  await expect(dlg(page).getByRole("option")).toHaveCount(2);
+  await dlg(page)
+    .getByRole("option", { name: /Cluster/ })
+    .click();
+  const leaf = source(page, "Redis").getByTitle(name, { exact: true });
+  await leaf.press("ControlOrMeta+c");
+  await expect.poll(copied).toBe(name);
+  await leaf.click({ button: "right" });
+  await menu(page, "새 콘솔에서 열기").click();
+  const w = page.locator(".workspace:not([hidden])");
+  await expect(w.getByLabel("쿼리 편집기")).toContainText(
+    'TYPE "' + name + '"',
+  );
+  await expect(btn(w, "Local Redis")).toBeVisible();
+  expect(calls.length).toBe(count);
+  await btn(page, "캐시").click();
+  await btn(page, "Local SQL Server").click();
+  const orders = source(page, "SQL Server").getByTitle("orders", {
+    exact: true,
+  });
+  await orders.press("Shift+F10");
+  await menu(page, "전체 이름 복사").click();
+  await expect.poll(copied).toBe("[quarry_demo].[dbo].[orders]");
+  await expect(orders).toBeFocused();
+  await orders.press("ControlOrMeta+c");
+  await expect.poll(copied).toBe("orders");
 });

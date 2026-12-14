@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Copy, LocateFixed } from "lucide-react";
-import { copy } from "./Grid";
+import { copy } from "./core";
 import { useResultScroll, type ResultPosition } from "./resultLayout";
 import type { TextHit } from "./SearchPreview";
 import { singleRecord } from "./jsonSearch";

@@ -242,3 +242,39 @@ test("Redis 탐색기 · 고정 헤더를 접어도 포커스와 SCAN 다음 페
   await expect(keys).toHaveCount(100);
   expect(scans).toEqual(["", "100", ""]);
 });
+
+test("Redis · SCAN 조건 변경 실패 시 이전 키나 커서가 남지 않고 같은 조건을 다시 시도", async ({
+  page,
+  bridge,
+}) => {
+  await bridge.invoke("add_demos");
+  const invoke = bridge.invoke;
+  const cursors = [];
+  bridge.invoke = async (cmd, args) => {
+    if (cmd !== "run" || args.request.action !== "objects")
+      return invoke(cmd, args);
+    cursors.push(args.request.cursor);
+    if (cursors.length === 2) throw new Error("테스트 연결 끊김");
+    const response = await invoke(cmd, args);
+    return cursors.length === 1 ? { ...response, cursor: "123" } : response;
+  };
+  await page.goto("/");
+  const tree = page.locator(".source-tree");
+  await tree.getByRole("button", { name: "Local Redis", exact: true }).click();
+  await expect(tree.getByTitle("inventory:SKU-210")).toBeVisible();
+  const more = tree.getByRole("button", { name: "키 더 보기" });
+  await expect(more).toBeVisible();
+  const pattern = tree.getByLabel("SCAN 패턴");
+  await pattern.fill("queue:*");
+  await pattern.press("Enter");
+  await expect(tree.getByText(/테스트 연결 끊김/)).toBeVisible();
+  await expect(tree.locator(".leaf")).toHaveCount(0);
+  await expect(more).toHaveCount(0);
+  const field = page.getByRole("combobox", { name: "소스 및 객체 검색" });
+  await field.fill("SKU-210");
+  await expect(page.getByText("검색 결과가 없습니다")).toBeVisible();
+  await field.press("Escape");
+  await pattern.press("Enter");
+  await expect(tree.getByTitle("queue:shipping")).toBeVisible();
+  expect(cursors).toEqual(["", "", ""]);
+});

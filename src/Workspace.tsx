@@ -64,6 +64,7 @@ import {
   type Snippet,
   type Tab,
   type Target,
+  copy,
 } from "./core";
 import { Brand, Confirm, IconBtn, Modal, Spinner } from "./ui";
 import { QueryPreview } from "./QueryPreview";
@@ -87,7 +88,6 @@ import { createAssistCatalog, rememberFields } from "./assist/catalog";
 import { Editor, type EditorHandle } from "./Editor";
 import {
   Chart,
-  copy,
   Grid,
   Inspector,
   SelectionSummary,

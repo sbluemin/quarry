@@ -39,6 +39,7 @@ import {
 } from "@tanstack/react-virtual";
 import {
   display,
+  copy,
   exactNumber,
   pretty,
   equality,
@@ -242,15 +243,6 @@ function Cell({
     </span>
   );
 }
-export async function copy(v: string, notify: Props["notify"]) {
-  try {
-    await navigator.clipboard.writeText(v);
-    notify("클립보드에 복사했습니다.");
-  } catch {
-    notify("복사하지 못했습니다. 텍스트를 선택해 복사하세요.");
-  }
-}
-
 export function SelectionSummary({
   data,
   sel,

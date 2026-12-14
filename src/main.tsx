@@ -247,6 +247,7 @@ function App() {
       id: c.id,
       database: target?.id === c.id ? target.database : c.database,
       title: snippet?.bookmarkId ? snippet.label : "콘솔 " + ++count.current,
+      priorIssue: snippet?.issue,
       bookmarkId: snippet?.bookmarkId,
       limit,
       text: query ?? defaultQuery(c, target?.object),
@@ -777,6 +778,7 @@ function App() {
                         ? {
                             ...a,
                             title: s.label,
+                            priorIssue: undefined,
                             bookmarkId,
                             text: s.query,
                             limit: s.limit,

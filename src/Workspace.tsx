@@ -71,6 +71,7 @@ import {
 } from "./core";
 import { Brand, Confirm, IconBtn, Modal, Spinner } from "./ui";
 import { resultLabel } from "./queryHistory";
+import { diagnostic } from "./query-error";
 import { QueryPreview } from "./QueryPreview";
 import { RecentFilters } from "./RecentFilters";
 import { QueryError } from "./QueryError";
@@ -223,6 +224,7 @@ export function Workspace(props: Props) {
     isMongo = p.engine === "mongodb",
     isSql = sql(p.engine);
   const [text, setText] = useState(t.text ?? "");
+  const priorIssue = t.priorIssue && text === t.text ? t.priorIssue : undefined;
   const catalog = useMemo(
     () => createAssistCatalog(p, t.database, props.objects),
     [p, t.database, props.objects],
@@ -670,6 +672,21 @@ export function Workspace(props: Props) {
     }
     setMatch(undefined);
     if (request.action !== "browse" || newFilter) setFind(false);
+    const start = performance.now();
+    // Only explicit console executions enter the session log. Confirming a
+    // write resubmits it and must not leave two receipts for one command.
+    const record = (outcome: Pick<Snippet, "result" | "ms" | "issue">) => {
+      if (snapshot)
+        props.record({
+          id: p.id,
+          database: t.database,
+          query: snapshot.query,
+          label: t.title,
+          limit: snapshot.limit,
+          date: Date.now(),
+          ...outcome,
+        });
+    };
     try {
       const result = await api.run(p.id, request, id);
       if (running.current !== id) return;
@@ -768,13 +785,7 @@ export function Workspace(props: Props) {
         if (snapshot.query !== lastRun?.query) setFormats({});
         setResultIndex(keepChart ? resultIndex : 0);
         setLastRun({ ...snapshot, confirmed: request.confirmed });
-        props.record({
-          id: p.id,
-          database: t.database,
-          query: snapshot.query,
-          label: t.title,
-          limit: snapshot.limit,
-          date: Date.now(),
+        record({
           ms: result.elapsedMs,
           result: resultLabel(result),
         });
@@ -786,8 +797,18 @@ export function Workspace(props: Props) {
       if (String(e) === "QUARRY_CONFIRM_REQUIRED" && snapshot)
         setConfirm(snapshot);
       else {
+        const message = String(e);
+        record({
+          ms: Math.round(performance.now() - start),
+          issue: {
+            status: message.startsWith("응답 대기를 취소했습니다")
+              ? "대기 취소"
+              : "실패",
+            message: message.slice(0, 16384),
+          },
+        });
         setFailedRun(snapshot);
-        setError(String(e));
+        setError(message);
       }
     } finally {
       if (running.current === id) {
@@ -1640,7 +1661,28 @@ export function Workspace(props: Props) {
       {job && (!out || !data.columns.length) ? (
         progress
       ) : !out ? (
-        !error && (
+        !error &&
+        (priorIssue ? (
+          <div className="center console-prompt prior-issue">
+            <strong>이전 실행 기록 · {priorIssue.status}</strong>
+            <span title={priorIssue.message}>
+              {diagnostic(priorIssue.message).summary}
+            </span>
+            {priorIssue.status === "실패" && (
+              <button
+                onClick={() =>
+                  editor.current?.focusError(priorIssue.message, {
+                    source: text,
+                    query: text,
+                  })
+                }
+              >
+                <PenLine size={13} />
+                쿼리 수정
+              </button>
+            )}
+          </div>
+        ) : (
           <div className="center console-prompt">
             <SquareTerminal size={23} />
             <strong>쿼리를 실행하면 결과가 여기에 표시됩니다.</strong>
@@ -1649,7 +1691,7 @@ export function Workspace(props: Props) {
               <kbd>{shortcut("⌘ ↵")}</kbd>를 누르세요.
             </span>
           </div>
-        )
+        ))
       ) : !data.columns.length &&
         !count &&
         out.affected == null &&

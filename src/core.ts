@@ -109,6 +109,7 @@ export type BrowseSettings = {
   limit?: number;
 };
 export type Tab = Target & {
+  priorIssue?: RunIssue;
   browse?: BrowseSettings;
   independent?: boolean;
   uid: string;
@@ -118,7 +119,9 @@ export type Tab = Target & {
   bookmarkId?: string;
   limit?: number;
 };
+export type RunIssue = { message: string; status: "실패" | "대기 취소" };
 export type Snippet = Target & {
+  issue?: RunIssue;
   bookmarkId?: string;
   limit?: number;
   label: string;

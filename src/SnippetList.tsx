@@ -47,7 +47,16 @@ export function SnippetList({
     const p = profile(s.id);
     if (!p) return false;
     if (!terms[0]) return true;
-    const body = [s.label, p.name, s.database, s.query].join(" ").toLowerCase();
+    const body = [
+      s.label,
+      p.name,
+      s.database,
+      s.query,
+      s.issue?.status,
+      s.issue?.message,
+    ]
+      .join(" ")
+      .toLowerCase();
     return terms.every((term) => body.includes(term));
   });
   function navigate(e: React.KeyboardEvent, from: number) {
@@ -161,6 +170,11 @@ export function SnippetList({
                       ? timestamp(s.date)
                       : snippetPreview(s.label, terms)}
                   </span>
+                  {s.issue && (
+                    <span className="run-issue" title={s.issue.message}>
+                      {s.issue.status}
+                    </span>
+                  )}
                   {history && s.ms != null && (
                     <small>
                       {s.result && s.result + " · "}
@@ -169,7 +183,7 @@ export function SnippetList({
                   )}
                 </b>
                 <code>
-                  {diff != null && !matched ? (
+                  {diff != null && query.length > 40 && !matched ? (
                     <>
                       <span className="ell">
                         {query.slice(0, Math.min(diff, 180))}

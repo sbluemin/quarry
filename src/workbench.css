@@ -441,6 +441,24 @@ main {
 .snippet b small {
   margin-left: auto;
 }
+.snippet .run-issue {
+  flex: none;
+  font-size: 11px;
+  color: var(--warning);
+}
+.console-prompt.prior-issue {
+  min-height: 0;
+  overflow: auto;
+  justify-content: safe center;
+  padding: 14px;
+}
+.prior-issue span {
+  max-width: min(90%, 640px);
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  flex: none;
+  overflow: auto;
+}
 .snippet small {
   color: var(--muted);
   overflow: hidden;

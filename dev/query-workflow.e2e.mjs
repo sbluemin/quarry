@@ -53,3 +53,61 @@ test("실행 기록 · 비슷한 집계의 조건과 결과가 보이고 복사�
   await expect(activeEditor(page)).toContainText("refunded");
   await expect(space(page).getByRole("grid")).toHaveCount(0);
 });
+
+test("실패한 명령은 자동 실행 없이 다시 열고 오류 위치에서 수정한다", async ({
+  page,
+  bridge,
+}) => {
+  const invoke = bridge.invoke,
+    sent = [];
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      sent.push(args.request.query);
+    return invoke(cmd, args);
+  };
+  const editor = await openMySQL(page);
+  const bad = sales("refunded").replace("total_krw", "totall_krw");
+  await execute(page, bad);
+  await expect(space(page).getByRole("alert")).toContainText("totall_krw");
+  await execute(page, "SELECT COUNT(*) AS n FROM orders;");
+  await expect(space(page).locator(".result-count")).toHaveText("1행");
+  await button(page, "실행 기록").click();
+  const search = page.getByLabel("쿼리 검색", { exact: true });
+  await search.fill("실패 totall_krw");
+  await expect(page.locator(".snippet")).toHaveCount(1);
+  await search.press("Enter");
+  await expect(space(page).locator(".prior-issue")).toContainText("totall_krw");
+  expect(sent).toHaveLength(2);
+  await button(space(page), "쿼리 수정").click();
+  await expect
+    .poll(() => page.evaluate(() => getSelection().toString()))
+    .toBe("totall_krw");
+  await page.keyboard.insertText("total_krw");
+  await expect(space(page).locator(".prior-issue")).toHaveCount(0);
+  await editor.press("ControlOrMeta+Enter");
+  await expect(space(page).locator(".result-count")).toHaveText("3행");
+  expect(sent.at(-1)).toBe(sales("refunded"));
+  await page.reload();
+  await button(page, "실행 기록").click();
+  await expect(page.locator(".snippet")).toHaveCount(0);
+  expect(sent).toHaveLength(3);
+});
+
+test("실행 확인을 닫으면 기록이 생기지 않고 응답 대기 취소는 실패와 구분된다", async ({
+  page,
+}) => {
+  await openMySQL(page);
+  await execute(page, "UPDATE orders SET status = status WHERE 1 = 0;");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button(page, "실행 기록").click();
+  await expect(page.locator(".snippet")).toHaveCount(0);
+  await execute(page, "SELECT SLEEP(2) AS delay_test;");
+  await button(space(page), "대기 취소").click();
+  await expect(page.locator(".snippet .run-issue")).toHaveText("대기 취소");
+  await page.locator(".snippet-open").click();
+  await expect(space(page).locator(".prior-issue")).toContainText(
+    "서버에서 결과를 확인하세요",
+  );
+  await expect(page.locator(".snippet")).toHaveCount(1);
+});

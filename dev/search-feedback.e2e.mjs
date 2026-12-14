@@ -79,9 +79,12 @@ for (const engine of ["Local MariaDB", "Local SQL Server"]) {
       await expect(workspace.locator(".result-count")).toHaveText("3행");
       await button(page, "실행 기록").click();
       await page.getByLabel("쿼리 검색", { exact: true }).fill("orders PAID");
-      await expect(
-        page.locator(".snippet-open code mark").filter({ hasText: "paid" }),
-      ).toBeInViewport({ ratio: 1 });
+      const matches = page
+        .locator(".snippet-open code mark")
+        .filter({ hasText: "paid" });
+      await expect(matches).toHaveCount(2);
+      for (const mark of await matches.all())
+        await expect(mark).toBeInViewport({ ratio: 1 });
     },
   );
 }

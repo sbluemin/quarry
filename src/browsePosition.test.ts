@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { rememberCells, restoreCells, pageIdentity } from "./browsePosition";
+import {
+  rememberCells,
+  restoreCells,
+  pageIdentity,
+  listPosition,
+} from "./browsePosition";
 import type { GridData } from "./core";
 const data: GridData = {
   columns: [
@@ -13,6 +18,59 @@ const data: GridData = {
     [2, 3, 7],
   ],
 };
+describe("Redis list position checks", () => {
+  it("retains global indices at the edges of a repeated run on a later page", () => {
+    const rows = [
+      [27, "a"],
+      [28, "b"],
+      [29, "pending"],
+      [30, "pending"],
+      [31, "pending"],
+      [32, "c"],
+    ];
+    expect(listPosition(33, rows, 3)).toEqual({
+      size: 33,
+      nearby: [
+        [28, "b"],
+        [32, "c"],
+      ],
+    });
+    expect(listPosition(31, rows.slice(0, 4), 3)).toEqual({
+      size: 31,
+      nearby: [[28, "b"]],
+    });
+    expect(listPosition(33, rows, 1)).toEqual({ size: 33, nearby: [] });
+  });
+  it("skips unrelated binary or large values and bounds entirely repeated pages", () => {
+    expect(
+      listPosition(
+        5,
+        [
+          [0, {}],
+          [1, "x"],
+          [2, "x"],
+          [3, "x"],
+          [4, "가".repeat(1400)],
+        ],
+        2,
+      ).nearby,
+    ).toEqual([]);
+    expect(
+      listPosition(
+        3,
+        [
+          [0, ""],
+          [1, ""],
+          [2, ""],
+        ],
+        1,
+      ).nearby,
+    ).toEqual([
+      [0, ""],
+      [2, ""],
+    ]);
+  });
+});
 describe("Restore only the same records on refresh", () => {
   it("locates a moved composite key with a changed value, not its old row index", () => {
     const saved = rememberCells(data, { row: 1, col: 2 });

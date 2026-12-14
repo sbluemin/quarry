@@ -134,6 +134,7 @@ export type Edit = {
   row?: unknown[];
   template?: unknown[];
   lastEntry?: boolean;
+  listPosition?: { size: number; nearby: [number, string][] };
   keySnapshot?: {
     type: string;
     size: number;

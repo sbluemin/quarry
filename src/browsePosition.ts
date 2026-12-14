@@ -1,6 +1,32 @@
 import type { GridData, Request } from "./core";
 import type { Selection } from "./Grid";
 
+// Redis lists have positions, not IDs. For a run of equal values, also
+// remember the visible boundary on each side, bounded to two small strings.
+export function listPosition(size: number, rows: unknown[][], at: number) {
+  const nearby: [number, string][] = [];
+  const value = rows[at]?.[1];
+  if (
+    typeof value === "string" &&
+    (rows[at - 1]?.[1] === value || rows[at + 1]?.[1] === value)
+  ) {
+    for (const direction of [-1, 1]) {
+      let pos = at + direction;
+      while (rows[pos]?.[1] === value && rows[pos + direction])
+        pos += direction;
+      const [index, entry] = rows[pos] ?? [];
+      if (
+        typeof index === "number" &&
+        typeof entry === "string" &&
+        entry.length <= 4096 &&
+        new TextEncoder().encode(entry).length <= 4096
+      )
+        nearby.push([index, entry]);
+    }
+  }
+  return { size, nearby };
+}
+
 // A position belongs to one page in a single object tab. A sort, page
 // change or filter must never silently select a different record.
 export function pageIdentity(request: Request) {

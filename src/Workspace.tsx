@@ -80,7 +80,12 @@ import {
   type ChartSettings,
 } from "./resultState";
 import { useResultLayouts, type GridLayout } from "./resultLayout";
-import { pageIdentity, rememberCells, restoreCells } from "./browsePosition";
+import {
+  listPosition,
+  pageIdentity,
+  rememberCells,
+  restoreCells,
+} from "./browsePosition";
 import { JsonResult } from "./JsonResult";
 import { jsonEntries } from "./jsonSearch";
 import { ExportDialog } from "./ExportDialog";
@@ -466,6 +471,10 @@ export function Workspace(props: Props) {
       row: selected && mode !== "insert" ? row : undefined,
       template: selected && mode === "insert" ? row : undefined,
       lastEntry: mode === "removeEntry" && metadata?.size === 1,
+      listPosition:
+        isRedis && kind === "list" && mode === "update" && selected && sel
+          ? listPosition(Number(metadata?.size), data.rows, sel.row)
+          : undefined,
       keySnapshot:
         isRedis && mode === "delete"
           ? {

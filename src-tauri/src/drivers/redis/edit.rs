@@ -191,6 +191,18 @@ else
     return redis.error_reply('WRONGTYPE Key type changed, refresh before editing')
   end
 end
+-- Two adjacent list slots can contain identical values. Check the original
+-- length and any visible boundary values before presenting either conflict
+-- as a choice: a shifted index must never be rebound by accepting a new TTL.
+if op == 'compare' and command == 'LSET' then
+  if redis.call('LLEN', key) ~= tonumber(table.remove(ARGV)) then return -2 end
+  local nearby = tonumber(table.remove(ARGV))
+  for _ = 1, nearby do
+    local value = table.remove(ARGV)
+    local index = table.remove(ARGV)
+    if redis.call('LINDEX', key, index) ~= value then return -2 end
+  end
+end
 -- Compare an absolute timestamp when changing the expiry. Keeping it is
 -- deliberately independent of concurrent changes to the key's lifetime.
 local timing
@@ -239,8 +251,7 @@ elseif ttl ~= '' then redis.call('EXPIRE', key, ttl) end
 return 1
 "#;
 
-// Validate the identity as well as the old value. A moved list index or
-// renamed hash field must never redirect a guarded update to another item.
+// Validate the requested position/identity as well as the previous value.
 fn original_value(r: &Request, kind: &str) -> Result<String> {
     let original = &r.original;
     let same_target = match kind {
@@ -366,8 +377,35 @@ pub(super) async fn apply(session: &Session, r: &Request) -> Result<Output> {
             _ => bail!("지원하지 않는 Redis 키 형식입니다."),
         };
     }
+    if compare && kind == "list" {
+        let index = r.original["index"]
+            .as_u64()
+            .context("목록 인덱스가 필요합니다.")?;
+        let size = r.original["size"]
+            .as_u64()
+            .context("목록 길이를 다시 조회하세요.")?;
+        ensure!(index < size, "목록 위치를 다시 확인하세요.");
+        let nearby = r.original["nearby"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        ensure!(nearby.len() <= 2, "목록 비교 범위를 확인하세요.");
+        for row in nearby {
+            let pos = row[0].as_u64().context("주변 항목의 위치를 확인하세요.")?;
+            let value = row[1].as_str().context("주변 항목을 다시 확인하세요.")?;
+            ensure!(
+                pos < size && pos != index && pos.abs_diff(index) < 1000 && value.len() <= 4096,
+                "목록 비교 범위를 확인하세요."
+            );
+            command.arg(pos).arg(value);
+        }
+        command.arg(nearby.len()).arg(size);
+    }
     command.arg(deadline(data)?);
     let reply: redis::Value = session.query(&command).await?;
+    if matches!(reply, redis::Value::Int(-2)) {
+        return Err(crate::model::EditConflict(serde_json::json!({"listMoved": true})).into());
+    }
     let key = if kind == "zset" { "score" } else { "value" };
     if let redis::Value::Array(values) = &reply
         && let [

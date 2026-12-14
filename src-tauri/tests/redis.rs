@@ -326,6 +326,71 @@ async fn compare_expiry_and_hidden_page_before_writing() -> Result<()> {
 
 #[tokio::test]
 #[ignore = "requires dev Docker stack"]
+async fn check_list_position_before_a_guarded_write_or_expiry_change() -> Result<()> {
+    for (engine, port) in [(Engine::Redis, 16379), (Engine::RedisCluster, 17000)] {
+        let profile = Profile {
+            engine,
+            port,
+            read_only: false,
+            database: "0".into(),
+            ..Default::default()
+        };
+        let key = format!("quarry-list:{{0}}:{}", Uuid::new_v4());
+        let call = |q| dispatch(&profile, "", q);
+        let list = |action, value| request(action, &key, value);
+        let page = || Request {
+            limit: 10,
+            ..list("browse", Value::Null)
+        };
+        call(list(
+            "insert",
+            json!({"type":"list","value":"first","ttl":300}),
+        ))
+        .await?;
+        for _ in 0..2 {
+            call(list("update", json!({"type":"list","value":"pending"}))).await?;
+        }
+        let before = call(page()).await?;
+        let deadline = &before.documents[0]["expiresAt"];
+        let mut edit = list(
+            "update",
+            json!({"type":"list","index":2,"value":"processed","ttl":3600,"expiresAt":deadline}),
+        );
+        edit.original = json!({"index":2,"value":"pending"});
+        assert!(call(edit.clone()).await.is_err());
+        edit.original["size"] = json!(3);
+        edit.original["nearby"] = json!([[0, "first"]]);
+        for command in ["LPUSH", "RPOP"] {
+            let query = if command == "LPUSH" {
+                format!("LPUSH {key} inserted")
+            } else {
+                format!("RPOP {key}")
+            };
+            call(Request {
+                query,
+                ..list("execute", Value::Null)
+            })
+            .await?;
+            let shifted = call(page()).await?;
+            assert_eq!(shifted.rows[2][1], "pending");
+            let err = call(edit.clone()).await.unwrap_err();
+            assert_eq!(dbtool_lib::ui_error(err)["current"]["listMoved"], true);
+            let unchanged = call(page()).await?;
+            assert_eq!(unchanged.rows, shifted.rows);
+            assert_eq!(&unchanged.documents[0]["expiresAt"], deadline);
+        }
+        edit.original["nearby"] = json!([[0, "inserted"], [1, "first"]]);
+        call(edit).await?;
+        let updated = call(page()).await?;
+        assert_eq!(updated.rows[2][1], "processed");
+        assert!(updated.documents[0]["ttl"].as_i64().unwrap() > 3500);
+        call(list("delete", Value::Null)).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires dev Docker stack"]
 async fn compare_entries_before_applying_value_and_ttl() -> Result<()> {
     for (engine, port) in [(Engine::Redis, 16379), (Engine::RedisCluster, 17000)] {
         let p = Profile {
@@ -359,6 +424,9 @@ async fn compare_entries_before_applying_value_and_ttl() -> Result<()> {
             }
             let mut first = request("update", &key, data.clone());
             first.original = orig.clone();
+            if kind == "list" {
+                first.original["size"] = page.documents[0]["size"].clone();
+            }
             let mut second = first.clone();
             if kind == "zset" {
                 second.data["score"] = json!(99.5);

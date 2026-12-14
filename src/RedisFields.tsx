@@ -22,6 +22,7 @@ export function initialRedis(edit: Edit) {
     field: existing && kind === "hash" ? display(row[0]) : "",
     score: existing && kind === "zset" ? display(row[1]) : "0",
     expiry,
+    renew: false,
     seconds: mode === "ttl" && ttl && ttl > 0 ? String(ttl) : "3600",
   };
 }
@@ -97,12 +98,19 @@ export function RedisFields({
 }) {
   const { mode, row, ttl } = edit;
   const { kind } = state;
-  const input = (key: keyof RedisState) => ({
+  const input = (key: Exclude<keyof RedisState, "renew">) => ({
     value: state[key],
     "aria-invalid": invalid === key || undefined,
     spellCheck: false,
     onChange: (event: { target: { value: string } }) =>
-      setState((old) => ({ ...old, [key]: event.target.value })),
+      setState((old) => ({
+        ...old,
+        [key]: event.target.value,
+        renew:
+          mode === "ttl" &&
+          (key === "seconds" ||
+            (key === "expiry" && event.target.value === "seconds")),
+      })),
   });
   return (
     <div className="edit-redis">
@@ -215,12 +223,15 @@ export function RedisFields({
             key={label}
             type="button"
             aria-pressed={
-              state.expiry === "seconds" && state.seconds === String(seconds)
+              state.expiry === "seconds" &&
+              (mode !== "ttl" || state.renew) &&
+              state.seconds === String(seconds)
             }
             onClick={() =>
               setState((s) => ({
                 ...s,
                 expiry: "seconds",
+                renew: mode === "ttl",
                 seconds: String(seconds),
               }))
             }

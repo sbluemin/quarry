@@ -461,6 +461,128 @@ for (const engine of ["redis", "redisCluster"]) {
   );
 }
 
+for (const engine of ["redis", "redisCluster"]) {
+  test(
+    engine +
+      " · 같은 TTL을 다시 지정하고, 중복된 목록의 위치가 바뀌면 쓰기를 중단",
+    async ({ page, bridge }) => {
+      const p = (await bridge.invoke("add_demos")).find(
+        (p) => p.engine === engine,
+      );
+      const key = "quarry-list:{0}:" + randomUUID();
+      const run = (request) =>
+        bridge.invoke("run", {
+          id: p.id,
+          request: { object: key, database: "0", confirmed: true, ...request },
+        });
+      const query = async (query) =>
+        (await run({ action: "execute", query })).rows;
+      const browse = async () =>
+        (await run({ action: "browse", limit: 25 })).documents[0];
+      const btn = (el, name) =>
+        el.getByRole("button", { name, exact: typeof name === "string" });
+      const w = page.locator(".workspace:not([hidden])"),
+        d = page.getByRole("dialog");
+      await run({
+        action: "insert",
+        data: { type: "list", value: "v0", ttl: 600 },
+      });
+      try {
+        await query(
+          "RPUSH " +
+            key +
+            " " +
+            Array.from({ length: 28 }, (_, i) => "v" + (i + 1)).join(" ") +
+            " pending pending",
+        );
+        await page.setViewportSize({ width: 1024, height: 680 });
+        await page.goto("/");
+        await btn(page.locator(".source-tree"), p.name).click();
+        const pattern = page.getByPlaceholder(/SCAN/).first();
+        await pattern.fill(key);
+        await pattern.press("Enter");
+        await page.locator(".leaf", { hasText: key }).click();
+        const ttl = btn(w, "만료 시간 설정"),
+          save = btn(d, "변경 저장");
+        await ttl.click();
+        await btn(d, "5분").click();
+        await save.click();
+        await expect(w.locator(".redismeta")).toContainText(
+          /TTL (?:300|299)초/,
+        );
+        const before = (await browse()).expiresAt;
+        await ttl.click();
+        await expect(save).toBeDisabled();
+        await btn(d, "5분").click();
+        await expect(save).toBeEnabled();
+        await btn(d, "변경 비교").click();
+        await expect(d.locator(".comparison")).toContainText("300초");
+        await save.click();
+        await expect(d).toHaveCount(0);
+        expect((await browse()).expiresAt).toBeGreaterThan(before);
+        await w
+          .getByRole("combobox", { name: "페이지 행 수" })
+          .selectOption({ label: "25행씩" });
+        await expect(w.locator(".result-count")).toHaveText("25행");
+        await btn(w, "다음 페이지").click();
+        const item = w
+          .getByRole("gridcell", { name: "pending", exact: true })
+          .last();
+        const editLast = async () => {
+          await item.click();
+          await page.keyboard.press("F2");
+          await d.getByRole("textbox", { name: /인덱스/ }).fill("processed");
+        };
+        await editLast();
+        await btn(d, "1시간").click();
+        await btn(d, "변경 비교").click();
+        await query("EXPIRE " + key + " 720");
+        const changed = (await browse()).expiresAt;
+        if (engine === "redis") {
+          await save.click();
+          await btn(d, /현재 DB /).click();
+          await btn(d, "편집에 반영").click();
+        }
+        await query("LPUSH " + key + " inserted");
+        if (engine === "redis") await query("RPOP " + key);
+        const tail = () => query("LRANGE " + key + " 29 31");
+        const original = await tail();
+        await save.click();
+        await expect(d.getByRole("alert")).toContainText("목록 길이");
+        const draft = d.getByRole("textbox", { name: /내 입력/ });
+        await expect(draft).toBeFocused();
+        await expect(draft).toHaveValue("processed");
+        expect(
+          await draft.evaluate((e) => [
+            e.readOnly,
+            e.selectionStart,
+            e.selectionEnd,
+          ]),
+        ).toEqual([true, 0, 9]);
+        await draft.press("Control+Enter");
+        await expect(save).toBeDisabled();
+        await btn(d, "닫고 다시 조회").click();
+        await btn(page, "변경 버리기").click();
+        await expect(
+          page.getByText(/수정할 항목을 다시 선택하세요/),
+        ).toBeVisible();
+        await expect(w.locator(".current-cell")).toHaveCount(0);
+        expect(await tail()).toEqual(original);
+        expect((await browse()).expiresAt).toBe(changed);
+        await editLast();
+        await save.click();
+        await expect(
+          w.getByRole("gridcell", { name: "processed" }),
+        ).toBeVisible();
+        expect(await tail()).toEqual([...original.slice(0, -1), ["processed"]]);
+        expect((await browse()).expiresAt).toBe(changed);
+      } finally {
+        await run({ action: "delete" });
+      }
+    },
+  );
+}
+
 test("Redis Cluster · 같은 멤버를 추가해도 확인 없이 점수나 TTL을 바꾸지 않는다", async ({
   page,
   bridge,

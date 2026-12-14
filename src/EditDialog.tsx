@@ -205,7 +205,10 @@ function differences(
     diff.push({
       name: "만료 시간",
       before: edit.ttl != null ? expiry(edit.ttl) : undefined,
-      after: expiry(data.ttl),
+      after:
+        state.renew && edit.ttl === data.ttl
+          ? "저장 시점부터 " + expiry(data.ttl)
+          : expiry(data.ttl),
     });
   }
   return diff;
@@ -283,7 +286,7 @@ export function EditDialog({
   const lastInput = useRef<HTMLElement | null>(null);
   const [jump, setJump] = useState<{
     column?: number;
-    member?: boolean;
+    redisValue?: boolean;
     range?: { anchor: number; head?: number };
   }>({ column: initial.column });
   const [invalid, setInvalid] = useState<string>();
@@ -297,7 +300,7 @@ export function EditDialog({
       return;
     }
     const { column } = jump;
-    if (jump.member) {
+    if (jump.redisValue) {
       const input = root.querySelector<HTMLTextAreaElement>(
         ".edit-redis textarea",
       );
@@ -340,6 +343,7 @@ export function EditDialog({
   }, [initial, review, jump]);
   const [conflict, setConflict] = useState<Conflict>();
   const [stale, setStale] = useState(false);
+  const [listMoved, setListMoved] = useState(false);
   const { mode, target } = edit;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -433,7 +437,7 @@ export function EditDialog({
         : source !== originalSource);
   const noChange =
     !dirty && (mode === "ttl" || (mode === "update" && !addingMember));
-  const recheck = deleting && stale;
+  const recheck = (deleting && stale) || listMoved;
   const [acknowledged, setAcknowledged] = useState(false);
   const partial = partialKey(edit);
   const blocked =
@@ -502,6 +506,8 @@ export function EditDialog({
             : undefined,
         confirmed: true,
       };
+      if (edit.listPosition && request.original)
+        Object.assign(request.original, edit.listPosition);
       if (isRedis && mode === "delete") {
         if (!edit.keySnapshot) throw new Error("키를 다시 조회하세요.");
         request.original = {
@@ -555,6 +561,14 @@ export function EditDialog({
       if (isConflict(err) && sent) {
         setStale(true);
         setReview(undefined);
+        if (edit.listPosition && err.current.listMoved === true) {
+          setListMoved(true);
+          setError(
+            "목록 길이나 주변 값이 바뀌어 저장하지 않았습니다. 다시 조회한 뒤 수정할 항목을 선택하세요.",
+          );
+          setJump({ redisValue: true });
+          return;
+        }
         if (
           isRedis &&
           state.kind === "set" &&
@@ -563,7 +577,7 @@ export function EditDialog({
         ) {
           setError("이미 있는 멤버입니다. 다른 값을 입력하세요.");
           setInvalid("value");
-          setJump({ member: true });
+          setJump({ redisValue: true });
           return;
         }
         const plan = prepareConflict(p.engine, edit, sent, err.current);
@@ -603,7 +617,12 @@ export function EditDialog({
         next =
           mode === "ttl"
             ? current
-            : { ...state, expiry: "keep", seconds: current.seconds };
+            : {
+                ...state,
+                expiry: "keep",
+                seconds: current.seconds,
+                renew: false,
+              };
       }
       if (Object.hasOwn(merged, key))
         next = { ...next, [key]: String(merged[key]) };
@@ -715,7 +734,14 @@ export function EditDialog({
                   lastInput.current = event.target;
               }}
             >
-              {deleting ? (
+              {listMoved ? (
+                <div className="edit-redis">
+                  <label>
+                    내 입력 · 이전 인덱스 {display(edit.row?.[0])}
+                    <textarea readOnly rows={3} value={state.value} />
+                  </label>
+                </div>
+              ) : deleting ? (
                 <DeleteReview p={p} edit={edit} acknowledge={setAcknowledged} />
               ) : isRedis ? (
                 <RedisFields
@@ -805,7 +831,7 @@ export function EditDialog({
             />
           ) : (
             <footer>
-              {dirty && (
+              {dirty && !listMoved && (
                 <button
                   ref={reviewButton}
                   type="button"
@@ -836,7 +862,7 @@ export function EditDialog({
                 </small>
               )}
               <span className="spacer" />
-              {dirty && (
+              {dirty && !listMoved && (
                 <button
                   type="button"
                   disabled={busy}
@@ -894,7 +920,11 @@ export function EditDialog({
           action="변경 버리기"
           onCancel={() => setDiscard(false)}
           onOk={() => close(stale ? "stale" : undefined)}
-          body="저장하지 않은 입력이 있습니다. 변경 사항을 버리고 닫을까요?"
+          body={
+            listMoved
+              ? "입력한 값을 버리고 목록을 다시 조회할까요? 필요한 값은 먼저 복사해 두세요."
+              : "저장하지 않은 입력이 있습니다. 변경 사항을 버리고 닫을까요?"
+          }
         />
       )}
     </>

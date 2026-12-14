@@ -1,7 +1,7 @@
 import {
   memo,
+  Fragment,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -9,11 +9,32 @@ import {
 import { Copy, LocateFixed } from "lucide-react";
 import { copy } from "./Grid";
 import { useResultScroll, type ResultPosition } from "./resultLayout";
+import type { TextHit } from "./SearchPreview";
+import { singleRecord } from "./jsonSearch";
 
 // The input is already serialized JSON. Tokenize the original text rather
 // than decoding it again, so escapes, field order and exact numbers survive.
-const Highlighted = memo(function Highlighted({ text }: { text: string }) {
+const Highlighted = memo(function Highlighted({
+  text,
+  hit,
+}: {
+  text: string;
+  hit?: TextHit;
+}) {
   const result: ReactNode[] = [];
+  function fragment(from: number, to: number) {
+    if (!hit || hit.start >= to || hit.end <= from || from === to)
+      return text.slice(from, to);
+    const start = Math.max(from, hit.start),
+      end = Math.min(to, hit.end);
+    return (
+      <Fragment key={"hit-" + from}>
+        {text.slice(from, start)}
+        <mark>{text.slice(start, end)}</mark>
+        {text.slice(end, to)}
+      </Fragment>
+    );
+  }
   let start = 0;
   for (const match of text.matchAll(
     /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g,
@@ -28,39 +49,40 @@ const Highlighted = memo(function Highlighted({ text }: { text: string }) {
         ? "keyword"
         : "number";
     result.push(
-      text.slice(start, match.index),
+      fragment(start, match.index),
       <span key={match.index} className={"query-" + kind}>
-        {token}
+        {fragment(match.index, end)}
       </span>,
     );
     start = end;
     if (result.length >= 10000) break;
   }
-  result.push(text.slice(start));
+  result.push(fragment(start, text.length));
   return result;
 });
 
 export function JsonResult({
   layout,
   text,
+  entries,
+  match,
+  select,
   row,
   offset,
   notify,
 }: {
   layout?: ResultPosition;
   text: string;
+  entries: string[];
+  match?: { row: number; match?: TextHit; seq: number };
+  select?: (row: number) => void;
   row?: number;
   offset: number;
   notify: (message: string) => void;
 }) {
   const root = useResultScroll<HTMLDivElement>(layout);
   const bar = useRef<HTMLElement>(null);
-  // pretty() indents top-level records by exactly two spaces. Newlines
-  // inside field values are escaped, nested objects are indented further.
-  const entries = useMemo(
-    () => (text === "[]" ? [] : text.slice(2, -2).split(/,\n(?=  \{)/)),
-    [text],
-  );
+  const clicked = useRef<number | null>(null);
   const [visible, setVisible] = useState(() => new Set<number>([row ?? 0]));
   const count = entries.length.toLocaleString();
   function jump() {
@@ -72,8 +94,19 @@ export function JsonResult({
       bar.current.getBoundingClientRect().bottom;
   }
   useLayoutEffect(() => {
-    if (row != null) jump();
+    if (row != null && clicked.current !== row) jump();
+    clicked.current = null;
   }, [row, entries]);
+  useLayoutEffect(() => {
+    const view = root.current;
+    const mark = view?.querySelector("mark");
+    if (!match || !view || !mark || !bar.current) return;
+    const top = bar.current.getBoundingClientRect().bottom;
+    const rect = mark.getBoundingClientRect();
+    const bottom = view.getBoundingClientRect().bottom;
+    if (rect.top < top || rect.bottom > bottom)
+      view.scrollTop += rect.top - top - (bottom - top) * 0.35;
+  }, [match]);
   useLayoutEffect(() => {
     // All records remain selectable and searchable. Only render syntax
     // spans near the viewport, even on a 1,000-document page.
@@ -111,6 +144,16 @@ export function JsonResult({
           </>
         )}
         <span className="spacer" />
+        {row != null && entries[row] != null && (
+          <button
+            className="plain"
+            title={(row + offset + 1).toLocaleString() + "행 JSON만 복사"}
+            onClick={() => copy(singleRecord(entries[row]), notify)}
+          >
+            <Copy size={14} />
+            {(row + offset + 1).toLocaleString()}행 복사
+          </button>
+        )}
         <button
           className="plain"
           title={"현재 페이지 JSON " + count + "건 복사"}
@@ -128,9 +171,22 @@ export function JsonResult({
             data-row={index}
             aria-current={row === index ? "true" : undefined}
             className="json-entry"
+            onClick={() => {
+              if (
+                !select ||
+                index === row ||
+                !window.getSelection()?.isCollapsed
+              )
+                return;
+              clicked.current = index;
+              select(index);
+            }}
           >
             {visible.has(index) || row === index ? (
-              <Highlighted text={record} />
+              <Highlighted
+                text={record}
+                hit={match?.row === index ? match.match : undefined}
+              />
             ) : (
               record
             )}

@@ -112,3 +112,50 @@ test("환불액에서 집계에 포함된 9건만 저장하고 재조회 없이 
   await expect(bar).toBeVisible();
   expect(requests).toBe(0);
 });
+
+test("MongoDB JSON에서 중첩 필드를 찾고 해당 문서만 복사, 페이지와 표까지 이어서 확인", async ({
+  page,
+  bridge,
+  readClipboard,
+}) => {
+  const w = await open(page, bridge, "MongoDB");
+  const json = w.locator(".jsonview"),
+    entry = json.locator('[aria-current="true"]');
+  await cell(w, "Q-10012").click();
+  await button(w, "JSON").click();
+  const before = await json.locator("pre").textContent();
+  await page.keyboard.press("ControlOrMeta+f");
+  const input = w.getByRole("search").getByRole("textbox");
+  const term = '"sku": "KR-0006"';
+  await input.fill(term);
+  await expect(w.getByRole("status")).toContainText("1 / 18");
+  await input.press("Shift+Enter");
+  await expect(w.getByRole("status")).toContainText("18 / 18");
+  await expect(entry.locator("mark").first()).toBeInViewport();
+  expect((await entry.locator("mark").allTextContents()).join("")).toBe(term);
+  await expect(json.locator("pre")).toHaveText(before);
+  await button(json, "92행 복사").click();
+  await expect
+    .poll(readClipboard)
+    .toBe(JSON.stringify(JSON.parse(before)[91], null, 2));
+  await button(json, "현재 페이지 복사").click();
+  await expect.poll(readClipboard).toBe(before);
+  await input.press("Escape");
+  await button(w, "데이터").click();
+  await expect(w.locator(".current-cell")).toHaveText("Q-10092");
+  await expect(w.locator(".current-cell")).toBeInViewport();
+  await button(w, "JSON").click();
+  await button(w, /현재 페이지에서 찾기/).click();
+  await input.fill("q-10156");
+  await expect(w.getByRole("status")).toContainText("일치 없음");
+  await button(w, "다음 페이지").click();
+  await expect(w.getByRole("status")).toContainText("1 / 1");
+  await expect(entry.locator("mark")).toHaveText("Q-10156");
+  await expect(entry.locator("mark")).toBeInViewport();
+  await button(w, "대소문자 구분").click();
+  await expect(w.getByRole("status")).toContainText("일치 없음");
+  await expect(entry.locator("mark")).toHaveCount(0);
+  await input.press("Escape");
+  await button(json, "156행 복사").click();
+  expect(JSON.parse(await readClipboard()).orderNo).toBe("Q-10156");
+});

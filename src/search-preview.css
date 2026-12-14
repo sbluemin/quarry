@@ -13,6 +13,7 @@
   max-width: 100%;
 }
 .cell-match mark,
+.json-entry mark,
 .snippet-open mark {
   color: var(--ink);
   background: color-mix(in srgb, var(--chart-orange) 35%, var(--panel));

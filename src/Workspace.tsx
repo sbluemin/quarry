@@ -77,6 +77,7 @@ import {
 import { useResultLayouts, type GridLayout } from "./resultLayout";
 import { pageIdentity, rememberCells, restoreCells } from "./browsePosition";
 import { JsonResult } from "./JsonResult";
+import { jsonEntries } from "./jsonSearch";
 import { ExportDialog } from "./ExportDialog";
 import { ChartRows } from "./ChartRows";
 import "./results.css";
@@ -327,11 +328,16 @@ export function Workspace(props: Props) {
   }, [assistedColumns, collection, p, t.database]);
   const json = useMemo(() => {
     // Avoid re-serializing a large result on each query editor keystroke.
-    let contents: string | undefined;
-    return () =>
-      (contents ??= pretty(
-        isMongo && !describe ? out?.documents : records(data),
-      ));
+    let contents: { text: string; entries: string[] } | undefined;
+    return () => {
+      if (!contents) {
+        const text = pretty(
+          isMongo && !describe ? (out?.documents ?? []) : records(data),
+        );
+        contents = { text, entries: jsonEntries(text) };
+      }
+      return contents;
+    };
   }, [isMongo, describe, out, data]);
   const ready = !!out && !job && !error;
   const metadata = isRedis && object ? out?.documents[0] : undefined;
@@ -409,7 +415,11 @@ export function Workspace(props: Props) {
   function closeFind() {
     setFind(false);
     setMatch(undefined);
-    focusGrid();
+    if (view === "json")
+      box.current
+        ?.querySelector<HTMLElement>(".jsonview pre")
+        ?.focus({ preventScroll: true });
+    else focusGrid();
   }
   function rememberPage() {
     if (describe || !lastPage.current || !out) return;
@@ -695,7 +705,7 @@ export function Workspace(props: Props) {
         mod &&
         e.key.toLowerCase() === "f" &&
         ready &&
-        (view === "grid" || describe) &&
+        view !== "chart" &&
         (object || !(e.target as HTMLElement).closest(".quarry-editor"))
       ) {
         e.preventDefault();
@@ -765,7 +775,7 @@ export function Workspace(props: Props) {
   const count = data.rows.length;
   const editingObject = !!object && !describe;
   const pendingFilter = draft.trim() !== filter;
-  const canFind = ready && !!count && (view === "grid" || describe);
+  const canFind = ready && !!count && view !== "chart";
   const searchButton = (
     <IconBtn
       title={shortcut("현재 페이지에서 찾기 (⌘F)")}
@@ -1273,10 +1283,16 @@ export function Workspace(props: Props) {
       {find && (
         <PageFind
           data={data}
+          entries={view === "json" ? json().entries : undefined}
           pending={!!job}
           close={closeFind}
           onMatch={(hit) => {
-            if (hit) setSel(hit);
+            if (hit)
+              setSel(
+                view === "json"
+                  ? { row: hit.row, col: sel?.col ?? 0, reveal: true }
+                  : hit,
+              );
             setMatch((old) =>
               hit ? { ...hit, seq: (old?.seq ?? 0) + 1 } : undefined,
             );
@@ -1376,7 +1392,13 @@ export function Workspace(props: Props) {
             {() => (
               <JsonResult
                 layout={layout?.json}
-                text={json()}
+                {...json()}
+                match={view === "json" ? searchMatch : undefined}
+                select={
+                  find
+                    ? undefined
+                    : (row) => setSel({ row, col: sel?.col ?? 0, reveal: true })
+                }
                 row={sel?.row}
                 offset={pageOffset}
                 notify={notify}

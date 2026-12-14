@@ -11,14 +11,17 @@ import {
 import { display, type GridData } from "./core";
 import { IconBtn } from "./ui";
 import type { Selection } from "./Grid";
+import { jsonMatches } from "./jsonSearch";
 
 export function PageFind({
   data,
+  entries,
   pending,
   onMatch,
   close,
 }: {
   data: GridData;
+  entries?: string[];
   pending: boolean;
   onMatch: (hit: Selection | undefined) => void;
   close: () => void;
@@ -36,7 +39,7 @@ export function PageFind({
   const [sensitive, setSensitive] = useState(false);
   const [exact, setExact] = useState(false);
   const query = sensitive ? text : text.toLowerCase();
-  const searching = !!query;
+  const searching = !!query && !entries;
   // Cache only while searching this page. Stringifying every nested document
   // on every keypress makes a large MongoDB page noticeably slower to edit.
   const values = useMemo(() => {
@@ -58,12 +61,17 @@ export function PageFind({
     );
     return hits;
   }, [values, data.columns.length, query, exact]);
-  const n = matches.length;
+  const documents = useMemo(
+    () => entries && jsonMatches(entries, text, sensitive),
+    [entries, text, sensitive],
+  );
+  const n = documents?.count ?? matches.length;
   const current = Math.min(index, n - 1);
   useEffect(() => {
     input.current?.focus();
   }, []);
   useEffect(() => {
+    if (documents) return onMatch(documents.at(current));
     const cell = matches[current],
       cols = data.columns.length;
     if (cell == null) return onMatch(undefined);
@@ -71,7 +79,7 @@ export function PageFind({
       col = cell % cols;
     const start = values[row][col].indexOf(query);
     onMatch({ row, col, match: { start, end: start + query.length } });
-  }, [matches, current, seq]);
+  }, [matches, documents, current, seq]);
   function step(by: number) {
     if (!n) return;
     setIndex((current + n + by) % n);
@@ -83,7 +91,9 @@ export function PageFind({
       <input
         aria-label="현재 페이지에서 찾기"
         ref={input}
-        placeholder="현재 페이지에서 값 찾기"
+        placeholder={
+          entries ? "현재 페이지 JSON에서 찾기" : "현재 페이지에서 값 찾기"
+        }
         value={text}
         spellCheck={false}
         onChange={(e) => {
@@ -114,18 +124,20 @@ export function PageFind({
       >
         <CaseSensitive />
       </IconBtn>
-      <IconBtn
-        title="셀 전체 일치"
-        aria-pressed={exact}
-        className={exact ? "on" : ""}
-        onClick={() => {
-          setExact(!exact);
-          setIndex(0);
-          input.current?.focus();
-        }}
-      >
-        <Equal />
-      </IconBtn>
+      {!entries && (
+        <IconBtn
+          title="셀 전체 일치"
+          aria-pressed={exact}
+          className={exact ? "on" : ""}
+          onClick={() => {
+            setExact(!exact);
+            setIndex(0);
+            input.current?.focus();
+          }}
+        >
+          <Equal />
+        </IconBtn>
+      )}
       <span role="status">
         {pending ? (
           "불러오는 중…"

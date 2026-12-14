@@ -940,12 +940,12 @@ const Source = memo(function Source(props: SourceProps) {
     reveal,
     info,
     update,
+    revision,
     expanded: open,
   } = props;
   const [all, setAll] = useState(!p.database);
   const [busy, setBusy] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const revision = props.revision + attempt;
+  const [retryIssue, retry] = useState<ConnectionIssue>();
   const [error, report] = useLoadIssue(p, revision);
   const selected = active?.id === p.id;
   const target = sourceTarget(p, active);
@@ -960,11 +960,11 @@ const Source = memo(function Source(props: SourceProps) {
     if (loaded.current?.p === p && loaded.current.revision === revision) return;
     let live = true;
     setBusy(true);
-    report();
     api
       .run(p.id, { action: "databases" })
       .then((o) => {
         if (!live) return;
+        report();
         loaded.current = { p, revision };
         const databases = o.objects.map((b) => b.name);
         const allowed = new Set([...databases, p.database, current]);
@@ -984,7 +984,7 @@ const Source = memo(function Source(props: SourceProps) {
     return () => {
       live = false;
     };
-  }, [open, p, revision, update, report]);
+  }, [open, p, revision, update, report, retryIssue]);
   const tooltip =
     p.name + " · " + p.host + ":" + p.port + (p.readOnly ? " · 읽기 전용" : "");
   const dbNames = [
@@ -1024,15 +1024,16 @@ const Source = memo(function Source(props: SourceProps) {
           {p.readOnly && <LockKeyhole size={12} />}
           {busy && open ? <Spinner /> : open && !error && <i className="dot" />}
         </button>
-        {error && (
+        {error && !(busy && open) && (
           <TreeIssue
             profile={p}
             issue={error}
             notify={props.notify}
             configure={props.configure}
             retry={() => {
-              setAttempt((value) => value + 1);
-              if (!open) props.toggle(p.id, true);
+              setBusy(true);
+              if (open) retry(error);
+              else props.toggle(p.id, true);
             }}
           />
         )}
@@ -1067,6 +1068,7 @@ const Source = memo(function Source(props: SourceProps) {
               key={db}
               checking={busy}
               parentIssue={error}
+              parentRetry={retryIssue}
               visible={open && shown.has(db)}
               reveal={reveal?.db === db ? reveal : undefined}
             />
@@ -1090,6 +1092,7 @@ function Branch(
     visible: boolean;
     checking: boolean;
     parentIssue?: ConnectionIssue;
+    parentRetry?: ConnectionIssue;
   },
 ) {
   const { active, p, db, visible, reveal, revision, update } = props;
@@ -1183,6 +1186,14 @@ function Branch(
       token.current++;
     };
   }, [open, visible, glob, revision, p, db]);
+  // A single marker can stand for several failed requests. Retry only
+  // those hidden behind it, preserving loaded branches and SCAN cursors.
+  useEffect(() => {
+    if (!props.parentRetry || !error || !sameIssue(props.parentRetry, error))
+      return;
+    if (open && visible) get();
+    else report(); // An unloaded branch will fetch when it becomes visible.
+  }, [props.parentRetry]);
   // Keep expansion and the Redis pattern when an ancestor is collapsed,
   // but avoid rendering the potentially large object list until visible.
   if (!visible) return null;

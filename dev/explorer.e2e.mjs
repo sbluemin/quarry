@@ -343,7 +343,7 @@ test("탐색기 · 1045를 연결 한 곳에만 표시하고 키보드·마우�
   await expect(preview).toContainText("비밀번호");
   await page.keyboard.press("Enter");
   await expect(details.locator("pre")).toHaveText(raw);
-  await details.getByRole("button", { name: "오류 원문 복사" }).click();
+  await details.getByRole("button", { name: "오류 메시지 복사" }).click();
   expect(await readClipboard()).toBe(raw);
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);
@@ -353,6 +353,13 @@ test("탐색기 · 1045를 연결 한 곳에만 표시하고 키보드·마우�
   await expect(page.locator("dialog[open]")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(source).toBeFocused();
+  // An expanded source and its default DB failed with the same server error.
+  reads.length = 0;
+  await marker.click();
+  await details.getByRole("button", { name: "다시 시도" }).click();
+  await expect(marker).toBeVisible();
+  await expect(tree.locator(".issue-trigger")).toHaveCount(1);
+  await expect.poll(() => reads.length).toBe(2);
   await source.press("ArrowLeft");
   await expect(source).toHaveAttribute("aria-expanded", "false");
   await marker.click();
@@ -366,6 +373,82 @@ test("탐색기 · 1045를 연결 한 곳에만 표시하고 키보드·마우�
   await expect(source.locator(".dot")).toBeVisible();
   expect(new Set(reads)).toEqual(new Set([mysql.id]));
 });
+
+for (const action of ["databases", "objects"]) {
+  test(
+    "탐색기 · " + action + " 단독 실패 시 상세창 스크롤과 재시도 범위",
+    async ({ page, bridge, browserName }) => {
+      const demos = await bridge.invoke("add_demos");
+      const mysql = demos.find((p) => p.engine === "mysql");
+      const invoke = bridge.invoke;
+      let reject = true;
+      const reads = [];
+      bridge.invoke = async (cmd, args) => {
+        if (cmd === "run") {
+          reads.push([args.id, args.request.action]);
+          if (reject && args.id === mysql.id && args.request.action === action)
+            throw Error(
+              "ERROR 1045 (28000): Access denied for user 'demo'@'localhost'",
+            );
+        }
+        return invoke(cmd, args);
+      };
+      await page.setViewportSize({ width: 1024, height: 680 });
+      await page.goto("/");
+      const tree = page.locator(".source-tree");
+      // Make the six existing demo connections scroll, including at the minimum window height.
+      await tree.evaluate((el) => (el.style.maxHeight = "160px"));
+      const btn = (name) => tree.getByRole("button", { name, exact: true });
+      const parent = action === "databases";
+      if (!parent)
+        await page
+          .getByRole("separator", { name: "사이드바 너비" })
+          .press("Home");
+      const name = parent ? mysql.name : "quarry_demo";
+      const row = btn(name),
+        marker = btn(name + " 오류");
+      await btn(mysql.name).click();
+      await expect(marker).toBeVisible();
+      if (parent) await expect(btn("orders")).toBeVisible();
+      await row.focus();
+      const tab = buttonTab(browserName);
+      await page.keyboard.press(tab);
+      await expect(marker).toBeFocused();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: name + " 오류" });
+      const copy = dialog.getByRole("button", { name: "오류 메시지 복사" });
+      const retry = dialog.getByRole("button", { name: "다시 시도" });
+      await expect(dialog).toBeFocused();
+      await page.keyboard.press(tab);
+      await expect(copy).toBeFocused();
+      await page.keyboard.press("Shift+" + tab);
+      await expect(retry).toBeFocused();
+      await page.keyboard.press(tab);
+      await expect(copy).toBeFocused();
+      await tree.hover({ position: { x: 8, y: 130 } });
+      await page.mouse.wheel(0, 32);
+      await expect(dialog).toHaveCount(0);
+      await expect(row).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      if (parent) await expect(btn("quarry_demo")).toBeFocused();
+      else await expect(tree.locator(".showmore")).toBeFocused();
+      await tree.evaluate((el) => (el.scrollTop = 40));
+      await expect
+        .poll(() => tree.evaluate((el) => el.scrollTop))
+        .toBeGreaterThan(0);
+      await marker.click();
+      await expect(dialog).toBeFocused();
+      reject = false;
+      reads.length = 0;
+      await retry.click();
+      await expect(row).toBeFocused();
+      await expect(tree.locator(".issue-trigger")).toHaveCount(0);
+      await expect(btn("orders")).toBeVisible();
+      await expect(btn(mysql.name).locator(".dot")).toBeVisible();
+      expect(reads).toEqual([[mysql.id, action]]);
+    },
+  );
+}
 
 test("탐색기 · DB마다 다른 오류의 원문을 보존하고 해당 DB만 다시 조회", async ({
   page,

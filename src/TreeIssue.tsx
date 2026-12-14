@@ -47,6 +47,8 @@ export function TreeIssue({
     if (!mode) return;
     const button = anchor.current!;
     const el = bubble.current!;
+    const tree = button.closest(".source-tree");
+    const openedAt = tree?.scrollTop;
     const rect = button.getBoundingClientRect();
     el.style.left =
       Math.min(rect.right + 8, innerWidth - el.offsetWidth - 8) + "px";
@@ -61,6 +63,13 @@ export function TreeIssue({
     if (expanded) el.focus({ preventScroll: true });
 
     const hide = () => show(undefined);
+    function closeOnMove(e: Event) {
+      if (e.target instanceof Node && el.contains(e.target)) return;
+      // Focusing a sticky row can queue a scroll before the dialog opens.
+      if (e.target === tree && tree?.scrollTop === openedAt) return;
+      if (el.contains(document.activeElement)) dismiss();
+      else hide();
+    }
     function outside(e: Event) {
       if (!button.contains(e.target as Node) && !el.contains(e.target as Node))
         hide();
@@ -86,8 +95,8 @@ export function TreeIssue({
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("mouseover", enterMarker, true);
     window.addEventListener("focusin", outside);
-    window.addEventListener("scroll", outside, true);
-    window.addEventListener("resize", hide);
+    window.addEventListener("scroll", closeOnMove, true);
+    window.addEventListener("resize", closeOnMove);
     window.addEventListener("blur", hide);
     return () => {
       observer.disconnect();
@@ -95,8 +104,8 @@ export function TreeIssue({
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("mouseover", enterMarker, true);
       window.removeEventListener("focusin", outside);
-      window.removeEventListener("scroll", outside, true);
-      window.removeEventListener("resize", hide);
+      window.removeEventListener("scroll", closeOnMove, true);
+      window.removeEventListener("resize", closeOnMove);
       window.removeEventListener("blur", hide);
     };
   }, [mode, expanded]);
@@ -138,7 +147,21 @@ export function TreeIssue({
             aria-label={expanded ? label : undefined}
             tabIndex={expanded ? -1 : undefined}
             className="tree-issue"
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (!expanded || e.key !== "Tab" || e.metaKey || e.ctrlKey)
+                return;
+              const actions = e.currentTarget.querySelectorAll("button");
+              const first = actions[0],
+                last = actions[actions.length - 1];
+              if (
+                e.target === e.currentTarget ||
+                e.target === (e.shiftKey ? first : last)
+              ) {
+                e.preventDefault();
+                (e.shiftKey ? last : first).focus({ preventScroll: true });
+              }
+            }}
           >
             <header>
               <strong>{title}</strong>
@@ -153,7 +176,7 @@ export function TreeIssue({
                 <pre>{issue.message}</pre>
                 <footer>
                   <IconBtn
-                    title="오류 원문 복사"
+                    title="오류 메시지 복사"
                     onClick={() => copy(issue.message, notify)}
                   >
                     <Copy />

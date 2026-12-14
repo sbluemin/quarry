@@ -56,11 +56,19 @@ export const QueryPreview = memo(function QueryPreview({
   engine,
   text,
   filter = false,
+  inline = false,
 }: {
   engine: Engine;
   text: string;
   filter?: boolean;
+  inline?: boolean;
 }) {
+  if (inline)
+    return (
+      <code className="query-preview ell" data-engine={engine}>
+        {highlighted(engine, text, filter)}
+      </code>
+    );
   return (
     <pre className="query-preview" data-engine={engine} tabIndex={0}>
       {highlighted(engine, text, filter)}

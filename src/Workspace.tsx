@@ -67,6 +67,7 @@ import {
 } from "./core";
 import { Brand, Confirm, IconBtn, Modal, Spinner } from "./ui";
 import { QueryPreview } from "./QueryPreview";
+import { RecentFilters } from "./RecentFilters";
 import { QueryError } from "./QueryError";
 import {
   canExportCommand,
@@ -122,6 +123,20 @@ type QuerySnapshot = {
   confirmed?: boolean;
 };
 type View = "grid" | "json" | "chart" | "structure";
+type PagePosition = {
+  identity: string;
+  cells: ReturnType<typeof rememberCells>;
+  inspect: boolean;
+  focused: boolean;
+  layout: GridLayout;
+};
+type Browsed = {
+  filter: string;
+  pages: { offset: number; cursor: string }[];
+  identity: string;
+  order: string;
+};
+type Recent = Browsed & { position?: PagePosition };
 // Keep the scroll position, resized columns and chart choices for just this
 // result. Never mount the JSON or chart views until the user asks for them.
 function ResultView({
@@ -242,18 +257,11 @@ export function Workspace(props: Props) {
   const [charts, setCharts] = useState<
     Record<number, { columns: GridData["columns"]; settings: ChartSettings }>
   >({});
-  const lastPage = useRef<{
-    filter: string;
-    pages: typeof pages;
-    identity: string;
-  } | null>(null);
-  const resumePage = useRef<{
-    identity: string;
-    cells: ReturnType<typeof rememberCells>;
-    inspect: boolean;
-    focused: boolean;
-    layout: GridLayout;
-  } | null>(null);
+  const lastPage = useRef<Browsed | null>(null);
+  const resumePage = useRef<PagePosition | null>(null);
+  const [recent, setRecent] = useState<Recent[]>([]);
+  const order = JSON.stringify([sort, desc, limit]);
+  const revisit = useRef<PagePosition | undefined>(undefined);
   const restoring = useRef(false);
   const [error, setError] = useState("");
   const [failedRun, setFailedRun] = useState<QuerySnapshot>();
@@ -489,6 +497,15 @@ export function Workspace(props: Props) {
     setDraft("");
     applyFilter("");
   }
+  function visit(item: Recent) {
+    const sameOrder = item.order === order;
+    revisit.current = sameOrder ? item.position : undefined;
+    setFilter(item.filter);
+    setDraft(item.filter);
+    if (sameOrder) setPages(item.pages);
+    else first();
+    reload();
+  }
   function applyFilter(condition: string) {
     setFilter(condition.trim());
     first();
@@ -525,6 +542,8 @@ export function Workspace(props: Props) {
   }
   async function run(request: Request, snapshot?: QuerySnapshot) {
     if (request.action === "browse") rememberPage();
+    const destination = revisit.current;
+    revisit.current = undefined;
     const id = uid();
     if (running.current) void api.cancel(running.current);
     running.current = id;
@@ -553,8 +572,25 @@ export function Workspace(props: Props) {
       let reopen = false;
       if (request.action === "browse") {
         const identity = pageIdentity(request);
-        lastPage.current = { filter, pages, identity };
-        const saved = resumePage.current;
+        // Rotate only on success. Failed requests, drafts and cancellations
+        // must not displace the last known working filter.
+        if (newFilter && lastPage.current && !isRedis) {
+          const previous: Recent = {
+            ...lastPage.current,
+            position: resumePage.current ?? undefined,
+          };
+          setRecent((entries) =>
+            [
+              previous,
+              ...entries.filter(
+                (item) =>
+                  item.filter !== filter && item.filter !== previous.filter,
+              ),
+            ].slice(0, 8),
+          );
+        }
+        lastPage.current = { filter, pages, identity, order };
+        const saved = destination ?? resumePage.current;
         resumePage.current = null;
         const samePage = saved?.identity === identity;
         if (samePage && saved.cells) {
@@ -575,6 +611,7 @@ export function Workspace(props: Props) {
           samePage
             ? {
                 ...saved.layout,
+                widths: tableLayout.widths,
                 search: reopen ? saved.layout.search : undefined,
               }
             : { widths: tableLayout.widths },
@@ -1211,7 +1248,19 @@ export function Workspace(props: Props) {
               applyFilter(draft);
             }}
           >
-            <Filter size={14} />
+            {recent.length ? (
+              <RecentFilters
+                entries={recent}
+                engine={p.engine}
+                disabled={!active || !!job || pendingFilter || !!error}
+                offset={(item) =>
+                  item.order === order ? item.pages.at(-1)!.offset : 0
+                }
+                choose={visit}
+              />
+            ) : (
+              <Filter size={14} />
+            )}
             <b
               title={shortcut(
                 "필터 조건 입력 (⌘L) · Enter 적용 · Esc 편집 취소",

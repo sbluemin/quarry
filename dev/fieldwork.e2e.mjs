@@ -159,3 +159,44 @@ test("MongoDB JSON에서 중첩 필드를 찾고 해당 문서만 복사, 페이
   await button(json, "156행 복사").click();
   expect(JSON.parse(await readClipboard()).orderNo).toBe("Q-10156");
 });
+
+test("최근 필터에서 성공한 조건만 선택하며 원래의 마지막 페이지와 셀로 돌아온다", async ({
+  page,
+  bridge,
+}) => {
+  const w = await open(page, bridge, "MariaDB");
+  const history = button(w, "최근 필터");
+  const input = w.getByLabel("필터 조건");
+  const apply = async (value) => {
+    await input.fill(value);
+    await input.press("Shift+Enter");
+  };
+  for (const order of ["Q-10101", "Q-10201"]) {
+    await button(w, "다음 페이지").click();
+    await expect(cell(w, order)).toBeVisible();
+  }
+  await cell(w, "Q-10201").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await cell(w, "Q-10256").click();
+  await apply("id = 12");
+  await expect(cell(w, "Q-10012")).toBeVisible();
+  await apply("misspelled_name = 1");
+  await expect(w.getByRole("alert")).toBeVisible();
+  await button(w, "이전 조건 복원").click();
+  await history.click();
+  const menu = w.getByRole("menu", { name: "최근 필터" });
+  await expect(menu.getByRole("menuitem")).toHaveCount(1);
+  await expect(menu).toContainText("201행부터");
+  await page.keyboard.press("Enter");
+  await expect(w.locator(".current-cell")).toHaveText("Q-10256");
+  await expect(w.locator(".current-cell")).toBeInViewport({ ratio: 0.97 });
+  await expect(w.locator(".result-foot")).toContainText("201 – 256");
+  await input.fill("id = 42");
+  await expect(history).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await history.click();
+  await expect(menu.getByRole("menuitem")).toHaveText("id = 12");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(history).toBeFocused();
+});

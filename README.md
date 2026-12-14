@@ -29,7 +29,7 @@ Quarry runs on **macOS 13+** (Apple silicon) and **Windows 11** (x64 or ARM64). 
 2. **Filter a SQL table.** Open a table, press `⌘L` or `Ctrl+L`, type a condition like `status = 'paid'`, and press Enter.
 3. **Run the query.** Open the console from the table to keep your filters, sort order, and page limits. Edit with autocomplete and syntax highlighting, then press `⌘Enter` or `Ctrl+Enter`.
 
-Follow foreign keys in a new tab. Export selected cells, chart totals, or all matching rows to CSV or JSON.
+Group connections into [sections](docs/source-sections.png) and pin the same database in multiple sections. Press `⌥Enter` or `Alt+Enter` in a filter to compare results in a new tab. Export selected cells, chart totals, or all matching rows to CSV or JSON.
 
 ## Connect an AI assistant
 

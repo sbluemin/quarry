@@ -27,7 +27,18 @@ import {
   SearchX,
   LocateFixed,
   ChevronsDownUp,
+  FolderPlus,
+  Ellipsis,
+  ArrowUpRight,
 } from "lucide-react";
+import type { SourceSections } from "./useSections";
+import { memberKey, type Section } from "./sections";
+import {
+  SectionControls,
+  type SectionPopup,
+  type SectionDraft,
+} from "./SectionControls";
+import { sectionItem, stepWithin, useSectionDrag } from "./sectionDrag";
 import {
   api,
   engines,
@@ -39,6 +50,7 @@ import {
 } from "./core";
 import { Brand, IconBtn, Spinner, ErrorBox } from "./ui";
 import "./explorer.css";
+import "./sections.css";
 
 type Actions = {
   active?: Tab;
@@ -78,20 +90,48 @@ function findMatches(
   profiles: Profile[],
   catalog: Map<Profile, Catalog>,
   query: string,
+  sections: Section[],
   active?: Tab,
 ) {
   if (!query) return [];
   const hits: Hit[] = [];
   const terms = query.split(/\s+/);
+  const folders = new Map<string, string>();
+  const shortcuts = new Map<string, string[]>();
+  for (const s of sections)
+    for (const member of s.members) {
+      if (sections.length > 1) folders.set(memberKey(member), s.name);
+      if (member.database)
+        shortcuts.set(member.id, [
+          ...(shortcuts.get(member.id) ?? []),
+          member.database,
+        ]);
+    }
   for (const p of profiles) {
     const endpoint = engines[p.engine][0] + " · " + p.host + ":" + p.port;
     function add(name: string, detail: string, db?: string, object?: DbObject) {
+      const pin = db && folders.get(memberKey({ id: p.id, database: db }));
+      const owner = folders.get(memberKey({ id: p.id }));
+      const section =
+        pin && terms.some((term) => pin.toLowerCase().includes(term))
+          ? pin
+          : owner;
+      if (section) detail = section + " · " + detail;
       const lower = name.toLowerCase();
       const qualified = object?.schema === "dbo" ? "dbo." + lower : lower;
       // A connection name on its own should not list all of its children.
-      if (db && !terms.some((term) => qualified.includes(term))) return;
+      if (
+        db &&
+        !terms.some((term) => qualified.includes(term)) &&
+        !(
+          pin &&
+          !object &&
+          terms.some((term) => pin.toLowerCase().includes(term))
+        )
+      )
+        return;
       const path = (
-        (db ? endpoint + " " : "") +
+        (db ? [endpoint, owner, pin].join(" ") + " " : "") +
         detail +
         " " +
         qualified
@@ -108,9 +148,12 @@ function findMatches(
       hits.push({ p, name, detail, db, object, rank });
     }
     add(p.name, endpoint);
-    const info = catalog.get(p);
-    if (!info) continue;
-    for (const db of new Set([...info.databases, ...info.objects.keys()])) {
+    const info = catalog.get(p) ?? empty;
+    for (const db of new Set([
+      ...info.databases,
+      ...info.objects.keys(),
+      ...(shortcuts.get(p.id) ?? []),
+    ])) {
       const title = databaseLabel(p, db);
       add(title, p.name, db);
       for (const obj of info.objects.get(db) ?? []) {
@@ -126,7 +169,7 @@ function findMatches(
 }
 
 const navigable =
-  "button.node, button.leaf, button.showmore, button.more-keys:enabled";
+  "button.section-toggle, button.section-shortcut, button.node, button.leaf, button.showmore, button.more-keys:enabled";
 
 function focusNode(node?: HTMLElement | null) {
   node?.focus({ preventScroll: true });
@@ -156,18 +199,31 @@ function treeKeys(e: React.KeyboardEvent<HTMLDivElement>) {
   if (!current.matches(navigable)) return;
   const branch = current.closest(".branch");
   const source = current.closest(".source");
+  const section = current.closest<HTMLElement>("[data-bucket]");
+  const parent = () =>
+    Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>(".section-heading"),
+    )
+      .find((el) => el.dataset.bucket === section?.dataset.bucket)
+      ?.querySelector<HTMLElement>(".section-toggle");
   const expanded = current.getAttribute("aria-expanded");
   if (e.key === "ArrowLeft") {
     e.preventDefault();
     if (expanded === "true") current.click();
     else if (branch && !current.matches(".node"))
       focusNode(branch.querySelector(".node"));
+    else if (current.matches(".section-toggle")) return;
+    else if (!branch && section) focusNode(parent());
     else focusNode(source?.querySelector(".node"));
   } else if (e.key === "ArrowRight") {
     e.preventDefault();
     if (expanded === "false") current.click();
     else if (expanded === "true") {
-      if (branch)
+      if (current.matches(".section-toggle")) {
+        const next = section?.nextElementSibling;
+        if (next && !next.matches(".section-heading"))
+          focusNode(next.querySelector<HTMLElement>(".node,.section-shortcut"));
+      } else if (branch)
         focusNode(
           branch.querySelector(".leaf") ?? branch.querySelector(".glob input"),
         );
@@ -214,12 +270,34 @@ export function Explorer(
   props: Actions & {
     metadata: ReturnType<typeof useExplorerCatalog>;
     profiles: Profile[];
-    add: () => void;
+    add: (section?: string) => void;
+    groups: SourceSections;
     revision: number;
     expand: string;
   },
 ) {
   const [search, setSearch] = useState("");
+  const { groups } = props;
+  const { sections } = groups;
+  const organized = sections.length > 1;
+  const profileMap = useMemo(
+    () => new Map(props.profiles.map((p) => [p.id, p])),
+    [props.profiles],
+  );
+  const [popup, showMenu] = useState<SectionPopup>();
+  const [edit, showEditor] = useState<SectionDraft>();
+  const drag = useSectionDrag(groups);
+  function organize(trigger: HTMLElement, x?: number, y?: number) {
+    const item = sectionItem(trigger, groups);
+    if (!item || !item.target.id) return;
+    const rect = trigger.getBoundingClientRect();
+    showMenu({
+      trigger,
+      target: item.target,
+      x: x ?? rect.left,
+      y: y ?? rect.bottom,
+    });
+  }
   const [rev, setRev] = useState(0);
   const { catalog, update } = props.metadata;
   const [reveal, setReveal] = useState<Reveal>();
@@ -230,8 +308,8 @@ export function Explorer(
   const results = useRef<HTMLDivElement>(null);
   const query = search.trim().toLowerCase();
   const matches = useMemo(
-    () => findMatches(props.profiles, catalog, query, props.active),
-    [props.profiles, catalog, query, props.active],
+    () => findMatches(props.profiles, catalog, query, sections, props.active),
+    [props.profiles, catalog, query, sections, props.active],
   );
   const count = Math.min(100, matches.length);
   const position = Math.min(cursor, count - 1);
@@ -281,6 +359,7 @@ export function Explorer(
       object: hit.object,
     };
     reset();
+    groups.expand(hit.p.id);
     expand(hit.p.id, true);
     setReveal(hit);
     if (hit.object && !locate) props.open(target);
@@ -297,12 +376,18 @@ export function Explorer(
       e.preventDefault();
       if (search) reset();
       else if (props.profiles.length) {
-        const root = tree.current;
+        const visible = Array.from(
+          tree.current?.querySelectorAll<HTMLElement>(navigable) ?? [],
+        ).filter((row) => !row.closest("[hidden]"));
         focusNode(
-          root?.querySelector<HTMLElement>(".leaf.chosen") ??
-            root?.querySelector<HTMLElement>(".active-db .node") ??
-            root?.querySelector<HTMLElement>(".active-source .node") ??
-            root?.querySelector<HTMLElement>(".node"),
+          visible.find((row) => row.matches(".leaf.chosen")) ??
+            visible.find((row) => row.matches(".active-db .node")) ??
+            visible.find((row) =>
+              row.matches(
+                ".active-source .node, .section-toggle:has(.section-current)",
+              ),
+            ) ??
+            visible[0],
         );
       } else input.current?.blur();
     } else if (e.key === "Enter" && matches[position]) {
@@ -356,10 +441,20 @@ export function Explorer(
             </IconBtn>
             <IconBtn
               title="모두 접기"
-              disabled={!props.profiles.some((p) => expanded.has(p.id))}
+              disabled={
+                !props.profiles.some((p) => expanded.has(p.id)) &&
+                !(
+                  organized &&
+                  sections.some((s) => !s.collapsed && s.members.length)
+                )
+              }
               onClick={() => {
                 setReveal(undefined);
                 setExpanded(new Set());
+                if (organized)
+                  groups.update(
+                    sections.map((s) => ({ ...s, collapsed: true })),
+                  );
                 setSearch("");
                 setCursor(0);
                 tree.current?.scrollTo(0, 0);
@@ -372,7 +467,16 @@ export function Explorer(
         <IconBtn title="목록 새로고침" onClick={() => setRev((x) => x + 1)}>
           <RefreshCw />
         </IconBtn>
-        <IconBtn title="연결 추가" onClick={props.add}>
+        <IconBtn
+          title="섹션 추가"
+          onClick={(e) => {
+            e.currentTarget.focus();
+            showEditor({});
+          }}
+        >
+          <FolderPlus />
+        </IconBtn>
+        <IconBtn title="연결 추가" onClick={() => props.add()}>
           <Plus />
         </IconBtn>
       </div>
@@ -466,32 +570,173 @@ export function Explorer(
       </div>
       <div
         className="tree source-tree"
+        data-organized={organized}
         hidden={!!query}
         ref={tree}
-        onKeyDown={treeKeys}
+        onPointerDown={drag}
+        onClick={(e) => {
+          const action = (e.target as HTMLElement).closest<HTMLElement>(
+            "[data-arrange]",
+          );
+          if (action) organize(action);
+        }}
+        onContextMenu={(e) => {
+          const row = (e.target as HTMLElement).closest<HTMLElement>(
+            "[data-organize]",
+          );
+          const button = row?.querySelector<HTMLElement>(
+            ".node,.section-toggle,.section-shortcut",
+          );
+          if (!button) return;
+          e.preventDefault();
+          organize(button, e.clientX, e.clientY);
+        }}
+        onKeyDown={(e) => {
+          const node = e.target as HTMLElement;
+          if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+            e.preventDefault();
+            organize(node);
+            return;
+          }
+          if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+            const item = sectionItem(node, groups);
+            if (item) {
+              e.preventDefault();
+              stepWithin(groups, item, e.key === "ArrowUp" ? -1 : 1);
+              requestAnimationFrame(() => focusNode(node));
+            }
+            return;
+          }
+          treeKeys(e);
+        }}
       >
-        {props.profiles.map((p) => (
-          <Source
-            {...props}
-            key={JSON.stringify(p)}
-            p={p}
-            expanded={expanded.has(p.id)}
-            toggle={expand}
-            revision={rev + props.revision}
-            info={catalog.get(p) ?? empty}
-            update={update}
-            reveal={reveal?.p === p ? reveal : undefined}
-          />
-        ))}
-        {!props.profiles.length && (
+        {/* One flat set of keys preserves open databases and Redis scan state
+            when sources change sections or move through the list. */}
+        {sections.flatMap((section) => {
+          const { id, name, members, collapsed } = section;
+          const active = props.active?.id;
+          const selected = members.some((m) => m.id === active && !m.database);
+          const header =
+            organized && (members.length || id) ? (
+              <div
+                className="section-heading treeline"
+                key={"group-" + id}
+                data-organize=""
+                data-bucket={id}
+              >
+                <button
+                  className="section-toggle"
+                  aria-label={name}
+                  aria-description={
+                    members.length +
+                    "개" +
+                    (collapsed && selected ? " · 현재 탭 포함" : "")
+                  }
+                  aria-expanded={!collapsed}
+                  title={name + " · " + members.length + "개"}
+                  onClick={() =>
+                    groups.update(
+                      sections.map((s) =>
+                        s === section ? { ...s, collapsed: !collapsed } : s,
+                      ),
+                    )
+                  }
+                >
+                  <ChevronRight
+                    className={collapsed ? "" : "rotated"}
+                    size={14}
+                  />
+                  <span className="ell">{name}</span>
+                  <small>{members.length}</small>
+                  {collapsed && selected && (
+                    <i aria-hidden="true" className="section-current" />
+                  )}
+                </button>
+                {id && (
+                  <div className="tree-tools">
+                    <IconBtn title={name + " 섹션 메뉴"} data-arrange="">
+                      <Ellipsis />
+                    </IconBtn>
+                  </div>
+                )}
+              </div>
+            ) : null;
+          return [
+            header,
+            ...members.map((member) => {
+              const p = profileMap.get(member.id)!;
+              const db = member.database;
+              if (db)
+                return (
+                  <div
+                    key={"pin" + memberKey(member)}
+                    className="treeline shortcut-row"
+                    hidden={collapsed}
+                    data-organize=""
+                    data-profile={p.id}
+                    data-bucket={id}
+                    data-db={db}
+                  >
+                    <button
+                      className="section-shortcut"
+                      title={
+                        p.name + " · " + databaseLabel(p, db) + " 바로가기"
+                      }
+                      onClick={() => choose({ p, db }, true)}
+                    >
+                      <ArrowUpRight size={13} />
+                      <Brand engine={p.engine} size={15} />
+                      <span className="ell">{databaseLabel(p, db)}</span>
+                      <small className="ell">{p.name}</small>
+                    </button>
+                    <div className="tree-tools">
+                      <IconBtn
+                        title={databaseLabel(p, db) + " 바로가기 메뉴"}
+                        data-arrange=""
+                      >
+                        <Ellipsis />
+                      </IconBtn>
+                    </div>
+                  </div>
+                );
+              return (
+                <Source
+                  {...props}
+                  key={JSON.stringify(p)}
+                  p={p}
+                  section={id}
+                  collapsed={collapsed}
+                  expanded={!collapsed && expanded.has(p.id)}
+                  toggle={expand}
+                  revision={rev + props.revision}
+                  info={catalog.get(p) ?? empty}
+                  update={update}
+                  reveal={reveal?.p === p ? reveal : undefined}
+                />
+              );
+            }),
+          ];
+        })}
+        {!props.profiles.length && !organized && (
           <p className="tree-empty">저장된 연결이 없습니다.</p>
         )}
       </div>
+      <SectionControls
+        groups={groups}
+        profiles={props.profiles}
+        add={props.add}
+        menu={popup}
+        edit={edit}
+        showMenu={showMenu}
+        showEditor={showEditor}
+      />
     </>
   );
 }
 
 type SourceProps = Actions & {
+  section: string;
+  collapsed: boolean;
   p: Profile;
   revision: number;
   info: Catalog;
@@ -560,8 +805,15 @@ const Source = memo(function Source(props: SourceProps) {
     dbNames.filter((n) => all || n === p.database || n === current),
   );
   return (
-    <div className="source">
+    <div
+      className="source"
+      hidden={props.collapsed}
+      data-section={props.section}
+    >
       <div
+        data-organize=""
+        data-bucket={props.section}
+        data-profile={p.id}
         className={"treeline source-row" + (selected ? " active-source" : "")}
       >
         <button
@@ -599,6 +851,13 @@ const Source = memo(function Source(props: SourceProps) {
           </IconBtn>
           <IconBtn title={p.name + " 설정"} onClick={() => props.configure(p)}>
             <Settings2 />
+          </IconBtn>
+          <IconBtn
+            title={p.name + " 섹션 이동"}
+            className="arrange"
+            data-arrange=""
+          >
+            <Ellipsis />
           </IconBtn>
         </div>
       </div>
@@ -702,7 +961,13 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
   if (!visible) return null;
   return (
     <div className={"branch" + (selected ? " active-db" : "")}>
-      <div className="treeline">
+      <div
+        className="treeline"
+        data-organize=""
+        data-bucket={props.section}
+        data-db={db}
+        data-profile={p.id}
+      >
         <button
           className="node"
           title={databaseLabel(p, db)}
@@ -737,6 +1002,13 @@ function Branch(props: SourceProps & { db: string; visible: boolean }) {
           )}
           <IconBtn title={db + " 콘솔"} onClick={() => props.console(target)}>
             <SquareTerminal />
+          </IconBtn>
+          <IconBtn
+            title={databaseLabel(p, db) + " 섹션 바로가기"}
+            data-arrange=""
+            className="arrange"
+          >
+            <Ellipsis />
           </IconBtn>
           <IconBtn
             title="객체 새로고침"

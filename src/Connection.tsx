@@ -21,6 +21,7 @@ import {
   type Engine,
 } from "./core";
 import { Brand, Confirm, ErrorBox, IconBtn, Modal, Spinner } from "./ui";
+import type { Section } from "./sections";
 import "./connection.css";
 
 const palette = [
@@ -44,9 +45,11 @@ const endpointFields = [
 
 type Props = {
   initial: Profile;
+  sections: Section[];
+  sectionId: string;
   hasDrafts?: boolean;
   close: () => void;
-  saved: (p: Profile) => void;
+  saved: (p: Profile, sectionId: string) => void;
   removed: (id: string) => void;
 };
 
@@ -74,6 +77,8 @@ function connectionError(message: string) {
 
 export function Connection({
   initial,
+  sectionId,
+  sections,
   hasDrafts,
   close,
   saved,
@@ -81,6 +86,7 @@ export function Connection({
 }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState(initial);
+  const [section, setSection] = useState(sectionId);
   const [password, setPassword] = useState("");
   const [clear, setClear] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -111,6 +117,7 @@ export function Connection({
   const changesTarget =
     edit && (changed || profile.database !== initial.database);
   const dirty =
+    section !== sectionId ||
     !!password ||
     clear ||
     (Object.keys(initial) as (keyof Profile)[]).some(
@@ -134,6 +141,7 @@ export function Connection({
 
   function reset() {
     update(initial);
+    setSection(sectionId);
     setVisible(false);
     setPassword("");
     setClear(false);
@@ -237,7 +245,7 @@ export function Connection({
             .join(" · "),
         );
       } else {
-        saved(await api.save(profile, secret));
+        saved(await api.save(profile, secret), section);
       }
     } catch (err) {
       setError(action === "test" ? connectionError(String(err)) : String(err));
@@ -324,6 +332,21 @@ export function Connection({
                   </div>
                 </div>
               </div>
+              {sections.length > 1 && (
+                <label className="connection-section">
+                  섹션
+                  <select
+                    value={section}
+                    onChange={(e) => setSection(e.target.value)}
+                  >
+                    {sections.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="host-row">
                 <label>
                   {cluster ? "시드 호스트" : "호스트"}

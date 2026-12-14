@@ -1,0 +1,183 @@
+.side-inner {
+  container: sources / inline-size;
+}
+.source-tree .section-heading {
+  margin: 10px 0 2px;
+  height: 26px;
+}
+.source-tree .section-heading:first-child {
+  margin-top: 0;
+}
+.section-toggle,
+.section-shortcut {
+  flex: 1;
+  height: 26px;
+  min-width: 0;
+  padding: 0 6px;
+  justify-content: flex-start;
+  gap: 6px;
+  border: none;
+  font-size: 12px;
+  font-weight: 610;
+  color: var(--text);
+  background: transparent;
+}
+.section-toggle svg {
+  color: var(--muted);
+  transition: transform 100ms;
+}
+.section-toggle .rotated {
+  transform: rotate(90deg);
+}
+.section-toggle small {
+  color: var(--muted);
+  font: 11px var(--mono);
+  padding-left: 2px;
+}
+.section-current {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.section-toggle:enabled:hover,
+.section-shortcut:enabled:hover {
+  background: transparent;
+}
+.source-tree[data-organized="true"] :is(.source, .shortcut-row) {
+  margin-inline-start: 12px;
+}
+.section-shortcut {
+  font-weight: 500;
+}
+.section-shortcut small {
+  color: var(--muted);
+  max-width: 40%;
+}
+.source-tree .source-row:not(:hover, :focus-within) .arrange {
+  display: none;
+}
+.source-tree [data-drop] {
+  background: var(--list-selected) !important;
+}
+.source-tree [data-dragging] {
+  opacity: 0.55;
+}
+.source-tree[data-moving] * {
+  cursor: grabbing;
+}
+.section-moving {
+  pointer-events: none;
+  z-index: 99;
+  position: fixed;
+  padding: 5px 10px;
+  max-width: 250px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-size: 12px;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--shadow) 18%, transparent);
+  background: var(--widget);
+  border: 1px solid var(--line);
+}
+.source-menu.tab-menu {
+  min-width: 192px;
+  max-width: 320px;
+  overflow: auto;
+  max-height: min(460px, 85vh);
+}
+.source-menu > strong {
+  display: block;
+  padding: 5px 9px 7px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 520;
+}
+.source-menu.tab-menu button[aria-current] svg {
+  color: var(--accent);
+}
+.section-form .modalbody {
+  padding: 18px;
+}
+.section-name,
+.section-members label,
+.section-members-title {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  align-items: center;
+}
+.section-name {
+  align-items: stretch;
+  flex-direction: column;
+}
+.section-name input {
+  font-size: 13px;
+}
+.section-form [role="alert"] {
+  display: block;
+  color: var(--red);
+  margin-top: 5px;
+}
+.section-members-title {
+  margin: 16px 0 6px;
+}
+.section-members-title small,
+.section-members small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.section-members-title input {
+  margin-left: auto;
+  width: 48%;
+  height: 26px;
+  font-size: 12px;
+}
+.section-members {
+  max-height: min(284px, 42vh);
+  overflow: auto;
+}
+.section-members label {
+  padding: 0 9px;
+  height: 32px;
+  gap: 10px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+.section-members label:is(:hover, :focus-within) {
+  background: var(--list-hover);
+}
+.section-members input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+.section-members small {
+  margin-left: auto;
+  max-width: 38%;
+}
+.section-members p {
+  font-size: 12px;
+  text-align: center;
+}
+@container sources (max-width: 236px) {
+  .side-inner .section-title.explorer-title {
+    padding-inline: 10px 4px;
+  }
+  .side-inner .explorer-title .iconbtn {
+    width: 23px;
+  }
+  .section-shortcut small {
+    max-width: 29%;
+  }
+  .source-tree[data-organized="true"] :is(.source, .shortcut-row) {
+    margin-inline-start: 6px;
+  }
+  .side-inner .source-tree .source-row:not(:hover, :focus-within) .tree-tools {
+    display: none;
+  }
+}

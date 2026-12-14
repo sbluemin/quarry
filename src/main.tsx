@@ -60,6 +60,7 @@ import {
 } from "./core";
 import { IconBtn, Modal, Confirm, Brand, Spinner, ErrorBox } from "./ui";
 import { Explorer, useExplorerCatalog } from "./Explorer";
+import { useSections } from "./useSections";
 import { Connection } from "./Connection";
 import { EditDialog } from "./EditDialog";
 import { Workspace } from "./Workspace";
@@ -111,6 +112,7 @@ function App() {
   const [active, setActive] = useState("");
   const [focus, setFocus] = useState<Target>();
   const [connection, setConnection] = useState<Profile>();
+  const [addingTo, setAddingTo] = useState("");
   const [edit, setEdit] = useState<Edit>();
   const [switching, setSwitching] = useState(false);
   const [mcp, setMcp] = useState(false);
@@ -140,6 +142,7 @@ function App() {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setToast(""), 3600);
   }
+  const groups = useSections(profiles, notify);
   function select(t: Tab) {
     setActive(t.uid);
     setFocus(t);
@@ -426,14 +429,15 @@ function App() {
     notify("저장 공간을 확인하세요.");
     return false;
   }
-  function onSaved(c: Profile) {
+  function onSaved(c: Profile, sectionId: string) {
     setConnection(undefined);
+    setAddingTo("");
     const exists = profile(c.id);
     setProfiles(
       exists ? profiles.map((a) => (a.id === c.id ? c : a)) : [...profiles, c],
     );
-    if (
-      exists &&
+    const changedTarget =
+      !!exists &&
       (c.host !== exists.host ||
         c.port !== exists.port ||
         c.engine !== exists.engine ||
@@ -441,13 +445,13 @@ function App() {
         c.authSource !== exists.authSource ||
         c.tls !== exists.tls ||
         c.trustCert !== exists.trustCert ||
-        c.database !== exists.database)
-    )
-      removeTabs((a) => a.id === c.id);
+        c.database !== exists.database);
+    if (changedTarget) removeTabs((a) => a.id === c.id);
     setFocus({ id: c.id, database: c.database });
     setCollapsed(false);
     setPanel("tree");
     notify("연결을 저장했습니다.");
+    groups.saved(c.id, sectionId, changedTarget);
   }
   function edited(obj: DbObject) {
     if (!edit) return;
@@ -551,6 +555,7 @@ function App() {
         <div className="side-inner" hidden={panel !== "tree"}>
           <Explorer
             profiles={profiles}
+            groups={groups}
             metadata={metadata}
             select={setFocus}
             active={tab}
@@ -558,7 +563,10 @@ function App() {
             open={open}
             console={openConsole}
             configure={setConnection}
-            add={() => setConnection(initialProfile())}
+            add={(section = "") => {
+              setAddingTo(section);
+              setConnection(initialProfile());
+            }}
             revision={revision}
             addKey={(target) =>
               setEdit({ target, mode: "insert", columns: [] })
@@ -741,9 +749,15 @@ function App() {
             (t) => t.id === connection.id && (dirty[t.uid] || busy[t.uid]),
           )}
           initial={connection}
-          close={() => setConnection(undefined)}
+          sections={groups.sections}
+          sectionId={groups.owner.get(connection.id)?.id ?? addingTo}
+          close={() => {
+            setAddingTo("");
+            setConnection(undefined);
+          }}
           saved={onSaved}
           removed={(id) => {
+            groups.forget(id);
             removeTabs((t) => t.id === id);
             setProfiles(profiles.filter((p) => p.id !== id));
             setConnection(undefined);

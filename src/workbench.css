@@ -634,6 +634,15 @@ main {
 .switcher footer kbd {
   margin-left: 8px;
 }
+.switcher footer .segments {
+  padding: 2px;
+  margin-right: 4px;
+}
+.switcher footer .segments button {
+  height: 22px;
+  font-size: 11.5px;
+  padding: 0 6px;
+}
 @container (max-width:789px) {
   .toolrow .segments button {
     padding-inline: 7px;

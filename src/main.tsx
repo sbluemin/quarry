@@ -2,7 +2,7 @@ import { shortcut, platform, credentialStore } from "./platform";
 import { setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { McpDialog, McpIcon } from "./McpDialog";
-import { ConsoleTarget, Switcher } from "./Switcher";
+import { ConsoleTarget, Switcher, type ConsoleSource } from "./Switcher";
 import { SnippetList } from "./SnippetList";
 import { memberKey } from "./sections";
 import {
@@ -31,6 +31,7 @@ import {
   History,
   Bookmark,
   SquareTerminal,
+  CopyPlus,
   Settings2,
   X,
   Plus,
@@ -149,12 +150,8 @@ function App() {
   // when opening the switcher, never in persistent or closed-tab state.
   const drafts = useRef(new Map<string, string>());
   const [switching, setSwitching] = useState<ReadonlyMap<string, string>>();
-  const [copySource, setCopySource] = useState<{
-    tab: Tab;
-    profile: Profile;
-    query: string;
-    limit: number;
-  }>();
+  const copyCommand = useRef<() => void>(null);
+  const [copySource, setCopySource] = useState<ConsoleSource>();
   function showSwitcher() {
     setSwitching(new Map(drafts.current));
   }
@@ -776,8 +773,11 @@ function App() {
                   )
                 }
                 configure={() => setConnection(c)}
-                copyConsole={(query, limit) =>
-                  setCopySource({ tab: t, profile: c, query, limit })
+                copyCommand={
+                  t.uid === active && !t.object ? copyCommand : undefined
+                }
+                copyConsole={(query, limit, selection) =>
+                  setCopySource({ tab: t, profile: c, query, limit, selection })
                 }
                 record={(s) => setHistory((prev) => [s, ...prev].slice(0, 100))}
                 busy={(v) => setBusy((prev) => ({ ...prev, [t.uid]: v }))}
@@ -957,9 +957,19 @@ function App() {
           folders={groups.sections}
           catalog={metadata.catalog}
           close={() => setCopySource(undefined)}
-          open={(target, text, limit, title) =>
-            openConsole(target, text, limit, undefined, title)
-          }
+          open={(target, text, limit, title) => {
+            const used = tabs.filter(
+              (t) =>
+                !t.object &&
+                t.id === target.id &&
+                t.database === target.database,
+            );
+            const base = title + " · 사본";
+            let label = title;
+            for (let n = 1; used.some((t) => t.title === label); n++)
+              label = n === 1 ? base : base + " " + n;
+            openConsole(target, text, limit, undefined, label);
+          }}
         />
       )}
       {switching && (
@@ -997,6 +1007,18 @@ function App() {
               shortcut: "⌘ T",
               run: () => openConsole(),
             },
+            ...(tab &&
+            !tab.object &&
+            (switching.get(tab.uid) ?? tab.text)?.trim()
+              ? [
+                  {
+                    icon: CopyPlus,
+                    title: "다른 연결에서 열기",
+                    shortcut: "",
+                    run: () => copyCommand.current?.(),
+                  },
+                ]
+              : []),
             {
               icon: PlusCircle,
               title: "새 연결",

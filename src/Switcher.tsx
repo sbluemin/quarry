@@ -198,6 +198,13 @@ export function Switcher({
   );
 }
 
+export type ConsoleSource = {
+  tab: Tab;
+  profile: Profile;
+  query: string;
+  limit: number;
+  selection?: string;
+};
 export function ConsoleTarget({
   source,
   profiles,
@@ -206,7 +213,7 @@ export function ConsoleTarget({
   open,
   close,
 }: {
-  source: { tab: Tab; profile: Profile; query: string; limit: number };
+  source: ConsoleSource;
   profiles: Profile[];
   catalog: ReadonlyMap<Profile, Catalog>;
   folders: Section[];
@@ -214,7 +221,8 @@ export function ConsoleTarget({
   close: () => void;
 }) {
   const [term, setTerm] = useState("");
-  const { tab, profile, query, limit } = source;
+  const { tab, profile, query, limit, selection } = source;
+  const [partial, setPartial] = useState(!!selection);
   const terms = term.toLowerCase().trim().split(/\s+/);
   const family = (engine: Engine) =>
     sql(engine) ? "SQL" : redis(engine) ? "Redis" : "MongoDB";
@@ -268,7 +276,8 @@ export function ConsoleTarget({
       .filter(Boolean)
       .join(" · "),
     group: rank === 3 ? "다른 데이터베이스" : "새 콘솔에서 열기",
-    run: () => open(target, query, limit, tab.title),
+    run: () =>
+      open(target, partial && selection ? selection : query, limit, tab.title),
   }));
   return (
     <SwitchList
@@ -282,7 +291,32 @@ export function ConsoleTarget({
       close={close}
       footer={
         <>
-          <span>전체 쿼리 · 최대 {limit}행 · 자동 실행 안 함</span>
+          {selection ? (
+            <div className="segments" role="group" aria-label="가져올 범위">
+              {[true, false].map((part) => (
+                <button
+                  type="button"
+                  key={Number(part)}
+                  className={part === partial ? "sel" : ""}
+                  aria-pressed={part === partial}
+                  onClick={(e) => {
+                    setPartial(part);
+                    e.currentTarget
+                      .closest("dialog")
+                      ?.querySelector("input")
+                      ?.focus();
+                  }}
+                >
+                  {part
+                    ? "선택 " + selection.trimEnd().split("\n").length + "줄"
+                    : "전체 쿼리"}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span>전체 쿼리 ·</span>
+          )}
+          <span>최대 {limit}행 · 자동 실행 안 함</span>
           <span className="spacer" />
         </>
       }

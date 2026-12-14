@@ -6,11 +6,13 @@ import {
   Activity,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import {
   ArrowRight,
@@ -122,7 +124,8 @@ type Props = {
   edit: (v: Edit) => void;
   notify: (s: string) => void;
   openConsole: (t: Target, query?: string, limit?: number) => void;
-  copyConsole: (text: string, limit: number) => void;
+  copyConsole: (text: string, limit: number, selection?: string) => void;
+  copyCommand?: Ref<() => void>;
   openRelated: (t: Target, browse: BrowseSettings) => void;
   rememberBrowse: (browse: BrowseSettings) => void;
   busy: (value: boolean) => void;
@@ -1014,6 +1017,16 @@ export function Workspace(props: Props) {
       )}
     </div>
   );
+  function copyConsole() {
+    if (!text.trim()) return;
+    const selected = editor.current?.selection();
+    props.copyConsole(
+      text,
+      limit,
+      selected?.trim() && selected !== text ? selected : undefined,
+    );
+  }
+  useImperativeHandle(props.copyCommand, () => copyConsole);
   const showPageQuery = object && !describe && !!out?.sourceQuery;
   const viewOptions = [
     ["grid", Table2, "데이터"],
@@ -1080,7 +1093,7 @@ export function Workspace(props: Props) {
             aria-haspopup="dialog"
             title="다른 연결이나 DB의 새 콘솔에서 열기"
             disabled={!text.trim()}
-            onClick={() => props.copyConsole(text, limit)}
+            onClick={copyConsole}
           >
             <CopyPlus size={15} />
             <span>다른 연결에서 열기</span>

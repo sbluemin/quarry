@@ -274,3 +274,45 @@ test("다른 연결 · 초안과 제한을 별도 콘솔로 옮기고 명시한 
   ).toBeVisible();
   expect(sent).toHaveLength(2);
 });
+
+test("복제 범위 · 빠른 전환에서 선택한 문장만 가져오거나 전체 쿼리로 바꾼다", async ({
+  page,
+  bridge,
+}) => {
+  const original = bridge.invoke,
+    sent = [];
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      sent.push(args.request);
+    return original(cmd, args);
+  };
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const editor = await openMySQL(page),
+    modal = page.getByRole("dialog");
+  await replace(page, sales("paid") + "\n\n" + sales("refunded"));
+  await button(space(page), "현재 문장 선택").click();
+  await (await quick(page, "다른 연결")).press("Enter");
+  const field = modal.getByRole("combobox", { name: "대상 연결과 DB 검색" });
+  await expect(field).toBeFocused();
+  await expect(button(modal, "선택 5줄")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await field.fill("maria");
+  await field.press("Enter");
+  await expect(space(page).locator(".crumb")).toHaveText("Local MariaDB");
+  await expect(editor).toContainText("refunded");
+  await expect(editor).not.toContainText("paid");
+  await page.keyboard.press("ControlOrMeta+2");
+  await button(space(page), "다른 연결에서 열기").click();
+  await button(modal, "전체 쿼리").click();
+  await expect(field).toBeFocused();
+  await field.fill("13307");
+  await field.press("Enter");
+  await expect(space(page).locator(".worktop strong")).toHaveText(
+    "콘솔 1 · 사본",
+  );
+  await expect(editor).toContainText("paid");
+  await expect(editor).toContainText("refunded");
+  expect(sent).toEqual([]);
+});

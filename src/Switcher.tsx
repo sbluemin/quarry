@@ -1,5 +1,5 @@
 import { shortcut } from "./platform";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   type LucideIcon,
   Bookmark,
@@ -10,10 +10,21 @@ import {
   SquareTerminal,
   Table2,
 } from "lucide-react";
-import { Modal } from "./ui";
+import { Brand, Modal } from "./ui";
 import { snippetPreview } from "./SearchPreview";
-import { type Profile, type Tab, type Snippet, redis } from "./core";
+import {
+  type Profile,
+  type Tab,
+  type Snippet,
+  type Target,
+  type Engine,
+  redis,
+  engines,
+  sql,
+} from "./core";
 import { hasMember, type Section } from "./sections";
+import type { Catalog } from "./Explorer";
+import { databaseLabel } from "./SectionControls";
 
 export function TabIcon({ t, p }: { t: Tab; p?: Profile }) {
   const Icon = !t.object
@@ -29,6 +40,8 @@ export function TabIcon({ t, p }: { t: Tab; p?: Profile }) {
 type Entry = {
   title: string;
   detail: string;
+  engine?: Engine;
+  endpoint?: string;
   status?: string;
   group: string;
   shortcut?: string;
@@ -70,12 +83,7 @@ export function Switcher({
   }[];
   close: () => void;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
   const [term, setTerm] = useState("");
-  const [index, setIndex] = useState(0);
-  useEffect(() => {
-    ref.current?.focus();
-  }, []);
   function location(t: Tab | Snippet, condition?: string, schema?: string) {
     const names = [profile(t.id)?.name, condition, t.database, schema];
     if (folders.length > 1) {
@@ -176,6 +184,140 @@ export function Switcher({
             ? rank(a) - rank(b)
             : sections.indexOf(a.group) - sections.indexOf(b.group),
         );
+  return (
+    <SwitchList
+      title="빠른 전환"
+      searchLabel="탭, 쿼리 및 작업 찾기"
+      placeholder="탭 이름, 연결, 쿼리 본문 또는 작업 검색"
+      empty="일치하는 탭, 쿼리 또는 작업이 없습니다."
+      term={term}
+      setTerm={setTerm}
+      matches={matches}
+      close={close}
+    />
+  );
+}
+
+export function ConsoleTarget({
+  source,
+  profiles,
+  catalog,
+  folders,
+  open,
+  close,
+}: {
+  source: { tab: Tab; profile: Profile; query: string; limit: number };
+  profiles: Profile[];
+  catalog: ReadonlyMap<Profile, Catalog>;
+  folders: Section[];
+  open: (target: Target, text: string, limit: number, title: string) => void;
+  close: () => void;
+}) {
+  const [term, setTerm] = useState("");
+  const { tab, profile, query, limit } = source;
+  const terms = term.toLowerCase().trim().split(/\s+/);
+  const family = (engine: Engine) =>
+    sql(engine) ? "SQL" : redis(engine) ? "Redis" : "MongoDB";
+  // Use only already-known destinations. Opening this picker never connects
+  // to another server or sends the source query there.
+  const choices = profiles
+    .filter((p) => family(p.engine) === family(profile.engine))
+    .flatMap((p) => {
+      const loaded = catalog.get(p);
+      const shortcuts = folders.flatMap((s) =>
+        s.members
+          .filter((m) => m.id === p.id && m.database !== undefined)
+          .map((m) => m.database!),
+      );
+      const databases = new Set([
+        p.database,
+        ...(p.id === tab.id ? [tab.database] : []),
+        ...shortcuts,
+        ...(loaded?.databases ?? []),
+        ...(loaded?.objects.keys() ?? []),
+      ]);
+      return [...databases].flatMap((database) => {
+        const target = { id: p.id, database };
+        const groups = folders
+          .filter((s) => hasMember(s, { id: p.id }) || hasMember(s, target))
+          .map((s) => s.name);
+        const label = databaseLabel(p, database) || "기본 DB";
+        const endpoint = p.host + ":" + p.port;
+        const names = [p.name, engines[p.engine][0], label, endpoint, ...groups]
+          .join(" ")
+          .toLowerCase();
+        if (!terms.every((t) => names.includes(t))) return [];
+        const same = tab.id === p.id && database === tab.database;
+        const rank = same
+          ? 2
+          : database === tab.database
+            ? 0
+            : database === p.database
+              ? 1
+              : 3;
+        return [{ p, target, label, endpoint, same, rank }];
+      });
+    })
+    .sort((a, b) => a.rank - b.rank);
+  const matches = choices.map(({ p, target, label, endpoint, same, rank }) => ({
+    title: p.name,
+    engine: p.engine,
+    detail: label,
+    endpoint,
+    status: [same && "현재", p.readOnly && "읽기 전용"]
+      .filter(Boolean)
+      .join(" · "),
+    group: rank === 3 ? "다른 데이터베이스" : "새 콘솔에서 열기",
+    run: () => open(target, query, limit, tab.title),
+  }));
+  return (
+    <SwitchList
+      title="다른 연결에서 열기"
+      searchLabel="대상 연결과 DB 검색"
+      placeholder={family(profile.engine) + " 연결, DB 또는 섹션 검색"}
+      empty="일치하는 연결이나 DB가 없습니다."
+      term={term}
+      setTerm={setTerm}
+      matches={matches}
+      close={close}
+      footer={
+        <>
+          <span>전체 쿼리 · 최대 {limit}행 · 자동 실행 안 함</span>
+          <span className="spacer" />
+        </>
+      }
+    />
+  );
+}
+
+function SwitchList({
+  title,
+  searchLabel,
+  placeholder,
+  empty,
+  term,
+  setTerm,
+  matches,
+  close,
+  footer,
+}: {
+  title: string;
+  searchLabel: string;
+  placeholder: string;
+  empty: string;
+  term: string;
+  setTerm: (s: string) => void;
+  matches: Entry[];
+  close: () => void;
+  footer?: ReactNode;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  const search = term.toLowerCase().trim();
+  const terms = search.split(/\s+/);
   function highlight(title: string) {
     if (!search) return title;
     const text = title.toLowerCase();
@@ -202,14 +344,14 @@ export function Switcher({
       ?.scrollIntoView({ block: "nearest" });
   }, [selected, term]);
   return (
-    <Modal title="빠른 전환" close={close}>
+    <Modal title={title} close={close}>
       <div className="switcher">
         <label>
           <Search size={17} />
           <input
             ref={ref}
-            aria-label="탭, 쿼리 및 작업 찾기"
-            placeholder="탭 이름, 연결, 쿼리 본문 또는 작업 검색"
+            aria-label={searchLabel}
+            placeholder={placeholder}
             autoComplete="off"
             spellCheck={false}
             value={term}
@@ -271,18 +413,21 @@ export function Switcher({
                 aria-label={[
                   a.title,
                   a.detail,
+                  a.endpoint,
                   a.status,
                   a.bodyTerms?.join(" "),
                 ]
                   .filter(Boolean)
                   .join(" ")}
-                title={[a.title, a.detail, a.status]
+                title={[a.title, a.detail, a.endpoint, a.status]
                   .filter(Boolean)
                   .join(" · ")}
                 onMouseMove={() => setIndex(i)}
                 onClick={() => run(a)}
               >
-                {a.tab ? (
+                {a.engine ? (
+                  <Brand engine={a.engine} size={16} />
+                ) : a.tab ? (
                   a.tab.pinned ? (
                     <Pin size={15} />
                   ) : (
@@ -293,6 +438,11 @@ export function Switcher({
                 )}
                 <strong className="ell">{highlight(a.title)}</strong>
                 <span className="ell">{highlight(a.detail)}</span>
+                {a.endpoint && (
+                  <span className="ell switch-endpoint">
+                    {highlight(a.endpoint)}
+                  </span>
+                )}
                 {a.status && <span className="switch-status">{a.status}</span>}
                 {a.shortcut && <kbd>{shortcut(a.shortcut)}</kbd>}
                 {a.bodyTerms && a.query && (
@@ -303,9 +453,10 @@ export function Switcher({
               </button>
             </div>
           ))}
-          {!matches.length && <p>일치하는 탭, 쿼리 또는 작업이 없습니다.</p>}
+          {!matches.length && <p>{empty}</p>}
         </div>
         <footer>
+          {footer}
           <kbd>↑ ↓</kbd>이동 <kbd>{shortcut("↵")}</kbd>열기 <kbd>Esc</kbd>닫기
         </footer>
       </div>

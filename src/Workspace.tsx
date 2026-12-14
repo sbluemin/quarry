@@ -23,6 +23,7 @@ import {
   CircleStop,
   Clock3,
   Copy,
+  CopyPlus,
   Database,
   Download,
   ExternalLink,
@@ -121,6 +122,7 @@ type Props = {
   edit: (v: Edit) => void;
   notify: (s: string) => void;
   openConsole: (t: Target, query?: string, limit?: number) => void;
+  copyConsole: (text: string, limit: number) => void;
   openRelated: (t: Target, browse: BrowseSettings) => void;
   rememberBrowse: (browse: BrowseSettings) => void;
   busy: (value: boolean) => void;
@@ -1071,6 +1073,19 @@ export function Workspace(props: Props) {
           {p.readOnly ? <LockKeyhole size={12} /> : <PenLine size={12} />}
           {p.readOnly ? "읽기 전용" : "쓰기 가능"}
         </button>
+        {!object && (
+          <button
+            className="plain copy-console"
+            aria-label="다른 연결에서 열기"
+            aria-haspopup="dialog"
+            title="다른 연결이나 DB의 새 콘솔에서 열기"
+            disabled={!text.trim()}
+            onClick={() => props.copyConsole(text, limit)}
+          >
+            <CopyPlus size={15} />
+            <span>다른 연결에서 열기</span>
+          </button>
+        )}
         {object && (
           <button
             className="plain open-sql"

@@ -2,7 +2,7 @@ import { shortcut, platform, credentialStore } from "./platform";
 import { setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { McpDialog, McpIcon } from "./McpDialog";
-import { Switcher } from "./Switcher";
+import { ConsoleTarget, Switcher } from "./Switcher";
 import { SnippetList } from "./SnippetList";
 import { memberKey } from "./sections";
 import {
@@ -149,6 +149,12 @@ function App() {
   // when opening the switcher, never in persistent or closed-tab state.
   const drafts = useRef(new Map<string, string>());
   const [switching, setSwitching] = useState<ReadonlyMap<string, string>>();
+  const [copySource, setCopySource] = useState<{
+    tab: Tab;
+    profile: Profile;
+    query: string;
+    limit: number;
+  }>();
   function showSwitcher() {
     setSwitching(new Map(drafts.current));
   }
@@ -770,6 +776,9 @@ function App() {
                   )
                 }
                 configure={() => setConnection(c)}
+                copyConsole={(query, limit) =>
+                  setCopySource({ tab: t, profile: c, query, limit })
+                }
                 record={(s) => setHistory((prev) => [s, ...prev].slice(0, 100))}
                 busy={(v) => setBusy((prev) => ({ ...prev, [t.uid]: v }))}
                 draft={(value) => {
@@ -939,6 +948,18 @@ function App() {
               }));
           }}
           done={edited}
+        />
+      )}
+      {copySource && (
+        <ConsoleTarget
+          source={copySource}
+          profiles={profiles}
+          folders={groups.sections}
+          catalog={metadata.catalog}
+          close={() => setCopySource(undefined)}
+          open={(target, text, limit, title) =>
+            openConsole(target, text, limit, undefined, title)
+          }
         />
       )}
       {switching && (

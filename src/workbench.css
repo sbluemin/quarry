@@ -65,6 +65,11 @@ main {
   background: color-mix(in srgb, var(--focus) 7%, transparent);
   border-color: transparent;
 }
+.worktop .copy-console {
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
 .open-sql {
   font-weight: 560;
   height: 28px;
@@ -582,6 +587,13 @@ main {
   line-height: 1.5;
   color: var(--muted);
 }
+.switcher .switch-endpoint {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.switcher .switch-endpoint + .switch-status {
+  margin-left: 0;
+}
 .switcher .switch-status {
   margin-left: auto;
   flex: none;
@@ -648,6 +660,9 @@ main {
     width: 30px;
   }
   .worktop .mode-chip {
+    display: none;
+  }
+  .worktop .copy-console span {
     display: none;
   }
   .toolrow .segments button span,

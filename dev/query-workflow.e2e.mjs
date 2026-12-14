@@ -214,3 +214,63 @@ test("빠른 전환 · 검색된 본문과 열리는 미저장 콘솔 및 원래
   await expect(page.getByRole("dialog").getByRole("option")).toHaveCount(0);
   expect(sent).toHaveLength(0);
 });
+
+test("다른 연결 · 초안과 제한을 별도 콘솔로 옮기고 명시한 대상에서만 실행한다", async ({
+  page,
+  bridge,
+}) => {
+  const invoke = bridge.invoke,
+    sent = [];
+  bridge.invoke = (cmd, args) => {
+    if (cmd === "run" && args.request.action === "execute")
+      sent.push([
+        args.id,
+        args.request.database,
+        args.request.limit,
+        args.request.query,
+      ]);
+    return invoke(cmd, args);
+  };
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const editor = await openMySQL(page),
+    limit = space(page).getByLabel("최대 행 수");
+  await limit.selectOption("25");
+  await execute(page, sales("paid"));
+  await expect(
+    space(page).getByRole("gridcell", { name: "2777900" }),
+  ).toBeVisible();
+  await saveQuery(page, "채널별 결제액");
+  await replace(page, sales("refunded"));
+  await button(space(page), "다른 연결에서 열기").click();
+  const target = page.getByLabel("대상 연결과 DB 검색");
+  await expect(target).toBeFocused();
+  await expect(page.getByRole("option", { name: /Redis|MongoDB/ })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("dialog")).toContainText("최대 25행");
+  await target.fill("maria quarry");
+  await expect(page.getByRole("dialog").getByRole("option")).toHaveCount(1);
+  await target.press("Enter");
+  await expect(editor).toBeFocused();
+  await expect(space(page).locator(".crumb")).toHaveText("Local MariaDB");
+  await expect(editor).toContainText("refunded");
+  await expect(limit).toHaveValue("25");
+  await expect(space(page).getByRole("gridcell")).toHaveCount(0);
+  expect(sent).toEqual([["demo-13306", "quarry_demo", 25, sales("paid")]]);
+  await editor.press("ControlOrMeta+Enter");
+  await expect(
+    space(page).getByRole("gridcell", { name: "1150800" }),
+  ).toBeVisible();
+  expect(sent[1]).toEqual(["demo-13307", "quarry_demo", 25, sales("refunded")]);
+  await editor.press("ControlOrMeta+s");
+  await expect(button(page.getByRole("dialog"), "사본 만들기")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(space(page).locator(".crumb")).toHaveText("Local MySQL");
+  await expect(editor).toContainText("refunded");
+  await expect(limit).toHaveValue("25");
+  await expect(
+    space(page).getByRole("gridcell", { name: "2777900" }),
+  ).toBeVisible();
+  expect(sent).toHaveLength(2);
+});

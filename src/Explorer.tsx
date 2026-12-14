@@ -81,7 +81,7 @@ type ObjectPopup = MenuAnchor & {
 
 // Search only metadata fetched by the tree during this session. Never open a
 // connection on a keystroke, and don't reuse metadata after a profile changes.
-type Catalog = { databases: string[]; objects: Map<string, DbObject[]> };
+export type Catalog = { databases: string[]; objects: Map<string, DbObject[]> };
 const empty: Catalog = { databases: [], objects: new Map() };
 type Update = (p: Profile, change: (prev: Catalog) => Catalog) => void;
 type Reveal = {

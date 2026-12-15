@@ -27,7 +27,8 @@ import {
   shortCondition,
 } from "./tabActions";
 import logo from "./logo.svg";
-import type { Profile, Tab } from "./core";
+import { redis, type Profile, type Tab } from "./core";
+import { TreeLabel } from "./SectionControls";
 import { TabIcon } from "./Switcher";
 import { IconBtn, Spinner } from "./ui";
 
@@ -105,6 +106,12 @@ export function Titlebar({
         // Keep the start of the title readable in a partially visible tab.
         // Move only its contents, leaving scroll and drag geometry intact.
         const inset = bounds.left - rect.left;
+        items[i].toggleAttribute(
+          "data-sliver",
+          Math.min(rect.right, bounds.right) -
+            Math.max(rect.left, bounds.left) <
+            85,
+        );
         if (inset > 1 && inset < rect.width)
           items[i].style.setProperty("--title-inset", Math.ceil(inset) + "px");
         else items[i].style.removeProperty("--title-inset");
@@ -212,6 +219,10 @@ export function Titlebar({
       actions.move(t, state.position);
     }
   }
+  function isKeyTab(t: Tab) {
+    const p = profile(t.id);
+    return !!(t.object && p && redis(p.engine));
+  }
   function tabContext(t: Tab) {
     const peers = tabs.filter((o) => o.uid !== t.uid && o.title === t.title);
     if (!peers.length) return null;
@@ -246,7 +257,12 @@ export function Titlebar({
       (filtered ? shortCondition(t.browse?.filter ?? "", valueOnly) : "");
     return (
       <small className="tab-context ell">
-        {source && <span className="ell">{source}</span>}
+        {source &&
+          (connection && redis(connection.engine) ? (
+            <TreeLabel name={source} />
+          ) : (
+            <span className="ell">{source}</span>
+          ))}
         {source && condition && " · "}
         {condition && <span className="ell">{condition}</span>}
       </small>
@@ -331,7 +347,11 @@ export function Titlebar({
             >
               <span className="tab-label">
                 <TabIcon t={t} p={profile(t.id)} />
-                <span className="ell">{t.title}</span>
+                {isKeyTab(t) ? (
+                  <TreeLabel name={t.title} />
+                ) : (
+                  <span className="ell">{t.title}</span>
+                )}
                 {tabContext(t)}
                 {busy[t.uid] && <Spinner />}
                 {dirty[t.uid] && (

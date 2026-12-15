@@ -98,6 +98,7 @@ import {
   listPosition,
   pageIdentity,
   rememberCells,
+  resizeListSelection,
   restoreCells,
 } from "./browsePosition";
 import { JsonResult } from "./JsonResult";
@@ -687,6 +688,7 @@ export function Workspace(props: Props) {
     if (!job && view === "grid") setResumeFocus("grid");
   }
   function resetFilter() {
+    focusAfterLookup.current = true;
     setDraft("");
     applyFilter("");
   }
@@ -729,11 +731,21 @@ export function Workspace(props: Props) {
       cursor,
     };
   }
+  // A later count can invalidate the last page without changing its
+  // offset. Refresh it only on an explicit navigation, never on count.
+  const pageEnd = BigInt(offset + data.rows.length);
+  const pageChanged =
+    !!total &&
+    !!out &&
+    !isRedis &&
+    (out.more ? total.value <= pageEnd : total.value !== pageEnd);
+  const hasNextPage =
+    total && !isRedis ? total.value > BigInt(offset + limit) : !!out?.more;
   async function jumpToRow(position: number) {
     if (running.current || !ready) return;
     const row = position % limit;
     const start = position - row;
-    if (start !== offset)
+    if (start !== offset || pageChanged)
       return run({ ...browseRequest(), offset: start }, undefined, {
         kind: "jump",
         row,
@@ -751,9 +763,9 @@ export function Workspace(props: Props) {
       forward,
       limit,
       {
-        count: data.rows.length,
+        count: useCursor ? data.rows.length : limit,
         cursor: out.cursor,
-        more: out.more,
+        more: hasNextPage,
       },
       useCursor,
     );
@@ -824,7 +836,9 @@ export function Workspace(props: Props) {
     const returnFocus = request.action === "browse" && focusAfterLookup.current;
     focusAfterLookup.current = false;
     const focusNewRow = request.action === "browse" && firstInsert.current;
-    const origin = focusNewRow ? document.activeElement : null;
+    const origin = focusNewRow || returnFocus ? document.activeElement : null;
+    const lookupMayFocus = () =>
+      returnFocus && (canFocusLookup() || document.activeElement === origin);
     firstInsert.current = false;
     const destination = revisit.current;
     revisit.current = undefined;
@@ -871,7 +885,7 @@ export function Workspace(props: Props) {
       let restored: Selection | undefined;
       let reopen = false;
       if (request.action === "browse") {
-        if (returnFocus && canFocusLookup()) {
+        if (lookupMayFocus()) {
           const hasRows = result.rows.length || result.documents.length;
           setResumeFocus(hasRows && view === "grid" ? "grid" : "filter");
         }
@@ -925,11 +939,14 @@ export function Workspace(props: Props) {
           if (turn.kind === "resize") {
             // An insertion or deletion can move a record. Only reselect
             // an intact range with the same primary keys and columns.
-            restored = restoreCells(
-              resumePage.current?.cells,
-              grid,
-              isRedis ? kind : undefined,
-            );
+            restored =
+              list && out
+                ? resizeListSelection(out, result, sel)
+                : restoreCells(
+                    resumePage.current?.cells,
+                    grid,
+                    isRedis ? kind : undefined,
+                  );
             if (restored) restored.reveal = true;
             else if (sel && !find) setReselectOn(outputId + 1);
           } else if (
@@ -988,7 +1005,7 @@ export function Workspace(props: Props) {
         const saved = destination ?? resumePage.current;
         resumePage.current = null;
         const samePage = saved?.identity === identity;
-        if (samePage && saved.cells) {
+        if (samePage && saved.cells && !turn) {
           restored = restoreCells(
             saved.cells,
             asGrid(result, isMongo),
@@ -999,6 +1016,7 @@ export function Workspace(props: Props) {
         // Keyboard navigation can resume even when there is no reliable
         // row identity (for example a list index or a newly inserted row).
         if (
+          !turn &&
           samePage &&
           saved.focused &&
           view === "grid" &&
@@ -1063,7 +1081,7 @@ export function Workspace(props: Props) {
     } catch (e) {
       if (running.current !== id) return;
       if (turn) return diagnostic(String(e)).summary;
-      if (returnFocus && canFocusLookup()) setResumeFocus("filter");
+      if (lookupMayFocus()) setResumeFocus("filter");
       if (String(e) === "QUARRY_CONFIRM_REQUIRED" && snapshot)
         setConfirm(snapshot);
       else {
@@ -2148,6 +2166,7 @@ export function Workspace(props: Props) {
             {() => (
               <>
                 <Grid
+                  active={active}
                   layout={layout?.grid}
                   empty={count ? undefined : emptyPage}
                   searchMatch={searchMatch}
@@ -2175,8 +2194,10 @@ export function Workspace(props: Props) {
                     editingObject && !isRedis
                       ? (condition) => {
                           setDraft(condition);
-                          if (!pendingFilter) applyFilter(condition);
-                          else setResumeFocus("filter");
+                          if (!pendingFilter) {
+                            focusAfterLookup.current = true;
+                            applyFilter(condition);
+                          } else setResumeFocus("filter");
                         }
                       : undefined
                   }
@@ -2235,6 +2256,9 @@ export function Workspace(props: Props) {
               ? "변경 " + out.affected.toLocaleString()
               : count.toLocaleString()}
             행{out.more && !object ? " · 결과 제한" : ""}
+            {object && useCursor && out.more && count < limit
+              ? " · 다음 결과 있음"
+              : ""}
           </span>
           {editingObject &&
             !isRedis &&
@@ -2317,7 +2341,7 @@ export function Workspace(props: Props) {
               <IconBtn
                 aria-label="다음 페이지"
                 title={shortcut("다음 페이지 (⌥PageDown)")}
-                disabled={!out.more}
+                disabled={!hasNextPage}
                 onClick={() => stepPage(true)}
               >
                 <ChevronRight />

@@ -5,6 +5,7 @@ import {
   restoreCells,
   pageIdentity,
   listPosition,
+  resizeListSelection,
 } from "./browsePosition";
 import type { GridData } from "./core";
 const data: GridData = {
@@ -207,4 +208,51 @@ describe("Restore only the same records on refresh", () => {
     ])
       expect(pageIdentity({ ...same, ...change })).not.toBe(pageIdentity(same));
   });
+});
+
+it("retains one explicit column on a one-row page but never upgrades cell focus", () => {
+  const one = { ...data, rows: data.rows.slice(0, 1) };
+  const cell = { row: 0, col: 2 };
+  const range = { ...cell, anchor: cell };
+  expect(restoreCells(rememberCells(one, range), one)).toEqual(range);
+  expect(restoreCells(rememberCells(one, cell), one)).toEqual(cell);
+});
+
+it("continues list navigation only when the overlapping entries and size agree", () => {
+  const list = {
+    documents: [{ size: 4 }],
+    rows: [
+      [0, "a"],
+      [1, "b"],
+      [2, "b"],
+      [3, "c"],
+    ],
+  };
+  const end = { ...list, rows: list.rows.slice(2) };
+  const sel = { row: 0, col: 1 };
+  expect(resizeListSelection(end, list, sel)).toMatchObject({
+    row: 2,
+    col: 1,
+    reveal: true,
+  });
+  expect(
+    resizeListSelection(end, { ...list, documents: [{ size: 5 }] }, sel),
+  ).toBeUndefined();
+  expect(
+    resizeListSelection(
+      end,
+      { ...list, documents: [{ size: 4, digest: "changed" }] },
+      sel,
+    ),
+  ).toBeUndefined();
+  expect(
+    resizeListSelection(
+      end,
+      { ...list, rows: [...list.rows.slice(0, 3), [3, "d"]] },
+      sel,
+    ),
+  ).toBeUndefined();
+  expect(
+    resizeListSelection(list, end, { ...sel, row: 3, anchor: sel }),
+  ).toBeUndefined();
 });

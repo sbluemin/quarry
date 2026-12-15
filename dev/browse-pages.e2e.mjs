@@ -439,6 +439,12 @@ test("Redis 리스트 · 0부터 시작하는 인덱스와 마지막 값의 편�
       await page.keyboard.press("Escape");
       await work.getByLabel("페이지 행 수").selectOption("25");
       await expect(range(work)).toHaveText("251 – 253");
+      await expect(selected(work)).toHaveText("v252");
+      await page.keyboard.press("ControlOrMeta+g");
+      await expect(field).toHaveValue("252");
+      await field.press("Escape");
+      await page.keyboard.press("ArrowUp");
+      await expect(selected(work)).toHaveText("v251");
       await page.keyboard.press("ControlOrMeta+g");
       await field.fill("253");
       await field.press("Enter");
@@ -492,4 +498,98 @@ test("Redis 정렬 집합 · 처음부터 점수순, 한 번에 반전하고 현
       ]);
     },
   );
+});
+
+test("한 행의 명시적 열 선택은 한 셀만 내보내고 단순 포커스와 구별", async ({
+  page,
+  bridge,
+}) => {
+  const { work } = await openOrders(page, bridge);
+  const filter = work.getByLabel("필터 조건");
+  await filter.fill("id=256");
+  await filter.press("Enter");
+  await cell(work, "Q-10256").click();
+  const dialog = page.getByRole("dialog");
+  const scope = dialog.getByLabel("저장 범위");
+  await button(work, "내보내기").click();
+  await expect(scope).toHaveValue("page");
+  await dialog.press("Escape");
+  await work
+    .getByRole("columnheader", { name: "order_no", exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "이 열 선택", exact: true }).click();
+  for (const format of ["CSV", "JSON"]) {
+    await button(work, "내보내기").click();
+    await expect(scope).toHaveValue("cells");
+    await expect(scope.locator("option:checked")).toHaveText(
+      "선택 영역 · 1행 × 1열 (order_no)",
+    );
+    await button(dialog, format + " 저장").click();
+    await expect(dialog).toHaveCount(0);
+  }
+  expect(bridge.exports[0].data).toBe('\ufeff"order_no"\r\n"Q-10256"');
+  expect(JSON.parse(bridge.exports[1].data)).toEqual([{ order_no: "Q-10256" }]);
+});
+
+test("다른 탭에서 응답을 받아도 이동할 행이 보이고 키보드가 이어짐", async ({
+  page,
+  bridge,
+}) => {
+  const { work, requests } = await openOrders(page, bridge);
+  await button(page.locator(".tree"), "customers").click();
+  await cell(work, "김민서").click();
+  await page.keyboard.press("ControlOrMeta+1");
+  const invoke = bridge.invoke;
+  let release;
+  const blocked = new Promise((resolve) => {
+    release = resolve;
+  });
+  bridge.invoke = async (cmd, args) => {
+    const result = await invoke(cmd, args);
+    if (args?.request?.offset === 100) await blocked;
+    return result;
+  };
+  await page.keyboard.press("ControlOrMeta+g");
+  await enterRow(work, 179);
+  try {
+    await page.keyboard.press("ControlOrMeta+2");
+    await expect(cell(work, "김민서")).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.locator(".workspace[hidden] .result-foot b")).toHaveText(
+    "101 – 200",
+  );
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(selected(work)).toHaveText("Q-10179");
+  await expect(selected(work)).toBeInViewport();
+  await page.keyboard.press("ArrowDown");
+  await expect(selected(work)).toHaveText("Q-10180");
+  expect(
+    requests.filter((r) => r.object === "orders").map((r) => r.offset),
+  ).toEqual([0, 100]);
+});
+
+test("조건 해제와 셀 메뉴 조회 후 바로 첫 행에서 탐색", async ({
+  page,
+  bridge,
+}) => {
+  const { work } = await openOrders(page, bridge);
+  const filter = work.getByLabel("필터 조건");
+  await filter.fill("id < 0");
+  await filter.press("Enter");
+  await button(work, "조건 지우고 다시 조회").click();
+  const grid = work.getByRole("grid");
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(selected(work)).toHaveText("2");
+  await cell(work, "paid").first().click({ button: "right" });
+  await page
+    .getByRole("menuitem", { name: "이 값으로 필터", exact: true })
+    .click();
+  await expect(filter).toContainText("paid");
+  await expect(work.locator(".result-count")).toHaveText("70행");
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(selected(work)).toHaveText("4");
 });

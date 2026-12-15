@@ -299,7 +299,9 @@
   position: absolute;
   bottom: calc(100% + 8px);
   left: 0;
-  width: 240px;
+  width: max-content;
+  min-width: 240px;
+  max-width: min(380px, 45vw);
   z-index: 20;
   padding: 5px;
   background: var(--widget);
@@ -315,7 +317,8 @@
 }
 .range-stats > button {
   width: 100%;
-  height: 29px;
+  height: auto;
+  min-height: 29px;
   justify-content: flex-start;
   gap: 9px;
   color: var(--muted);
@@ -324,8 +327,9 @@
   font-weight: 520;
   color: var(--ink);
   margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .range-stats > button:not(.copy-range):not(:hover, :focus-visible) svg {
   opacity: 0;
@@ -334,7 +338,7 @@
   color: var(--text);
   margin-top: 4px;
 }
-@container (max-width: 675px) {
+@container (max-width: 810px) {
   .range-trigger strong {
     display: none;
   }

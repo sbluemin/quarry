@@ -1,4 +1,4 @@
-import type { GridData, Request } from "./core";
+import type { GridData, Output, Request } from "./core";
 import type { Selection } from "./Grid";
 
 export type Page = { offset: number; cursor: string };
@@ -23,6 +23,42 @@ export function adjacentPage(
   }
   if (useCursor) return pages.length > 1 ? pages.slice(0, -1) : undefined;
   if (offset > 0) return [{ offset: Math.max(0, offset - limit), cursor: "" }];
+}
+
+// Redis list indices are positions, not IDs. Only carry a selection
+// across a page-size change while both snapshots still agree on size,
+// digest (if available), and every index/value in the overlapping slice.
+// Refresh and conflict recovery still require an explicit new selection.
+export function resizeListSelection(
+  before: Pick<Output, "rows" | "documents">,
+  after: Pick<Output, "rows" | "documents">,
+  sel?: Selection,
+): Selection | undefined {
+  if (!sel) return;
+  const a = before.documents[0],
+    b = after.documents[0];
+  if (!a || !b || a.size !== b.size || a.digest !== b.digest) return;
+  const first = before.rows[0]?.[0],
+    next = after.rows[0]?.[0];
+  if (typeof first !== "number" || typeof next !== "number") return;
+  const delta = first - next;
+  const mapRow = ({ row, col }: Selection) => {
+    const i = row + delta;
+    return i >= 0 && i < after.rows.length ? { row: i, col } : undefined;
+  };
+  const focus = mapRow(sel);
+  const anchor = sel.anchor && mapRow(sel.anchor);
+  if (!focus || (sel.anchor && !anchor)) return;
+  for (
+    let i = Math.max(0, -delta);
+    i < before.rows.length && i + delta < after.rows.length;
+    i++
+  ) {
+    const [index, value] = before.rows[i];
+    const other = after.rows[i + delta];
+    if (other[0] !== index || other[1] !== value) return;
+  }
+  return { ...focus, anchor, reveal: true };
 }
 
 // A small Redis list has an atomic whole-list digest. For a large list
@@ -113,6 +149,7 @@ export function rememberCells(
     top,
     left,
     keys,
+    range: !!sel.anchor,
     columns,
     primary,
     redisType,
@@ -157,7 +194,7 @@ export function restoreCells(
     col = left + saved.col - saved.left;
   const result: Selection = { row, col };
   if (row !== saved.row || col !== saved.col) result.reveal = true;
-  if (saved.keys.length > 1 || saved.columns.length > 1) {
+  if (saved.range) {
     result.anchor = {
       row: row === top ? top + saved.keys.length - 1 : top,
       col: col === left ? left + saved.columns.length - 1 : left,

@@ -90,6 +90,7 @@ export type Selection = Point & {
   match?: TextHit;
 };
 type Props = {
+  active?: boolean;
   layout?: GridLayout;
   engine: Engine;
   foreignKeys?: ForeignKey[];
@@ -127,7 +128,7 @@ function widthsFor(
   const maxWidth = 340;
   return columns.map((col, i) => {
     ctx.font = "610 12px " + sans;
-    const name = ctx.measureText(col.name).width;
+    const name = ctx.measureText(col.name.replace(/\d/g, "0")).width;
     let width = Math.max(60, name + 41 + (sort === col.name ? 19 : 0));
     const number = numeric(col.kind);
     const format = number && thousands.includes(col.name);
@@ -266,7 +267,7 @@ export function SelectionSummary({
   if (!data.rows[sel.row] || !data.columns[sel.col]) return null;
   if (!sel.anchor)
     return (
-      <span className="ell">
+      <span className="ell grid-location" title={data.columns[sel.col].name}>
         {start + sel.row + 1}행 · {data.columns[sel.col]?.name}
       </span>
     );
@@ -322,6 +323,50 @@ function RangeSummary({
       window.removeEventListener("keydown", escape, true);
     };
   }, [open]);
+  useLayoutEffect(() => {
+    const host = root.current;
+    const popup = host?.querySelector<HTMLElement>(".range-stats");
+    const grid = host
+      ?.closest(".workspace")
+      ?.querySelector<HTMLElement>(".grid");
+    if (!open || !host || !popup || !grid) return;
+    const place = () => {
+      const area = grid.getBoundingClientRect();
+      if (!area.width) return;
+      const x = host.getBoundingClientRect().left;
+      const y = host.getBoundingClientRect().top;
+      const min = area.left + 8;
+      const max = Math.max(min, area.right - popup.offsetWidth - 8);
+      let left = Math.max(min, Math.min(max, x));
+      let bottom = y - 8;
+      // Avoid hiding the values behind their own totals. Inspect just the
+      // rendered, selected cells and prefer moving along the footer.
+      const selected = Array.from(
+        grid.querySelectorAll<HTMLElement>(
+          '[role="gridcell"][aria-selected="true"]',
+        ),
+        (cell) => cell.getBoundingClientRect(),
+      ).filter((r) => r.bottom > bottom - popup.offsetHeight && r.top < bottom);
+      const covers = (x: number) =>
+        selected.some((r) => r.right > x && r.left < x + popup.offsetWidth);
+      if (covers(left)) {
+        if (!covers(min)) left = min;
+        else if (!covers(max)) left = max;
+        else if (
+          Math.min(...selected.map((r) => r.top)) - popup.offsetHeight >
+          area.top + HEADER_HEIGHT + 8
+        )
+          bottom = Math.min(...selected.map((r) => r.top)) - 6;
+      }
+      popup.style.left = left - x + "px";
+      popup.style.bottom = "calc(100% + " + (y - bottom) + "px)";
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(grid);
+    watch.observe(popup);
+    return () => watch.disconnect();
+  }, [open, sel]);
   const stats = summary?.stats;
   function item(name: string, value: string, rounded = false) {
     return (
@@ -399,6 +444,7 @@ function RangeSummary({
 // containing thousands of visible cells. Let scrolling and selection update
 // the grid without repeating that work for an editor-only change.
 export const Grid = memo(function Grid({
+  active: tabActive = true,
   layout,
   empty,
   engine,
@@ -652,12 +698,11 @@ export const Grid = memo(function Grid({
       windowAt(scroller.current);
     }
   }
-  function reveal({ row, col }: Point) {
+  function revealColumn(col: number) {
     const root = scroller.current;
     // Headers exist even if the row has not been virtualized into view yet.
     const head = root?.querySelectorAll(".g-head [role=columnheader]")[col];
-    if (!root || !head || row < 0 || row >= rows.length || !root.clientWidth)
-      return;
+    if (!root || !head || !root.clientWidth) return;
     const rect = head.getBoundingClientRect();
     const left = root.getBoundingClientRect().left;
     if (col >= fixed) {
@@ -670,14 +715,29 @@ export const Grid = memo(function Grid({
         root.scrollLeft += rect.right - left - root.clientWidth;
     }
     windowAt(root);
+  }
+  function reveal({ row, col }: Point) {
+    if (row < 0 || row >= rows.length) return;
+    revealColumn(col);
     v.scrollToIndex(row, { align: "auto" });
   }
+  // A page can arrive after the user has left the tab. Only defer a new
+  // destination. Switching tabs by itself must preserve manual scrolling.
+  const deferred = useRef<Point | undefined>(undefined);
   useLayoutEffect(() => {
-    if (searchMatch) reveal(searchMatch);
-  }, [searchMatch?.row, searchMatch?.col, searchMatch?.seq]);
+    const point = searchMatch ?? (selection?.reveal ? selection : undefined);
+    deferred.current = point;
+    if (point && scroller.current?.clientWidth) {
+      reveal(point);
+      deferred.current = undefined;
+    }
+  }, [selection, searchMatch?.row, searchMatch?.col, searchMatch?.seq]);
   useLayoutEffect(() => {
-    if (selection?.reveal) reveal(selection);
-  }, [selection]);
+    if (tabActive && deferred.current && scroller.current?.clientWidth) {
+      reveal(deferred.current);
+      deferred.current = undefined;
+    }
+  }, [tabActive]);
   // Keep a visible selection in view as the editor or inspector grows.
   // Do not jump back to an old selection after the user has scrolled away.
   const keepVisible = useEffectEvent(
@@ -712,7 +772,9 @@ export const Grid = memo(function Grid({
   }
   function selectColumn(col: number) {
     scroller.current?.focus({ preventScroll: true });
-    select(extend({ row: 0, col }, { row: rows.length - 1, col }));
+    // This is an explicit column selection, including on a one-row last
+    // page. Losing the anchor here changes the default export to all columns.
+    select({ row: 0, col, anchor: { row: rows.length - 1, col } });
   }
   function resize(e: React.PointerEvent, i: number) {
     e.stopPropagation();
@@ -1109,10 +1171,14 @@ export const Grid = memo(function Grid({
                     onContextMenu={(e) => {
                       e.preventDefault();
                       if (!inRange) select({ row: r, col: i });
+                      revealColumn(i);
                       showMenu(e.clientX, e.clientY);
                     }}
                     onClick={(e) => {
                       if (!e.detail) select({ row: r, col: i });
+                      // Wait until click so drag selection still uses the
+                      // column under the pointer, even along a frozen edge.
+                      revealColumn(i);
                     }}
                     onDoubleClick={() => {
                       select({ row: r, col: i });

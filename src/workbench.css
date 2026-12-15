@@ -347,6 +347,9 @@ main {
 .result-foot .ell {
   min-width: 0;
 }
+.result-foot .ell.grid-location {
+  max-width: 220px;
+}
 .result-foot b {
   font-weight: 530;
   color: var(--text);

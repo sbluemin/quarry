@@ -9,7 +9,10 @@ async function editRecord(page, p, table, filter, sku) {
   await page.goto("/");
   const tree = page.locator(".tree");
   await button(tree, p.name).click();
-  await button(tree, table).click();
+  await button(
+    tree,
+    p.engine === "postgresql" ? "public." + table : table,
+  ).click();
   const work = page.locator(".workspace:not([hidden])");
   const field = work.getByLabel("필터 조건");
   await field.fill(filter);
@@ -19,7 +22,7 @@ async function editRecord(page, p, table, filter, sku) {
   return page.getByRole("dialog");
 }
 
-for (const engine of ["mysql", "mariadb", "sqlserver"]) {
+for (const engine of ["mysql", "mariadb", "sqlserver", "postgresql"]) {
   test(
     engine + " · 편집 중 바뀐 재고를 유지하고 입력한 항목만 저장",
     async ({ page, bridge }) => {

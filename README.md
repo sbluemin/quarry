@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Browse, query, and edit data in one desktop app.</b><br/>
-  MySQL · MariaDB · SQL Server · MongoDB · Redis (standalone and cluster)
+  MySQL · MariaDB · PostgreSQL · SQL Server · MongoDB · Redis (standalone and cluster)
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ Starting with v0.5.0, Quarry checks GitHub for stable releases. Open **Settings 
 3. **Run the query.** Open the console from the table to keep your filters, sort order, and page limits. Edit with autocomplete and syntax highlighting, then press `⌘Enter` or `Ctrl+Enter`.
 4. **Review an edit.** On a writable connection, select a cell in the table and press `F2`. Press `⌘Enter` or `Ctrl+Enter` to compare changes before saving.
 
-Group connections into [sections](docs/source-sections.png) and pin the same database in multiple sections. Press `⌥Enter` or `Alt+Enter` in a filter to compare results in a new tab. Export selected cells, chart totals, or all matching rows to CSV or JSON.
+Group connections into [sections](docs/source-sections.png) and pin the same database in multiple sections. Press `⌥Enter` or `Alt+Enter` in a filter to compare results in a new tab. Jump to a row with `⌘G` or `Ctrl+G`. Export selected cells, chart totals, or all matching rows to CSV or JSON.
 
 ## Connect an AI assistant
 

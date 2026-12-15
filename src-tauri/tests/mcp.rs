@@ -301,16 +301,28 @@ fn compare_connections_and_inspect_nested_documents() -> Result<()> {
     let results = c.call(
         "query",
         json!({
-            "connection":"Local MySQL","compareWith":["Local MariaDB","Local SQL Server"],
+            "connection":"Local MySQL","compareWith":["Local MariaDB","Local PostgreSQL","Local SQL Server"],
             "query":"SELECT SUM(a) AS total FROM (SELECT 1 AS a UNION ALL SELECT 2) t"
         }),
     )?;
     let entries = results["results"].as_array().unwrap();
-    assert_eq!(entries.len(), 3);
+    assert_eq!(entries.len(), 4);
     for item in entries {
         assert_eq!(item["rows"], json!([[3]]), "{item}");
         assert!(item["connection"].is_string());
         assert!(item["types"].is_array());
+    }
+    let pg = c.call(
+        "describe",
+        json!({"connection":"Local PostgreSQL","database":"quarry_demo","schema":"public","objects":["orders","order_items"]}),
+    )?;
+    for (table, column) in [("orders", "order_no"), ("order_items", "unit_price")] {
+        ensure!(
+            pg[table]["columns"]
+                .as_array()
+                .is_some_and(|fields| fields.iter().any(|c| c[0] == column)),
+            "{pg}"
+        );
     }
     let meta = c.call(
         "describe",

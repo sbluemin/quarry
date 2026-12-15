@@ -11,7 +11,11 @@ async function open(page, bridge, name = "Local MySQL", table = "orders") {
   await page.goto("/");
   const tree = source(page, name);
   await button(tree, name).click();
-  await tree.getByTitle(table, { exact: true }).click();
+  await tree
+    .getByTitle(name === "Local PostgreSQL" ? "public." + table : table, {
+      exact: true,
+    })
+    .click();
   const work = workspace(page);
   await expect(work.getByRole("gridcell").first()).toBeVisible();
   return work;
@@ -274,6 +278,7 @@ test("탭을 마우스로 오가도 사용자가 직접 스크롤한 행을 그�
 });
 
 for (const [name, target] of [
+  ["Local PostgreSQL", "public.customers.id"],
   ["Local SQL Server", "dbo.customers.id"],
   ["Local MariaDB", "quarry_demo.customers.id"],
   ["Local MySQL", null],
@@ -285,7 +290,10 @@ for (const [name, target] of [
       const work = await open(page, bridge, name, "customers");
       await filter(work, "id = 1");
       await expect(work.locator(".result-count")).toHaveText("1행");
-      await button(source(page, name), "orders").click();
+      await button(
+        source(page, name),
+        name === "Local PostgreSQL" ? "public.orders" : "orders",
+      ).click();
       await expect(work.locator(".result-count")).toHaveText("100행");
       await filter(work, "id = 256");
       await expect(cell(work, "Q-10256")).toBeVisible();

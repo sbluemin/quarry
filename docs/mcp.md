@@ -20,7 +20,7 @@ Quarry를 실행한 Windows 계정으로 AI 도구를 엽니다. Quarry의 **Ctr
 | --- | --- |
 | `list_databases` | 연결 ID, 이름, 기본 DB, 접근 모드, 접근 가능한 DB, 엔진별 구문과 대표 명령을 조회합니다. `offline: true`로 DB 접속을 생략하거나 `connection`으로 한 곳만 선택합니다. |
 | `list_objects` | 테이블·뷰·컬렉션·키를 찾습니다. `filter`는 이름 부분 일치이며 Redis는 `inventory:*` 같은 패턴입니다. |
-| `describe` | `objects`에 최대 12개 이름을 지정합니다. SQL 열과 키, MongoDB 인덱스 및 중첩 필드 표본, Redis 타입·크기·TTL을 조회합니다. SQL Server의 기본 스키마는 `dbo`입니다. |
+| `describe` | `objects`에 최대 12개 이름을 지정합니다. SQL 열과 키, MongoDB 인덱스 및 중첩 필드 표본, Redis 타입·크기·TTL을 조회합니다. `schema`를 생략하면 PostgreSQL은 `public`, SQL Server는 `dbo`를 사용합니다. |
 | `query` | 단일 읽기를 실행합니다. `compareWith`에 추가 연결을 최대 5개 지정하면 동일한 쿼리를 병렬 실행합니다. |
 | `execute` | 쓰기가 가능한 연결 한 곳에서 SQL DDL·DML, MongoDB 변경 명령, Redis 쓰기 명령을 실행합니다. 기본적으로 SQL 한 문장만 허용합니다. |
 
@@ -30,13 +30,24 @@ Quarry를 실행한 Windows 계정으로 AI 도구를 엽니다. Quarry의 **Ctr
 
 ## 예시
 
-다음은 Docker 데모에서 사용하는 `query`의 인수입니다. SQL 세 연결에서 동일한 집계를 비교합니다.
+다음은 Docker 데모에서 사용하는 `query`의 인수입니다. SQL 네 연결에서 동일한 집계를 비교합니다.
 
 ```json
 {
   "connection": "Local MySQL",
-  "compareWith": ["Local MariaDB", "Local SQL Server"],
+  "compareWith": ["Local MariaDB", "Local PostgreSQL", "Local SQL Server"],
   "query": "SELECT COUNT(*) AS n, SUM(total_krw) AS total FROM orders WHERE status='paid' AND total_krw>100000"
+}
+```
+
+PostgreSQL에서 `describe`에 스키마와 테이블을 따로 지정할 수 있습니다. SQL을 실행할 때는 `FROM "public"."orders"`처럼 대상 스키마를 명시하세요.
+
+```json
+{
+  "connection": "Local PostgreSQL",
+  "database": "quarry_demo",
+  "schema": "public",
+  "objects": ["orders", "order_items"]
 }
 ```
 

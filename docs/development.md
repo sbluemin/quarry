@@ -17,6 +17,12 @@ npm run demo
 npm start
 ```
 
+PostgreSQL 데모는 호스트의 `127.0.0.1:15432`에서 `quarry_demo`로 연결합니다. 기존 데모를 유지하면서 PostgreSQL만 준비하려면 아래 명령으로 새 서비스와 해당 시드만 실행합니다. 시작할 DB로 `mysql`, `mariadb`, `postgresql`, `sqlserver`, `mongodb`, `redis`를 지정할 수 있습니다. `redis`는 단일 서버와 클러스터를 같이 준비합니다.
+
+```sh
+npm run demo -- postgresql
+```
+
 데모 환경은 Docker Compose 프로젝트 `quarry-dev`로 구동됩니다. 앱의 시작 화면에서 **로컬 Docker 데모 열기**를 누르거나 환경 설정에서 **Docker 데모 연결 추가**를 선택하세요. DB 포트는 호스트의 127.0.0.1에만 게시합니다. 로컬 개발 전용 고정 계정과 인증 없는 Redis를 사용하므로 여기에 업무 데이터를 넣거나 포트를 외부로 전달하지 마세요. SQL Server는 `linux/amd64` 에뮬레이션과 Developer 에디션을 사용하며 Compose에 `ACCEPT_EULA=Y`가 설정되어 있습니다.
 
 | 명령 | 용도 |
@@ -65,7 +71,8 @@ UI 테스트는 테스트 프로세스와 Rust 예제를 표준 입출력으로 
 | `src-tauri/src/store.rs` | 앱 데이터 디렉터리의 연결 목록과 macOS 키체인 또는 Windows 자격 증명 관리자. 사용자 비밀번호는 프로필 직렬화에서 분리합니다. |
 | `src-tauri/src/mcp/`, `src/McpDialog.tsx` | [MCP](mcp.md) 표준 입출력, 연결 및 구조 탐색, 쿼리 실행과 연동 가이드 |
 | `src-tauri/src/guard.rs` | 요청 한도, 읽기 전용 검사, 명령 확인. 판별이 불가능한 명령은 확인 대상으로 분류합니다. |
-| `src-tauri/src/drivers/sql.rs` | MySQL·MariaDB·SQL Server의 공통 동작과 방언별 식별자, 바인딩, 원본 비교 |
+| `src-tauri/src/drivers/sql.rs` | MySQL·MariaDB·PostgreSQL·SQL Server의 공통 동작과 방언별 식별자, 바인딩, 원본 비교 |
+| `src-tauri/src/drivers/sql/postgres.rs` | PostgreSQL 스키마·키 조회, 단일 문장의 열 타입, 원본 정밀도를 유지하는 텍스트 스트림, 트랜잭션 안의 매개변수 바인딩 |
 | `src-tauri/src/drivers/sql/` | mysql_async와 tiberius의 연결, 메타데이터, 타입 변환, 트랜잭션 |
 | `src-tauri/src/drivers/redis/` | 노드별 SCAN, 자료형별 조회, 변경 스크립트, 콘솔 파서 |
 | `src-tauri/src/drivers/mongo.rs` | BSON과 Extended JSON의 왕복, 명령과 집계 분류, 문서 충돌 감지 |

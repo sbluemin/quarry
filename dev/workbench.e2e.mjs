@@ -175,6 +175,7 @@ test("SQL 편집기 · 따옴표 속 세미콜론 구별 및 명시적 선택 �
 for (const engine of [
   "mariadb",
   "sqlserver",
+  "postgresql",
   "mongodb",
   "redis",
   "redisCluster",
@@ -198,7 +199,10 @@ for (const engine of [
           .filter({ hasText: "inventory:SKU-104" })
           .click();
       } else {
-        await button(tree, "orders").click();
+        await button(
+          tree,
+          engine === "postgresql" ? "public.orders" : "orders",
+        ).click();
       }
       const work = active(page);
       await expect(work.getByRole("gridcell").first()).toBeVisible();

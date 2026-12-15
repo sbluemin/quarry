@@ -516,6 +516,7 @@ export const Grid = memo(function Grid({
     x: number;
     y: number;
     header?: number;
+    cell?: DOMRect;
     left: number;
     top: number;
   } | null>(null);
@@ -553,10 +554,17 @@ export const Grid = memo(function Grid({
         : undefined,
     [menu, data, selection, engine],
   );
-  function showMenu(x: number, y: number, header?: number) {
+  function showMenu(x: number, y: number, header?: number, cell?: DOMRect) {
     const root = scroller.current;
     if (root)
-      setMenu({ x, y, header, left: root.scrollLeft, top: root.scrollTop });
+      setMenu({
+        x,
+        y,
+        header,
+        cell,
+        left: root.scrollLeft,
+        top: root.scrollTop,
+      });
   }
   function closeMenu() {
     setMenu(null);
@@ -576,10 +584,23 @@ export const Grid = memo(function Grid({
       const end = available - size - 6;
       return Math.max(6, start <= end ? start : Math.min(start - size, end));
     }
-    popup.style.left =
-      place(menu.x, popup.offsetWidth, window.innerWidth) + "px";
-    popup.style.top =
-      place(menu.y, popup.offsetHeight, window.innerHeight) + "px";
+    const { offsetWidth: width, offsetHeight: height } = popup;
+    let x = place(menu.x, width, window.innerWidth);
+    let y = place(menu.y, height, window.innerHeight);
+    // The click may have revealed a clipped value. Keep the actual cell in
+    // view while choosing a command, also for Shift+F10 near the bottom.
+    const { cell } = menu;
+    if (cell) {
+      const gap = 4;
+      if (cell.bottom + gap + height <= window.innerHeight - 6)
+        y = cell.bottom + gap;
+      else if (cell.top - gap - height >= 6) y = cell.top - gap - height;
+      else if (cell.right + gap + width <= window.innerWidth - 6)
+        x = cell.right + gap;
+      else if (cell.left - gap - width >= 6) x = cell.left - gap - width;
+    }
+    popup.style.left = x + "px";
+    popup.style.top = y + "px";
   }, [menu]);
   useEffect(() => {
     if (!menu) return;
@@ -949,7 +970,7 @@ export const Grid = memo(function Grid({
       const cell = scroller.current?.querySelector(".current-cell");
       if (cell) {
         const rect = cell.getBoundingClientRect();
-        showMenu(rect.left, rect.bottom);
+        showMenu(rect.left, rect.bottom, undefined, rect);
       }
       return;
     }
@@ -1213,7 +1234,12 @@ export const Grid = memo(function Grid({
                       e.preventDefault();
                       if (!inRange) select({ row: r, col: i });
                       revealColumn(i);
-                      showMenu(e.clientX, e.clientY);
+                      showMenu(
+                        e.clientX,
+                        e.clientY,
+                        undefined,
+                        e.currentTarget.getBoundingClientRect(),
+                      );
                     }}
                     onClick={(e) => {
                       if (!e.detail) select({ row: r, col: i });

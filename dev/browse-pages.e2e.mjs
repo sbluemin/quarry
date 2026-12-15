@@ -219,6 +219,22 @@ test("가로로 긴 결과 · 고정 열과 생략된 열을 포함해 한 행 �
       ),
     )
     .toBeGreaterThanOrEqual(stop - 1);
+  await page.mouse.click(stop + 7, rect.y + 5, { button: "right" });
+  const menu = work.getByRole("menu", { name: "셀 작업" });
+  await expect(menu).toBeVisible();
+  const bounds = await menu.boundingBox();
+  const exposed = await edge.boundingBox();
+  expect(
+    bounds.y >= exposed.y + exposed.height ||
+      bounds.y + bounds.height <= exposed.y ||
+      bounds.x >= exposed.x + exposed.width ||
+      bounds.x + bounds.width <= exposed.x,
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await grid.evaluate(
+    (el, by) => (el.scrollLeft += by),
+    exposed.x + exposed.width - stop - 23,
+  );
   await page.mouse.click(stop + 12, rect.y + rect.height / 2);
   await expect
     .poll(async () => (await edge.boundingBox()).x)

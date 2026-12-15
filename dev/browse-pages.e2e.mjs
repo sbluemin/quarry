@@ -153,3 +153,48 @@ test("페이지 경계를 넘는 키보드 이동 · 활성 열과 행 상세, �
   await expect(field).toBeFocused();
   expect(requests.map((r) => r.offset)).toEqual([0, 100, 0, 100, 0]);
 });
+
+test("가로로 긴 결과 · 고정 열과 생략된 열을 포함해 한 행 전체를 복사한다", async ({
+  page,
+  bridge,
+  readClipboard,
+}) => {
+  const { work } = await openOrders(page, bridge);
+  await button(work, "콘솔 열기").click();
+  const editor = work.getByLabel("쿼리 편집기");
+  const fields = Array.from({ length: 95 }, (_, i) => i + 1);
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    "SELECT id," +
+      fields.map((i) => "id+" + i + " AS cost_" + i).join(",") +
+      " FROM orders ORDER BY id",
+  );
+  await editor.press("ControlOrMeta+Enter");
+  const grid = work.getByRole("grid");
+  await expect(grid.getByRole("columnheader")).toHaveCount(96);
+  await grid
+    .getByRole("columnheader", { name: "id", exact: true })
+    .click({ button: "right" });
+  await page.getByText("여기까지 열 고정", { exact: true }).click();
+  const first = grid.locator('[data-grid-row="0"][data-grid-col="0"]');
+  await first.click();
+  await page.keyboard.press("Shift+End");
+  await expect(selected(work)).toHaveText("96");
+  await expect(selected(work)).toBeInViewport({ ratio: 0.93 });
+  await expect(first).toBeInViewport();
+  await expect(
+    grid.locator('[data-grid-row="0"][data-grid-col="46"]'),
+  ).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect
+    .poll(readClipboard)
+    .toBe([1, ...fields.map((i) => i + 1)].join("\t"));
+  await page.keyboard.press("ArrowDown");
+  await expect(selected(work)).toHaveText("97");
+  await page.keyboard.press("ControlOrMeta+f");
+  await button(work, "열 이름").click();
+  await work.getByRole("search").getByRole("textbox").fill("cost_47");
+  await expect(selected(work)).toHaveText("49");
+  await expect(selected(work)).toBeInViewport({ ratio: 0.93 });
+  await expect(first).toBeInViewport();
+});

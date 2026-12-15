@@ -22,6 +22,28 @@ export function frozenOffsets(widths: number[], viewport: number) {
   return offsets;
 }
 
+// The first track is the row number. Keep the entire header for sorting,
+// keyboard focus and column metrics. Window only the much larger body.
+export const columnStep = 256;
+export function bodyColumns(
+  widths: number[],
+  viewport: number,
+  scroll: number,
+  frozen: number,
+  active?: number,
+) {
+  const keep: number[] = [];
+  const start = scroll - columnStep;
+  const end = scroll + viewport + 2 * columnStep;
+  let x = widths[0];
+  for (let i = 0; i < widths.length - 1; i++) {
+    const right = x + widths[i + 1];
+    if (i < frozen || i === active || (right > start && x < end)) keep.push(i);
+    x = right;
+  }
+  return keep;
+}
+
 // One small record per result, discarded on a new response. Keeping the
 // rendered JSON, inspector and virtualized grids of 32 tabs mounted is costly.
 export function useResultLayouts(batch?: Output) {

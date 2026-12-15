@@ -73,6 +73,8 @@ import {
   type GridLayout,
   type ResultPosition,
   frozenOffsets,
+  bodyColumns,
+  columnStep,
 } from "./resultLayout";
 import "./grid.css";
 
@@ -610,14 +612,32 @@ export const Grid = memo(function Grid({
       };
     },
   });
-  const offsets = frozenOffsets(widths, v.scrollRect?.width ?? 0);
+  const viewport = v.scrollRect?.width ?? 0;
+  const offsets = frozenOffsets(widths, viewport);
   const samePrefix = frozen.every((name, i) => columns[i]?.name === name);
   const fixed = samePrefix ? Math.min(frozen.length, offsets.length) : 0;
   const fixedWidth = fixed ? offsets[fixed - 1] + widths[fixed] : indexWidth;
   const sticky = offsets.slice(0, fixed).map((left) => ({ left }));
+  const wide = columns.length > 32;
+  const [left, setLeft] = useState(layout?.x ?? 0);
+  function windowAt(root: HTMLDivElement) {
+    if (wide && root.clientWidth)
+      setLeft(Math.floor(root.scrollLeft / columnStep) * columnStep);
+  }
+  const visible = wide
+    ? bodyColumns(widths, viewport, left, fixed, selection?.col)
+    : columns.map((_, i) => i);
+  const cells = visible.map((i) => ({
+    i,
+    c: columns[i],
+    style: wide ? { ...sticky[i], gridColumnStart: i + 2 } : sticky[i],
+  }));
   function freeze(count: number) {
     setFrozen(columns.slice(0, count).map((c) => c.name));
-    if (scroller.current) scroller.current.scrollLeft = 0;
+    if (scroller.current) {
+      scroller.current.scrollLeft = 0;
+      windowAt(scroller.current);
+    }
   }
   function reveal({ row, col }: Point) {
     const root = scroller.current;
@@ -636,6 +656,7 @@ export const Grid = memo(function Grid({
       else if (rect.right > left + root.clientWidth)
         root.scrollLeft += rect.right - left - root.clientWidth;
     }
+    windowAt(root);
     v.scrollToIndex(row, { align: "auto" });
   }
   useLayoutEffect(() => {
@@ -868,6 +889,7 @@ export const Grid = memo(function Grid({
       aria-label="결과 표"
       aria-multiselectable="true"
       aria-rowcount={rows.length + 1}
+      aria-colcount={columns.length + 1}
       aria-activedescendant={
         selection ? id + "-" + selection.row + "-" + selection.col : undefined
       }
@@ -892,6 +914,7 @@ export const Grid = memo(function Grid({
       tabIndex={0}
       ref={scroller}
       onScroll={(e) => {
+        windowAt(e.currentTarget);
         // A queued scroll event from revealing the cell may arrive after
         // contextmenu. Only dismiss if the grid actually moved since opening.
         if (
@@ -1047,7 +1070,7 @@ export const Grid = memo(function Grid({
               >
                 {start + r + 1}
               </div>
-              {columns.map((c, i) => {
+              {cells.map(({ c, i, style }) => {
                 const value = rows[r][i];
                 const inRange =
                   selectedRow && i >= range!.left && i <= range!.right;
@@ -1059,7 +1082,8 @@ export const Grid = memo(function Grid({
                     aria-selected={inRange}
                     data-grid-row={r}
                     data-grid-col={i}
-                    style={sticky[i]}
+                    aria-colindex={i + 2}
+                    style={style}
                     data-frozen={i < fixed || undefined}
                     onPointerDown={(e) => begin(e, { row: r, col: i })}
                     className={

@@ -224,7 +224,7 @@ function Cell({
   format: boolean;
   documentMode?: boolean;
 }) {
-  const raw = cellText(v, format && !match, documentMode);
+  const raw = cellText(v, format, documentMode);
   const hit = match && <CellMatch text={raw} hit={match} />;
   if (v == null)
     return <span className="null">{hit ?? (v === null ? "NULL" : "—")}</span>;

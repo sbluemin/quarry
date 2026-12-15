@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { display, type GridData } from "./core";
+import { grouped, groupedHit, numeric } from "./grid-summary";
 import { IconBtn } from "./ui";
 import type { Selection } from "./Grid";
 import { jsonMatches } from "./jsonSearch";
@@ -17,6 +18,7 @@ import { jsonMatches } from "./jsonSearch";
 export function PageFind({
   data,
   activeRow,
+  thousands,
   entries,
   pending,
   onMatch,
@@ -24,6 +26,7 @@ export function PageFind({
 }: {
   data: GridData;
   activeRow: number;
+  thousands: readonly string[];
   entries?: string[];
   pending: boolean;
   onMatch: (hit: Selection | undefined, hasQuery?: boolean) => void;
@@ -56,6 +59,22 @@ export function PageFind({
       }),
     );
   }, [data, sensitive, searching]);
+  const formatted = useMemo(() => {
+    const visible = new Map<number, string[]>();
+    if (values.length && thousands.length)
+      data.columns.forEach((column, c) => {
+        if (!numeric(column.kind) || !thousands.includes(column.name)) return;
+        visible.set(
+          c,
+          values.map((row, r) =>
+            data.documentMode && typeof data.rows[r][c] === "string"
+              ? row[c]
+              : grouped(row[c]),
+          ),
+        );
+      });
+    return visible;
+  }, [values, data, thousands]);
   const matches = useMemo(() => {
     const hits: number[] = [];
     if (byColumn && query && data.rows.length) {
@@ -65,15 +84,23 @@ export function PageFind({
       });
       return hits;
     }
+    // A cell is one match even when both representations contain the term.
+    const withSeparators = query.includes(",") && formatted.size;
     values.forEach((row, r) =>
       row.forEach((cell, c) => {
-        if (exact ? cell === query : cell.includes(query))
+        const shown = withSeparators ? formatted.get(c)?.[r] : undefined;
+        if (
+          exact
+            ? cell === query || shown === query
+            : cell.includes(query) || shown?.includes(query)
+        )
           hits.push(r * data.columns.length + c);
       }),
     );
     return hits;
   }, [
     values,
+    formatted,
     data.columns,
     data.rows.length,
     query,
@@ -102,8 +129,12 @@ export function PageFind({
       });
     const row = Math.floor(cell / cols),
       col = cell % cols;
-    const start = values[row][col].indexOf(query);
-    onMatch({ row, col, match: { start, end: start + query.length } });
+    const raw = values[row][col];
+    onMatch({
+      row,
+      col,
+      match: groupedHit(raw, formatted.get(col)?.[row] ?? raw, query),
+    });
   }, [matches, documents, current, seq]);
   function step(by: number) {
     if (!n) return;

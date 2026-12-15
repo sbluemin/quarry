@@ -602,7 +602,7 @@ export function Workspace(props: Props) {
       box.current
         ?.querySelector<HTMLElement>(".jsonview pre")
         ?.focus({ preventScroll: true });
-    else focusGrid();
+    else setResumeFocus(sel ? "grid" : "emptySelection");
   }
   function rememberPage() {
     if (describe || !lastPage.current || !out) return;
@@ -1930,6 +1930,7 @@ export function Workspace(props: Props) {
       {find && (
         <PageFind
           data={data}
+          thousands={describe ? noFormats : thousands}
           activeRow={sel?.row ?? 0}
           entries={view === "json" ? json().entries : undefined}
           pending={!!job}
@@ -1943,7 +1944,10 @@ export function Workspace(props: Props) {
               );
             // A match on a shorter prefix is no longer safe to copy after
             // typing the rest of an order number or changing case options.
-            else if (view === "json" && (hasQuery || searchMatch))
+            else if (
+              (view === "json" && (hasQuery || searchMatch)) ||
+              (searchMatch && sel?.match)
+            )
               setSel(undefined);
             setMatch((old) =>
               hit ? { ...hit, seq: (old?.seq ?? 0) + 1 } : undefined,

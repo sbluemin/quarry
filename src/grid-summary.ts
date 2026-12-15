@@ -20,6 +20,27 @@ export function grouped(value: string) {
   return text + suffix;
 }
 
+// Search accepts both the displayed number and the exact clipboard value.
+// Map a raw substring onto the displayed digits without rounding or parsing.
+export function groupedHit(raw: string, shown: string, query: string) {
+  const direct = shown.indexOf(query);
+  if (direct >= 0) return { start: direct, end: direct + query.length };
+  const from = raw.indexOf(query);
+  if (from < 0) return;
+  let start = 0,
+    end = 0,
+    digit = 0;
+  for (let i = 0; i < shown.length; i++) {
+    if (shown[i] === ",") continue;
+    if (digit === from) start = i;
+    if (++digit === from + query.length) {
+      end = i + 1;
+      break;
+    }
+  }
+  return { start, end };
+}
+
 // Work with the values the user actually sees. A phone number in a text
 // column must stay text, but DECIMAL and BIGINT arrive as strings by design.
 function decimal(value: unknown, numericColumn: boolean) {

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { chartTotals, grouped, summarize } from "./grid-summary";
+import { chartTotals, grouped, groupedHit, summarize } from "./grid-summary";
 
 function column(kind: string, values: unknown[]) {
   return summarize(
@@ -125,4 +125,20 @@ test("grouping preserves decimals, signs, precision, padding and non-decimal tex
     ["1234abc", "1234abc"],
   ])
     expect(grouped(raw)).toBe(expected);
+});
+test("raw and formatted hits highlight the same digits in a large decimal", () => {
+  const raw = "-9007199254740993.0300";
+  const shown = grouped(raw);
+  for (const [term, match] of [
+    [raw, shown],
+    [shown, shown],
+    ["71992", "7,199,2"],
+    ["740", "740"],
+    ["0,993.0", "0,993.0"],
+    ["0993.0300", "0,993.0300"],
+  ]) {
+    const hit = groupedHit(raw, shown, term)!;
+    expect(shown.slice(hit.start, hit.end)).toBe(match);
+  }
+  expect(groupedHit(raw, shown, "9,93.0")).toBeUndefined();
 });

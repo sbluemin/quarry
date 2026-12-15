@@ -225,3 +225,46 @@ test("표 맨 아래에서 연속으로 복사해도 알림이 다음 클릭을 
   await expect.poll(readClipboard).toBe("Q-10080\t" + value);
   await expect(page.locator(".toast")).toHaveCount(0);
 });
+
+test("천 단위로 표시된 큰 금액은 원문과 표시값으로 찾고, 불일치 시 검색 선택을 비운다", async ({
+  page,
+  bridge,
+  readClipboard,
+}) => {
+  const { work } = await openOrders(page, bridge);
+  await button(work, "콘솔 열기").click();
+  const editor = work.getByLabel("쿼리 편집기");
+  const raw = "-9007199254740993.0300",
+    shown = "-9,007,199,254,740,993.0300";
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    "SELECT CAST('" +
+      raw +
+      "' AS DECIMAL(23,4)) AS amount, '9007199254740993' AS tracking;",
+  );
+  await editor.press("ControlOrMeta+Enter");
+  await cell(work, raw).click({ button: "right" });
+  await work.getByRole("menuitemcheckbox", { name: "천 단위 구분" }).click();
+  await cell(work, shown).click();
+  await page.keyboard.press("ControlOrMeta+f");
+  const search = work.getByRole("search"),
+    field = search.getByRole("textbox");
+  await button(search, "셀 전체 일치").click();
+  for (const term of [shown, raw]) {
+    await field.fill(term);
+    await expect(search.getByRole("status")).toContainText("1 / 1");
+    await expect(selected(work).locator("mark")).toHaveText(shown);
+  }
+  await field.press("Escape");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(readClipboard).toBe(raw);
+  await page.keyboard.press("ControlOrMeta+f");
+  await field.fill("0993.0300");
+  await expect(selected(work).locator("mark")).toHaveText("0,993.0300");
+  await field.fill("0993.0301");
+  await expect(search.getByRole("status")).toContainText("일치 없음");
+  await expect(selected(work)).toHaveCount(0);
+  await field.press("Escape");
+  await expect(work.getByRole("grid")).toBeFocused();
+  await expect(selected(work)).toHaveCount(0);
+});

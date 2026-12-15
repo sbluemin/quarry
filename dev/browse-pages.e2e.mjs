@@ -119,3 +119,37 @@ test("페이지 크기 변경 · 페이지를 넘는 범위를 부분 선택으�
   await page.keyboard.press("ArrowDown");
   await expect(selected(work)).toHaveCount(1);
 });
+
+test("페이지 경계를 넘는 키보드 이동 · 활성 열과 행 상세, 찾기 입력의 맥락 유지", async ({
+  page,
+  bridge,
+}) => {
+  const { work, requests } = await openOrders(page, bridge, "Local SQL Server");
+  await page.keyboard.press("ControlOrMeta+g");
+  await enterRow(work, 100);
+  await expect(selected(work)).toHaveText("Q-10100");
+  await page.keyboard.press("Enter");
+  const inspector = work.locator(".inspector");
+  await expect(inspector).toContainText("Q-10100");
+  await page.keyboard.press("Alt+PageDown");
+  await expect(selected(work)).toHaveText("Q-10101");
+  await expect(inspector).toContainText("Q-10101");
+  await page.keyboard.press("ArrowDown");
+  await expect(selected(work)).toHaveText("Q-10102");
+  await button(work, "이전 페이지").click();
+  await expect(selected(work)).toHaveText("Q-10100");
+  await expect(selected(work)).toBeInViewport();
+  await expect(work.getByRole("grid")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+f");
+  const field = work.getByRole("search").getByRole("textbox");
+  await field.fill("Q-10182");
+  await field.press("Alt+PageDown");
+  await expect(selected(work)).toHaveText("Q-10182");
+  await expect(field).toBeFocused();
+  await field.press("Alt+PageUp");
+  await expect(range(work)).toHaveText("1 – 100");
+  await expect(selected(work)).toHaveCount(0);
+  await expect(field).toBeFocused();
+  expect(requests.map((r) => r.offset)).toEqual([0, 100, 0, 100, 0]);
+});

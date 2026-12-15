@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  adjacentPage,
   rememberCells,
   restoreCells,
   pageIdentity,
@@ -18,6 +19,24 @@ const data: GridData = {
     [2, 3, 7],
   ],
 };
+describe("page traversal", () => {
+  it("does not accumulate pages after direct offset jumps", () => {
+    const page = [{ offset: 120000, cursor: "" }];
+    const batch = { count: 37, cursor: "", more: false };
+    expect(adjacentPage(page, true, 100, batch, false)).toBeUndefined();
+    expect(adjacentPage(page, false, 100, batch, false)).toEqual([
+      { offset: 119900, cursor: "" },
+    ]);
+  });
+  it("uses the cursor even when SCAN visits an empty batch", () => {
+    const page = [{ offset: 0, cursor: "" }];
+    const batch = { count: 0, cursor: "107", more: true };
+    const next = adjacentPage(page, true, 25, batch, true)!;
+    expect(next.at(-1)).toEqual({ offset: 0, cursor: "107" });
+    expect(adjacentPage(next, false, 25, batch, true)).toEqual(page);
+    expect(adjacentPage(page, false, 25, batch, true)).toBeUndefined();
+  });
+});
 describe("Redis list position checks", () => {
   it("retains global indices at the edges of a repeated run on a later page", () => {
     const rows = [

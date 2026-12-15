@@ -92,6 +92,9 @@ import {
 } from "./resultState";
 import { useResultLayouts, type GridLayout } from "./resultLayout";
 import {
+  adjacentPage,
+  type Page,
+  type PageTurn,
   listPosition,
   pageIdentity,
   rememberCells,
@@ -188,12 +191,11 @@ type PagePosition = {
 };
 type Browsed = {
   filter: string;
-  pages: { offset: number; cursor: string }[];
+  pages: Page[];
   identity: string;
   order: string;
 };
 type Recent = Browsed & { position?: PagePosition };
-type PageTurn = { kind: "jump" | "resize"; row: number };
 
 function missingPosition(position: number) {
   return (
@@ -317,7 +319,7 @@ export function Workspace(props: Props) {
     );
   }
   const [resumeFocus, setResumeFocus] = useState<
-    "filter" | "grid" | "emptySelection"
+    "filter" | "grid" | "emptySelection" | "find" | "json"
   >();
   const focusAfterLookup = useRef(!!t.independent && !!t.browse);
   // A new Redis key has its own tab. Empty SQL/MongoDB results have no
@@ -427,6 +429,12 @@ export function Workspace(props: Props) {
     setResumeFocus(undefined);
     if (!active) return;
     if (resumeFocus === "filter") editor.current?.focusEnd();
+    else if (resumeFocus === "find" || resumeFocus === "json")
+      box.current
+        ?.querySelector<HTMLElement>(
+          resumeFocus === "find" ? ".page-find input" : ".jsonview pre",
+        )
+        ?.focus({ preventScroll: true });
     else {
       focusGrid();
       // Grid focus normally selects the first cell. A removed record has no
@@ -718,6 +726,28 @@ export function Workspace(props: Props) {
     setSel({ row, col: sel?.col ?? 0, reveal: true });
     setResumeFocus("grid");
   }
+  function stepPage(forward: boolean) {
+    if (running.current || !ready || !out) return;
+    const trail = adjacentPage(
+      pages,
+      forward,
+      limit,
+      {
+        count: data.rows.length,
+        cursor: out.cursor,
+        more: out.more,
+      },
+      isRedis,
+    );
+    if (!trail) return;
+    void run({ ...browseRequest(), ...trail.at(-1) }, undefined, {
+      kind: "step",
+      forward,
+      pages: trail,
+    }).then((issue) => {
+      if (issue) notify(issue);
+    });
+  }
   function resizePage(size: number) {
     if (isRedis) {
       first();
@@ -860,29 +890,46 @@ export function Workspace(props: Props) {
             if (turn.row >= grid.rows.length)
               return missingPosition(start + turn.row);
             setFind(false);
-            const name = data.columns[sel?.col ?? 0]?.name;
-            const col = grid.columns.findIndex((c) => c.name === name);
-            restored = { row: turn.row, col: Math.max(0, col), reveal: true };
-          } else {
+          }
+          if (turn.kind === "resize") {
             // An insertion or deletion can move a record. Only reselect
             // an intact range with the same primary keys and columns.
             restored = restoreCells(resumePage.current?.cells, grid);
             if (restored) restored.reveal = true;
             else if (sel && !find) setReselectOn(outputId + 1);
+          } else if (
+            grid.rows.length &&
+            (turn.kind === "jump" || (sel && !find && view === "grid"))
+          ) {
+            const name = data.columns[sel?.col ?? 0]?.name;
+            const col = grid.columns.findIndex((c) => c.name === name);
+            const row =
+              turn.kind === "step"
+                ? turn.forward
+                  ? 0
+                  : grid.rows.length - 1
+                : turn.row;
+            if (col >= 0 || turn.kind === "jump")
+              restored = { row, col: Math.max(0, col), reveal: true };
           }
-          loaded = [{ offset: start, cursor: "" }];
-          restoring.current = start !== offset || pageSize !== limit;
+          loaded =
+            turn.kind === "step" ? turn.pages : [{ offset: start, cursor: "" }];
+          restoring.current =
+            start !== offset || request.cursor !== cursor || pageSize !== limit;
           setPages(loaded);
           setLimit(pageSize);
           setMatch(undefined);
           reopen = !!restored && inspect;
           if (
-            view === "grid" &&
-            (canFocusLookup() ||
-              document.activeElement === box.current?.querySelector(".grid") ||
-              document.activeElement?.closest(".result-foot"))
-          )
-            setResumeFocus(restored ? "grid" : "emptySelection");
+            canFocusLookup() ||
+            document.activeElement === box.current?.querySelector(".grid") ||
+            document.activeElement?.closest(".result-foot, .jsonview pre")
+          ) {
+            if (find && turn.kind !== "jump") setResumeFocus("find");
+            else if (view === "json") setResumeFocus("json");
+            else if (view === "grid")
+              setResumeFocus(restored ? "grid" : "emptySelection");
+          }
         }
         lastPage.current = {
           filter,
@@ -1251,6 +1298,24 @@ export function Workspace(props: Props) {
       className="workspace"
       hidden={!active}
       ref={box}
+      onKeyDownCapture={(e) => {
+        if (
+          !editingObject ||
+          !e.altKey ||
+          e.metaKey ||
+          e.ctrlKey ||
+          e.shiftKey ||
+          e.nativeEvent.isComposing ||
+          !["PageDown", "PageUp"].includes(e.key) ||
+          !(e.target as HTMLElement).matches(
+            ".grid, .page-find input, .jsonview pre",
+          )
+        )
+          return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) stepPage(e.key === "PageDown");
+      }}
       onFocusCapture={(e) => {
         const target = e.target;
         if (!e.currentTarget.contains(target) || target.closest("dialog"))
@@ -2155,15 +2220,10 @@ export function Workspace(props: Props) {
                 ))}
               </select>
               <IconBtn
-                title="이전 페이지"
+                aria-label="이전 페이지"
+                title={shortcut("이전 페이지 (⌥PageUp)")}
                 disabled={isRedis ? pages.length <= 1 : !offset}
-                onClick={() =>
-                  setPages(
-                    isRedis
-                      ? pages.slice(0, -1)
-                      : [{ offset: Math.max(0, offset - limit), cursor: "" }],
-                  )
-                }
+                onClick={() => stepPage(false)}
               >
                 <ChevronLeft />
               </IconBtn>
@@ -2179,14 +2239,10 @@ export function Workspace(props: Props) {
                 resume={() => setResumeFocus("grid")}
               />
               <IconBtn
-                title="다음 페이지"
+                aria-label="다음 페이지"
+                title={shortcut("다음 페이지 (⌥PageDown)")}
                 disabled={!out.more}
-                onClick={() =>
-                  setPages([
-                    ...(isRedis ? pages : []),
-                    { offset: offset + count, cursor: out.cursor },
-                  ])
-                }
+                onClick={() => stepPage(true)}
               >
                 <ChevronRight />
               </IconBtn>

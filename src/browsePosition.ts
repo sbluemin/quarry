@@ -1,6 +1,30 @@
 import type { GridData, Request } from "./core";
 import type { Selection } from "./Grid";
 
+export type Page = { offset: number; cursor: string };
+export type PageTurn =
+  | { kind: "jump" | "resize"; row: number }
+  | { kind: "step"; forward: boolean; pages: Page[] };
+
+// Offset-based tables can go backwards from a direct jump. A Redis scan
+// can advance by a nonuniform (even empty) batch and needs its old cursor.
+export function adjacentPage(
+  pages: Page[],
+  forward: boolean,
+  limit: number,
+  batch: { count: number; cursor: string; more: boolean },
+  useCursor: boolean,
+): Page[] | undefined {
+  const { offset } = pages.at(-1)!;
+  if (forward) {
+    if (!batch.more) return;
+    const next = { offset: offset + batch.count, cursor: batch.cursor };
+    return useCursor ? [...pages, next] : [next];
+  }
+  if (useCursor) return pages.length > 1 ? pages.slice(0, -1) : undefined;
+  if (offset > 0) return [{ offset: Math.max(0, offset - limit), cursor: "" }];
+}
+
 // A small Redis list has an atomic whole-list digest. For a large list
 // or restricted ACL, keep the adjacent entries and both sides of each
 // visible transition. One boundary alone can land on another equal value.

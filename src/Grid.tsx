@@ -106,7 +106,7 @@ type Props = {
   start: number;
   sort: string;
   desc: boolean;
-  onSort?: (name: string) => void;
+  sortAction?: (name: string) => (() => void) | undefined;
   selection?: Selection;
   searchMatch?: Selection & { seq: number };
   select: (s: Selection) => void;
@@ -418,7 +418,7 @@ export const Grid = memo(function Grid({
   start,
   sort,
   desc,
-  onSort,
+  sortAction,
   inspect,
   notify,
 }: Props) {
@@ -959,6 +959,7 @@ export const Grid = memo(function Grid({
             </button>
           </div>
           {columns.map((c, i) => {
+            const onSort = sortAction?.(c.name);
             const Icon =
               i === fixed - 1
                 ? Pin
@@ -1024,7 +1025,7 @@ export const Grid = memo(function Grid({
                   disabled={!onSort && !rows.length}
                   onClick={(e) => {
                     if (rows.length && (e.shiftKey || !onSort)) selectColumn(i);
-                    else onSort?.(c.name);
+                    else onSort?.();
                   }}
                 >
                   <Icon

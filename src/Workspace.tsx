@@ -497,7 +497,8 @@ export function Workspace(props: Props) {
   const metadata = isRedis && object ? out?.documents[0] : undefined;
   const kind = metadata ? String(metadata.type) : object?.kind;
   const list = isRedis && kind === "list";
-  const useCursor = isRedis && !list && kind !== "zset";
+  const zset = isRedis && kind === "zset";
+  const useCursor = isRedis && !list && !zset;
   const redisSize =
     metadata &&
     !useCursor &&
@@ -788,8 +789,12 @@ export function Workspace(props: Props) {
     setRev((n) => n + 1);
   }
   function sortOn(name: string) {
-    if (isRedis && name !== "score") return;
-    if (sort === name && desc) {
+    if (job) return;
+    if (zset) {
+      // A sorted set is always ordered by score, including its initial page.
+      setSort("score");
+      setDesc(!desc);
+    } else if (sort === name && desc) {
       setSort("");
       setDesc(false);
     } else {
@@ -1835,8 +1840,13 @@ export function Workspace(props: Props) {
                   수정할 항목을 다시 선택하세요.
                 </span>
               )}
-            {kind === "zset" && view !== "chart" && (
-              <button className="plain" onClick={() => sortOn("score")}>
+            {zset && view !== "chart" && (
+              <button
+                className="plain"
+                title={desc ? "낮은 점수순으로 전환" : "높은 점수순으로 전환"}
+                disabled={!!job}
+                onClick={() => sortOn("score")}
+              >
                 {desc ? "높은 점수순" : "낮은 점수순"}
               </button>
             )}
@@ -2171,9 +2181,13 @@ export function Workspace(props: Props) {
                       : undefined
                   }
                   start={describe ? 0 : pageOffset}
-                  sort={describe ? "" : sort}
+                  sort={zset ? "score" : describe || isRedis ? "" : sort}
                   desc={desc}
-                  onSort={editingObject && !isRedis ? sortOn : undefined}
+                  sortAction={(name) =>
+                    editingObject && (!isRedis || (zset && name === "score"))
+                      ? () => sortOn(name)
+                      : undefined
+                  }
                   selection={sel}
                   select={setSel}
                   inspect={openInspector}

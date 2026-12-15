@@ -450,3 +450,46 @@ test("Redis 리스트 · 0부터 시작하는 인덱스와 마지막 값의 편�
     },
   );
 });
+
+test("Redis 정렬 집합 · 처음부터 점수순, 한 번에 반전하고 현재 순서로 이동", async ({
+  page,
+  bridge,
+}) => {
+  await redisPage(
+    { page, bridge },
+    "redis",
+    { type: "zset", value: "v0", score: 0 },
+    (key) =>
+      "ZADD " +
+      key +
+      " " +
+      Array.from({ length: 104 }, (_, i) => i + 1 + " v" + (i + 1)).join(" "),
+    async (work, requests) => {
+      const score = work.getByRole("columnheader", { name: "score" });
+      await expect(score).toHaveAttribute("aria-sort", "ascending");
+      await button(work, "낮은 점수순").click();
+      await cell(work, "v104").click();
+      await expect(score).toHaveAttribute("aria-sort", "descending");
+      await page.keyboard.press("ControlOrMeta+g");
+      await enterRow(work, 103);
+      await expect(selected(work)).toHaveText("v2");
+      await work.getByLabel("페이지 행 수").selectOption("25");
+      await expect(work.getByLabel("페이지 행 수")).toHaveValue("25");
+      await expect(selected(work)).toHaveText("v2");
+      await score.getByRole("button").click();
+      await expect(cell(work, "v0")).toBeVisible();
+      await expect(score).toHaveAttribute("aria-sort", "ascending");
+      await button(work, "member").click();
+      await expect(work.locator(".result-foot")).toContainText(
+        "25행 × 1열 선택",
+      );
+      expect(requests.map(({ offset, desc }) => [offset, desc])).toEqual([
+        [0, false],
+        [0, true],
+        [100, true],
+        [100, true],
+        [0, false],
+      ]);
+    },
+  );
+});

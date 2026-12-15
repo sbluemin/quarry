@@ -688,6 +688,16 @@ export function Workspace(props: Props) {
     if (!job && view === "grid") setResumeFocus("grid");
   }
   function resetFilter() {
+    // WebKit can retain a DOM caret in the blurred filter. While its reset
+    // button is inert, an arrow key would otherwise refocus the old editor.
+    const caret = window.getSelection();
+    if (
+      caret?.anchorNode &&
+      box.current
+        ?.querySelector(".filter .cm-content")
+        ?.contains(caret.anchorNode)
+    )
+      caret.removeAllRanges();
     focusAfterLookup.current = true;
     setDraft("");
     applyFilter("");

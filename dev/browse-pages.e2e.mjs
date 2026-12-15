@@ -18,7 +18,10 @@ async function openOrders(page, bridge, name = "Local MySQL") {
   await page.goto("/");
   const tree = page.locator(".tree");
   await button(tree, name).click();
-  await button(tree, "orders").click();
+  await button(
+    tree,
+    name === "Local PostgreSQL" ? "public.orders" : "orders",
+  ).click();
   const work = page.locator(".workspace:not([hidden])");
   await cell(work, "Q-10001").click();
   return { work, requests };
@@ -706,4 +709,52 @@ test("조건 해제와 셀 메뉴 조회 후 바로 첫 행에서 탐색", async
   await expect(grid).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(selected(work)).toHaveText("4");
+});
+
+test("빈 표 재조회 중 누른 방향키가 이전 필터로 돌아가지 않고 새 입력은 유지된다", async ({
+  page,
+  bridge,
+}) => {
+  const { work } = await openOrders(page, bridge, "Local PostgreSQL");
+  const filter = work.getByLabel("필터 조건");
+  const grid = work.getByRole("grid");
+  const invoke = bridge.invoke;
+  for (const edit of [false, true]) {
+    await filter.fill("id < 0");
+    await filter.press("Enter");
+    const reset = button(work, "조건 지우고 다시 조회");
+    await expect(reset).toBeVisible();
+    const gate = Promise.withResolvers();
+    bridge.invoke = async (cmd, args) => {
+      const response = await invoke(cmd, args);
+      if (args?.request?.action === "browse") await gate.promise;
+      return response;
+    };
+    try {
+      await reset.click();
+      await expect(work.locator(".result-body")).toHaveAttribute(
+        "aria-busy",
+        "true",
+      );
+      if (edit) {
+        await filter.click();
+        await page.keyboard.insertText("status");
+      } else {
+        await page.keyboard.press("ArrowDown");
+      }
+    } finally {
+      gate.resolve();
+      bridge.invoke = invoke;
+    }
+    await expect(cell(work, "Q-10001")).toBeVisible();
+    if (edit) {
+      await expect(filter).toBeFocused();
+      await expect(filter).toContainText("status");
+    } else {
+      await expect(grid).toBeFocused();
+      await expect(selected(work)).toHaveText("1");
+      await page.keyboard.press("ArrowDown");
+      await expect(selected(work)).toHaveText("2");
+    }
+  }
 });

@@ -65,3 +65,57 @@ test("행 번호로 이동 · 현재 페이지는 추가 조회 없이, 없는 �
   await expect(range(work)).toHaveText("101 – 200");
   expect(requests.map((r) => r.offset)).toEqual([0, 200, 400, 100]);
 });
+
+test("페이지 크기 변경 · 필터 결과의 순번을 기준으로 상세 패널과 활성 열 유지", async ({
+  page,
+  bridge,
+}) => {
+  const { work, requests } = await openOrders(page, bridge, "Local MariaDB");
+  const filter = work.getByLabel("필터 조건");
+  await filter.fill("id > 10");
+  await filter.press("Enter");
+  await cell(work, "Q-10011").click();
+  await page.keyboard.press("ControlOrMeta+g");
+  await enterRow(work, 217);
+  await expect(selected(work)).toHaveText("Q-10227");
+  await page.keyboard.press("Enter");
+  const inspector = work.locator(".inspector");
+  await expect(inspector).toContainText("Q-10227");
+  for (const [size, from] of [
+    [25, 200],
+    [250, 0],
+    [50, 200],
+  ]) {
+    const previous = requests.length;
+    await work.getByLabel("페이지 행 수").selectOption(String(size));
+    await expect(work.getByRole("grid")).toBeFocused();
+    await expect(selected(work)).toHaveText("Q-10227");
+    await expect(selected(work)).toBeInViewport();
+    await expect(inspector).toContainText("Q-10227");
+    expect(requests.slice(previous)).toEqual([
+      expect.objectContaining({ filter: "id > 10", offset: from, limit: size }),
+    ]);
+  }
+  await page.keyboard.press("ArrowDown");
+  await expect(inspector).toContainText("Q-10228");
+});
+
+test("페이지 크기 변경 · 페이지를 넘는 범위를 부분 선택으로 바꾸지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const { work } = await openOrders(page, bridge, "Local MongoDB");
+  await page.keyboard.press("ControlOrMeta+g");
+  await enterRow(work, 25);
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(selected(work)).toHaveText("Q-10026");
+  await work.getByLabel("페이지 행 수").selectOption("25");
+  await expect(range(work)).toHaveText("26 – 50");
+  await expect(selected(work)).toHaveCount(0);
+  await expect(work.locator(".result-foot")).toContainText("다시 선택");
+  await expect(work.getByRole("grid")).toBeFocused();
+  await page.keyboard.press("F2");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await expect(selected(work)).toHaveCount(1);
+});

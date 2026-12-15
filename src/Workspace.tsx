@@ -110,6 +110,7 @@ import {
   Chart,
   Grid,
   Inspector,
+  ROW_HEIGHT,
   SelectionSummary,
   type Selection,
 } from "./Grid";
@@ -192,7 +193,7 @@ type Browsed = {
   order: string;
 };
 type Recent = Browsed & { position?: PagePosition };
-type PageJump = { offset: number; row: number };
+type PageTurn = { kind: "jump" | "resize"; row: number };
 
 function missingPosition(position: number) {
   return (
@@ -708,7 +709,7 @@ export function Workspace(props: Props) {
     const start = position - row;
     if (start !== offset)
       return run({ ...browseRequest(), offset: start }, undefined, {
-        offset: start,
+        kind: "jump",
         row,
       });
     if (row >= data.rows.length) return missingPosition(position);
@@ -716,6 +717,25 @@ export function Workspace(props: Props) {
     setMatch(undefined);
     setSel({ row, col: sel?.col ?? 0, reveal: true });
     setResumeFocus("grid");
+  }
+  function resizePage(size: number) {
+    if (isRedis) {
+      first();
+      setLimit(size);
+      return;
+    }
+    // Keep the active record, or the first visible row while scrolling.
+    const top =
+      view === "grid" ? Math.floor((tableLayout.y ?? 0) / ROW_HEIGHT) : 0;
+    const position = offset + (sel?.row ?? top);
+    const row = position % size;
+    void run(
+      { ...browseRequest(), offset: position - row, limit: size },
+      undefined,
+      { kind: "resize", row },
+    ).then((issue) => {
+      if (issue) notify(issue);
+    });
   }
   function reload() {
     setRev((n) => n + 1);
@@ -746,7 +766,7 @@ export function Workspace(props: Props) {
   async function run(
     request: Request,
     snapshot?: QuerySnapshot,
-    jump?: PageJump,
+    turn?: PageTurn,
   ) {
     if (request.action === "browse") rememberPage();
     const returnFocus = request.action === "browse" && focusAfterLookup.current;
@@ -768,7 +788,7 @@ export function Workspace(props: Props) {
       request.filter !== lastPage.current.filter;
     if (snapshot) {
       props.busy(true);
-    } else if (!newFilter && !jump) {
+    } else if (!newFilter && !turn) {
       // A changed filter keeps the last good page until the replacement
       // succeeds. Other changes can alter the shape, ordering or page.
       setOut(undefined);
@@ -776,7 +796,7 @@ export function Workspace(props: Props) {
       setSel(undefined);
       setInspect(false);
     }
-    if (!jump) setMatch(undefined);
+    if (!turn) setMatch(undefined);
     if (request.action !== "browse" || newFilter) setFind(false);
     const start = performance.now();
     // Only explicit console executions enter the session log. Confirming a
@@ -804,14 +824,15 @@ export function Workspace(props: Props) {
           setResumeFocus(hasRows && view === "grid" ? "grid" : "filter");
         }
         const identity = pageIdentity(request);
+        const pageSize = request.limit ?? limit;
         if (
           !isRedis &&
           (t.browse?.filter !== filter ||
             t.browse.sort !== sort ||
             t.browse.desc !== desc ||
-            t.browse.limit !== limit)
+            t.browse.limit !== pageSize)
         )
-          props.rememberBrowse({ filter, sort, desc, limit });
+          props.rememberBrowse({ filter, sort, desc, limit: pageSize });
         // Rotate only on success. Failed requests, drafts and cancellations
         // must not displace the last known working filter.
         if (newFilter && lastPage.current && !isRedis) {
@@ -832,24 +853,43 @@ export function Workspace(props: Props) {
         // Commit the new page and its coordinates together. An unreachable
         // row, cancellation or failed request must leave the old page intact.
         let loaded = pages;
-        if (jump) {
-          const size = isMongo ? result.documents.length : result.rows.length;
-          if (jump.row >= size) return missingPosition(jump.offset + jump.row);
-          loaded = [{ offset: jump.offset, cursor: "" }];
-          restoring.current = true;
+        if (turn) {
+          const start = request.offset ?? 0;
+          const grid = asGrid(result, isMongo);
+          if (turn.kind === "jump") {
+            if (turn.row >= grid.rows.length)
+              return missingPosition(start + turn.row);
+            setFind(false);
+            const name = data.columns[sel?.col ?? 0]?.name;
+            const col = grid.columns.findIndex((c) => c.name === name);
+            restored = { row: turn.row, col: Math.max(0, col), reveal: true };
+          } else {
+            // An insertion or deletion can move a record. Only reselect
+            // an intact range with the same primary keys and columns.
+            restored = restoreCells(resumePage.current?.cells, grid);
+            if (restored) restored.reveal = true;
+            else if (sel && !find) setReselectOn(outputId + 1);
+          }
+          loaded = [{ offset: start, cursor: "" }];
+          restoring.current = start !== offset || pageSize !== limit;
           setPages(loaded);
-          setFind(false);
+          setLimit(pageSize);
           setMatch(undefined);
-          const name = data.columns[sel?.col ?? 0]?.name;
-          const col = asGrid(result, isMongo).columns.findIndex(
-            (c) => c.name === name,
-          );
-          restored = { row: jump.row, col: Math.max(0, col), reveal: true };
-          reopen = inspect;
-          if (canFocusLookup() || document.activeElement?.closest(".row-jump"))
-            setResumeFocus("grid");
+          reopen = !!restored && inspect;
+          if (
+            view === "grid" &&
+            (canFocusLookup() ||
+              document.activeElement === box.current?.querySelector(".grid") ||
+              document.activeElement?.closest(".result-foot"))
+          )
+            setResumeFocus(restored ? "grid" : "emptySelection");
         }
-        lastPage.current = { filter, pages: loaded, identity, order };
+        lastPage.current = {
+          filter,
+          pages: loaded,
+          identity,
+          order: JSON.stringify([sort, desc, pageSize]),
+        };
         const saved = destination ?? resumePage.current;
         resumePage.current = null;
         const samePage = saved?.identity === identity;
@@ -886,7 +926,15 @@ export function Workspace(props: Props) {
                 frozen: tableLayout.frozen,
                 search: reopen ? saved.layout.search : undefined,
               }
-            : { widths: tableLayout.widths, frozen: tableLayout.frozen },
+            : {
+                widths: tableLayout.widths,
+                frozen: tableLayout.frozen,
+                x: turn ? tableLayout.x : undefined,
+                y:
+                  turn?.kind === "resize" && !restored
+                    ? turn.row * ROW_HEIGHT
+                    : undefined,
+              },
         );
       }
       setOut(result);
@@ -919,7 +967,7 @@ export function Workspace(props: Props) {
       }
     } catch (e) {
       if (running.current !== id) return;
-      if (jump) return diagnostic(String(e)).summary;
+      if (turn) return diagnostic(String(e)).summary;
       if (returnFocus && canFocusLookup()) setResumeFocus("filter");
       if (String(e) === "QUARRY_CONFIRM_REQUIRED" && snapshot)
         setConfirm(snapshot);
@@ -2071,6 +2119,11 @@ export function Workspace(props: Props) {
           <span className="sep" />
           <Clock3 size={13} />
           {batch?.elapsedMs} ms
+          {!isRedis && reselectOn === outputId && !sel && view === "grid" && (
+            <span role="status" className="ell">
+              행을 다시 선택하세요.
+            </span>
+          )}
           {sel && view === "grid" && (
             <>
               <span className="sep" />
@@ -2093,10 +2146,7 @@ export function Workspace(props: Props) {
               <select
                 aria-label="페이지 행 수"
                 value={limit}
-                onChange={(e) => {
-                  first();
-                  setLimit(+e.target.value);
-                }}
+                onChange={(e) => resizePage(+e.target.value)}
               >
                 {pageSizes.map((v) => (
                   <option key={v} value={v}>

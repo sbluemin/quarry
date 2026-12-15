@@ -77,7 +77,7 @@ import {
 import "./grid.css";
 
 // The virtualizer, drag hit testing and CSS tracks share these dimensions.
-const ROW_HEIGHT = 30;
+export const ROW_HEIGHT = 30;
 const HEADER_HEIGHT = 33;
 export const gridHeight = (rows: number) => HEADER_HEIGHT + rows * ROW_HEIGHT;
 

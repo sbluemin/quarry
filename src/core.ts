@@ -281,10 +281,14 @@ export function csv({ columns, rows, documentMode }: GridData) {
       .join("\r\n")
   );
 }
-export async function copy(value: string, notify: (message: string) => void) {
+export async function copy(
+  value: string,
+  notify: (message: string, kind?: "copied") => void,
+  receipt = "복사됨",
+) {
   try {
     await navigator.clipboard.writeText(value);
-    notify("클립보드에 복사했습니다.");
+    notify(receipt, "copied");
   } catch {
     notify("복사하지 못했습니다. 텍스트를 선택해 복사하세요.");
   }

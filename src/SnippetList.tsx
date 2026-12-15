@@ -12,7 +12,7 @@ import { IconBtn, Brand, Confirm } from "./ui";
 import { shortcut } from "./platform";
 import { snippetHit, snippetPreview, type TextHit } from "./SearchPreview";
 import { aroundDifference, queryDifferences } from "./queryHistory";
-import type { Profile, Snippet, Tab } from "./core";
+import { copy, type Profile, type Snippet, type Tab } from "./core";
 function timestamp(ms: number) {
   const d = new Date(ms);
   return d.toLocaleDateString() === new Date().toLocaleDateString()
@@ -161,14 +161,6 @@ export function SnippetList({
         ?.querySelectorAll<HTMLButtonElement>(".snippet-open")
         [next]?.focus();
   }
-  async function copy(s: Snippet) {
-    try {
-      await navigator.clipboard.writeText(s.query);
-      notify("쿼리를 복사했습니다.");
-    } catch {
-      notify("클립보드에 복사할 수 없습니다.");
-    }
-  }
   return (
     <div className="side-inner">
       <div className="section-title">
@@ -305,7 +297,7 @@ export function SnippetList({
               <IconBtn
                 className="copy-snippet"
                 title="쿼리 복사"
-                onClick={() => copy(s)}
+                onClick={() => copy(s.query, notify, "쿼리 복사됨")}
               >
                 <Copy />
               </IconBtn>

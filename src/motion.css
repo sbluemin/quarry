@@ -51,6 +51,7 @@
     & .tabstrip:has(.dragging) .tab:not(.dragging) {
       transition: translate 120ms var(--ease-out);
     }
+    & .copy-receipt,
     & .workspace:not([hidden]),
     & .result-body > :is(.grid, .chart, .jsonview),
     & .tree-issue,

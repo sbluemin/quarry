@@ -192,14 +192,21 @@ function App() {
     })),
   );
   type Reveal = { uid: string; filter: string; label: string };
-  const [toast, setToast] = useState<{ text: string; reveal?: Reveal }>();
+  const [toast, setToast] = useState<{
+    text: string;
+    reveal?: Reveal;
+    copied?: number;
+  }>();
+  const copySequence = useRef(0);
   const timer = useRef<number>(0);
   const count = useRef(0);
   const tab = tabs.find((t) => t.uid === active);
   const profile = (id?: string) => profiles.find((p) => p.id === id);
   const p = profile(tab?.id);
-  const notify = useCallback((text: string, reveal?: Reveal) => {
-    setToast({ text, reveal });
+  const notify = useCallback((text: string, action?: Reveal | "copied") => {
+    const reveal = action === "copied" ? undefined : action;
+    const copied = action === "copied" ? ++copySequence.current : undefined;
+    setToast({ text, reveal, copied });
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(
       function expire() {
@@ -210,7 +217,7 @@ function App() {
           timer.current = window.setTimeout(expire, 2000);
         } else setToast(undefined);
       },
-      reveal ? 10000 : 3600,
+      reveal ? 10000 : copied ? 1800 : 3600,
     );
   }, []);
   const groups = useSections(profiles, notify);
@@ -899,7 +906,9 @@ function App() {
               </span>
               <i className="sep" />
               <Database size={12} />
-              {tab?.database || "기본 DB"}
+              <span className="ell" title={tab?.database}>
+                {tab?.database || "기본 DB"}
+              </span>
             </>
           ) : (
             <>
@@ -908,6 +917,12 @@ function App() {
             </>
           )}
           <span className="spacer" />
+          {toast?.copied && (
+            <span key={toast.copied} role="status" className="copy-receipt">
+              <Check size={13} aria-hidden />
+              {toast.text}
+            </span>
+          )}
           {p && (
             <button className="plain" onClick={() => setConnection(p)}>
               {p.readOnly ? <LockKeyhole size={12} /> : <Settings2 size={12} />}
@@ -924,31 +939,33 @@ function App() {
           </button>
         </div>
       </main>
-      {toast && (!toast.reveal || toast.reveal.uid === active) && (
-        <div role="status" className="toast">
-          <Info size={15} />
-          {toast.text}
-          {toast.reveal && tab && (
-            <button
-              className="plain"
-              title="저장된 키로 새 탭에서 조회"
-              onClick={() => {
-                if (!toast.reveal) return;
-                setToast(undefined);
-                open(
-                  { id: tab.id, database: tab.database, object: tab.object },
-                  { filter: toast.reveal.filter },
-                );
-              }}
-            >
-              {toast.reveal.label}
-            </button>
-          )}
-          <IconBtn title="알림 닫기" onClick={() => setToast(undefined)}>
-            <X />
-          </IconBtn>
-        </div>
-      )}
+      {toast &&
+        !toast.copied &&
+        (!toast.reveal || toast.reveal.uid === active) && (
+          <div role="status" className="toast">
+            <Info size={15} />
+            {toast.text}
+            {toast.reveal && tab && (
+              <button
+                className="plain"
+                title="저장된 키로 새 탭에서 조회"
+                onClick={() => {
+                  if (!toast.reveal) return;
+                  setToast(undefined);
+                  open(
+                    { id: tab.id, database: tab.database, object: tab.object },
+                    { filter: toast.reveal.filter },
+                  );
+                }}
+              >
+                {toast.reveal.label}
+              </button>
+            )}
+            <IconBtn title="알림 닫기" onClick={() => setToast(undefined)}>
+              <X />
+            </IconBtn>
+          </div>
+        )}
       {discard && (
         <Confirm
           title="탭 닫기"

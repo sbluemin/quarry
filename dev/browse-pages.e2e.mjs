@@ -198,3 +198,30 @@ test("가로로 긴 결과 · 고정 열과 생략된 열을 포함해 한 행 �
   await expect(selected(work)).toBeInViewport({ ratio: 0.93 });
   await expect(first).toBeInViewport();
 });
+
+test("표 맨 아래에서 연속으로 복사해도 알림이 다음 클릭을 가로채지 않는다", async ({
+  page,
+  bridge,
+  readClipboard,
+}) => {
+  const { work } = await openOrders(page, bridge);
+  await page.keyboard.press("ControlOrMeta+g");
+  await enterRow(work, 80);
+  await expect(selected(work)).toHaveText("Q-10080");
+  const next = work.locator('[data-grid-row="79"][data-grid-col="2"]');
+  const value = await next.innerText();
+  const rect = await next.boundingBox();
+  await page.keyboard.press("ControlOrMeta+c");
+  const receipt = page.locator(".statusbar").getByRole("status");
+  await expect(receipt).toHaveText("복사됨");
+  await expect.poll(readClipboard).toBe("Q-10080");
+  await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await expect(selected(work)).toHaveText(value);
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(readClipboard).toBe(value);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect(receipt).toHaveText("1행 × 2열 복사됨");
+  await expect.poll(readClipboard).toBe("Q-10080\t" + value);
+  await expect(page.locator(".toast")).toHaveCount(0);
+});

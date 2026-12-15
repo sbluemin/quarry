@@ -378,7 +378,11 @@ function RangeSummary({
           <button
             className="plain copy-range"
             onClick={() => {
-              void copy(tsv(rangeData(data, sel)), notify);
+              void copy(
+                tsv(rangeData(data, sel)),
+                notify,
+                rows + "행 × " + cols + "열 복사됨",
+              );
               setOpen(false);
               trigger.current?.focus({ preventScroll: true });
             }}
@@ -444,7 +448,16 @@ export const Grid = memo(function Grid({
       selection.anchor || headers
         ? tsv(rangeData(data, selection), headers)
         : display(current);
-    void copy(text, notify);
+    const receipt =
+      selection.anchor && range
+        ? range.bottom -
+          range.top +
+          1 +
+          "행 × " +
+          (range.right - range.left + 1) +
+          "열 복사됨"
+        : undefined;
+    void copy(text, notify, receipt);
   }
 
   const [menu, setMenu] = useState<{

@@ -7,12 +7,14 @@ export function PageRange({
   offset,
   count,
   current,
+  total,
   jump,
   resume,
 }: {
   offset: number;
   count: number;
   current: number;
+  total?: bigint;
   jump?: (position: number) => Promise<string | undefined>;
   resume: () => void;
 }) {
@@ -53,6 +55,8 @@ export function PageRange({
     }
   }, [open, issue]);
   if (!jump) return <b>{range}</b>;
+  const last =
+    total && total > 1n && total <= 1_000_000_000n ? Number(total) : undefined;
   return (
     <div className="page-range" ref={root}>
       <button
@@ -81,7 +85,9 @@ export function PageRange({
           onSubmit={async (event) => {
             event.preventDefault();
             setIssue("");
-            const value = input.current!.value.trim();
+            const submitter = (event.nativeEvent as SubmitEvent)
+              .submitter as HTMLButtonElement | null;
+            const value = submitter?.value || input.current!.value.trim();
             const n = Number(value.replaceAll(",", ""));
             const error =
               !/^(\d+|\d{1,3}(,\d{3})+)$/.test(value) ||
@@ -107,6 +113,25 @@ export function PageRange({
           <IconBtn type="submit" title="이동">
             <ArrowRight />
           </IconBtn>
+          {(offset > 0 || last) && (
+            <div className="jump-edges">
+              {offset > 0 && (
+                <button className="plain" type="submit" value="1">
+                  첫 행
+                </button>
+              )}
+              {last && (
+                <button
+                  className="plain"
+                  type="submit"
+                  value={last}
+                  title="직전 집계 기준 마지막 행으로 이동"
+                >
+                  마지막 행 · {last.toLocaleString()}
+                </button>
+              )}
+            </div>
+          )}
           {issue && <span role="alert">{issue}</span>}
         </form>
       )}

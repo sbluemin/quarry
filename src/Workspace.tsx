@@ -387,6 +387,10 @@ export function Workspace(props: Props) {
     [resultIndex],
   );
   const [exporting, setExporting] = useState(false);
+  function openExport(event: React.MouseEvent<HTMLButtonElement>) {
+    event.currentTarget.focus({ preventScroll: true });
+    setExporting(true);
+  }
   const [group, setGroup] = useState<ChartModel["bars"][number]>();
   const [find, setFind] = useState(false);
   const [searchMatch, setMatch] = useState<Selection & { seq: number }>();
@@ -933,7 +937,19 @@ export function Workspace(props: Props) {
               setResumeFocus(restored ? "grid" : "emptySelection");
           }
         }
-        if (!turn) setTotal(undefined);
+        // A new page can disprove an earlier count if another session has
+        // added or deleted rows. Never keep an impossible last-row shortcut.
+        const end =
+          (request.offset ?? 0) +
+          (isMongo ? result.documents.length : result.rows.length);
+        if (
+          !turn ||
+          (total &&
+            (result.more
+              ? total.value <= BigInt(end)
+              : total.value !== BigInt(end)))
+        )
+          setTotal(undefined);
         lastPage.current = {
           filter,
           pages: loaded,
@@ -1493,7 +1509,7 @@ export function Workspace(props: Props) {
           <IconBtn
             title="내보내기"
             disabled={!ready || !data.columns.length}
-            onClick={() => setExporting(true)}
+            onClick={openExport}
           >
             <Download />
           </IconBtn>
@@ -1709,7 +1725,7 @@ export function Workspace(props: Props) {
               <IconBtn
                 title="결과 내보내기"
                 disabled={!!job || !data.columns.length}
-                onClick={() => setExporting(true)}
+                onClick={openExport}
               >
                 <Download />
               </IconBtn>
@@ -2251,6 +2267,7 @@ export function Workspace(props: Props) {
                 offset={pageOffset}
                 count={count}
                 current={pageOffset + (sel?.row ?? 0)}
+                total={total?.value}
                 jump={
                   active && !isRedis && view === "grid" && count && !priorPage
                     ? jumpToRow
@@ -2359,6 +2376,8 @@ export function Workspace(props: Props) {
       {exporting && out && (
         <ExportDialog
           engine={p.engine}
+          total={editingObject ? total?.value : undefined}
+          onCountChanged={() => setTotal(undefined)}
           pendingFilter={editingObject && pendingFilter}
           name={
             batch?.extraResults?.length

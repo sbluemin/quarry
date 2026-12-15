@@ -400,6 +400,21 @@ main {
   overflow-wrap: anywhere;
   color: var(--red);
 }
+.jump-edges {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  margin-left: -5px;
+}
+.jump-edges .plain {
+  color: var(--accent);
+  height: 24px;
+  font-size: 11.5px;
+  padding-inline: 5px;
+}
+.jump-edges button[title] {
+  margin-left: auto;
+}
 .page-find {
   display: flex;
   align-items: center;

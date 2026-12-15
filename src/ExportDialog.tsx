@@ -26,6 +26,8 @@ type Props = {
   groupName?: string;
   selection?: Selection;
   request?: Request;
+  total?: bigint;
+  onCountChanged?: () => void;
   stale: boolean;
   engine: Engine;
   pendingFilter: boolean;
@@ -43,6 +45,8 @@ export function ExportDialog({
   groupName,
   selection,
   request,
+  total,
+  onCountChanged,
   stale,
   engine,
   pendingFilter,
@@ -139,8 +143,11 @@ export function ExportDialog({
       setCanceling(false);
     }
     if (saved != null) {
+      const changed = full && total != null && total !== BigInt(saved);
+      if (changed) onCountChanged?.();
       notify(
-        saved.toLocaleString() +
+        (changed ? "직전 집계 " + total.toLocaleString() + "행 · 실제 " : "") +
+          saved.toLocaleString() +
           (scope === "chart" ? "개 그룹을 " : "행을 ") +
           (format === "csv" ? "CSV로" : "JSON으로") +
           " 저장했습니다.",
@@ -199,6 +206,8 @@ export function ExportDialog({
             {request && (
               <option value="all">
                 {request.filter ? "필터 결과 전체" : "전체 결과"}
+                {total != null &&
+                  " · 직전 집계 " + total.toLocaleString() + "행"}
               </option>
             )}
           </select>

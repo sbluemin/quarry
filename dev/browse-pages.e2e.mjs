@@ -334,3 +334,45 @@ test("명시적으로 요청한 건수만 계산 · 미적용 초안 제외, 늦
     "id > 120",
   ]);
 });
+
+test("전체 건수로 양 끝을 확인하고 저장 시점의 실제 건수와 달라지면 이전 값을 지운다", async ({
+  page,
+  bridge,
+}) => {
+  const { work, requests } = await openOrders(page, bridge);
+  const total = work.locator(".page-total");
+  await total.click();
+  await expect(total).toHaveText("총 256행");
+  await expect(work.getByRole("grid")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+g");
+  await button(work, "마지막 행 · 256").click();
+  await expect(selected(work)).toHaveText("Q-10256");
+  await expect(work.getByRole("grid")).toBeFocused();
+  await button(work, "행으로 이동 · 201 – 256").click();
+  await button(work, "첫 행").click();
+  await expect(selected(work)).toHaveText("Q-10001");
+  expect(requests.map((x) => x.offset)).toEqual([0, 200, 0]);
+  // Simulate an older count snapshot. The subsequent export reads the real DB.
+  const invoke = bridge.invoke;
+  bridge.invoke = async (cmd, args) => {
+    const out = await invoke(cmd, args);
+    return args?.request?.action === "count" ? { ...out, rows: [[255]] } : out;
+  };
+  await total.click();
+  await expect(total).toHaveText("총 255행");
+  const trigger = button(work, "내보내기");
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  const scope = dialog.getByLabel("저장 범위");
+  await scope.selectOption("all");
+  await expect(scope.locator("option:checked")).toHaveText(
+    "전체 결과 · 직전 집계 255행",
+  );
+  await button(dialog, "JSON 저장").click();
+  await expect(page.locator(".toast")).toContainText(
+    "직전 집계 255행 · 실제 256행",
+  );
+  await expect(trigger).toBeFocused();
+  await expect(total).toHaveText("전체 행 수");
+  await expect(selected(work)).toHaveText("Q-10001");
+});

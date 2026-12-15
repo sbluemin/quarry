@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { test, expect } from "./ui-fixture.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -375,4 +376,77 @@ test("전체 건수로 양 끝을 확인하고 저장 시점의 실제 건수와
   await expect(trigger).toBeFocused();
   await expect(total).toHaveText("전체 행 수");
   await expect(selected(work)).toHaveText("Q-10001");
+});
+
+async function redisPage({ page, bridge }, engine, data, seed, check) {
+  const { id, name } = (await bridge.invoke("add_demos")).find(
+    (p) => p.engine === engine,
+  );
+  const key = "quarry-pages:{0}:" + randomUUID();
+  const run = (request) =>
+    bridge.invoke("run", {
+      id,
+      request: { object: key, database: "0", confirmed: true, ...request },
+    });
+  const execute = (query) => run({ action: "execute", query });
+  const requests = [];
+  const invoke = bridge.invoke;
+  bridge.invoke = (cmd, args) => {
+    const r = args?.request;
+    if (r?.object === key && r.action === "browse") requests.push(r);
+    return invoke(cmd, args);
+  };
+  await run({ action: "insert", data: { ...data, ttl: 600 } });
+  try {
+    await execute(seed(key));
+    await page.goto("/");
+    await button(page.locator(".source-tree"), name).click();
+    const pattern = page.getByPlaceholder(/SCAN/).first();
+    await pattern.fill(key);
+    await pattern.press("Enter");
+    await page.locator(".leaf", { hasText: key }).click();
+    const work = page.locator(".workspace:not([hidden])");
+    await expect(work.getByRole("grid")).toBeVisible();
+    await check(work, requests);
+  } finally {
+    await execute("DEL " + key);
+  }
+}
+
+test("Redis 리스트 · 0부터 시작하는 인덱스와 마지막 값의 편집 대상", async ({
+  page,
+  bridge,
+}) => {
+  await redisPage(
+    { page, bridge },
+    "redisCluster",
+    { type: "list", value: "v0" },
+    (key) =>
+      "RPUSH " +
+      key +
+      " " +
+      Array.from({ length: 252 }, (_, i) => "v" + (i + 1)).join(" "),
+    async (work, requests) => {
+      await cell(work, "v0").click();
+      await page.keyboard.press("ControlOrMeta+g");
+      const field = work.getByLabel("리스트 인덱스", { exact: true });
+      await expect(field).toHaveValue("0");
+      await button(work, "마지막 · 252").click();
+      await expect(selected(work)).toHaveText("v252");
+      await expect(range(work)).toHaveText("201 – 253");
+      await page.keyboard.press("F2");
+      await expect(page.getByRole("dialog")).toContainText("인덱스 252");
+      await page.keyboard.press("Escape");
+      await work.getByLabel("페이지 행 수").selectOption("25");
+      await expect(range(work)).toHaveText("251 – 253");
+      await page.keyboard.press("ControlOrMeta+g");
+      await field.fill("253");
+      await field.press("Enter");
+      await expect(work.getByRole("alert")).toContainText("인덱스 253");
+      await field.fill("0");
+      await field.press("Enter");
+      await expect(selected(work)).toHaveText("v0");
+      expect(requests.map((r) => r.offset)).toEqual([0, 200, 250, 0]);
+    },
+  );
 });

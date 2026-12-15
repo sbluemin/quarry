@@ -8,6 +8,7 @@ export function PageRange({
   count,
   current,
   total,
+  list = false,
   jump,
   resume,
 }: {
@@ -15,6 +16,7 @@ export function PageRange({
   count: number;
   current: number;
   total?: bigint;
+  list?: boolean;
   jump?: (position: number) => Promise<string | undefined>;
   resume: () => void;
 }) {
@@ -55,15 +57,21 @@ export function PageRange({
     }
   }, [open, issue]);
   if (!jump) return <b>{range}</b>;
+  // Redis reports list indexes from zero. All other inputs use the
+  // one-based row numbers printed in the grid's left margin.
+  const base = list ? 0 : 1;
+  const label = list ? "리스트 인덱스로 이동" : "행으로 이동";
   const last =
-    total && total > 1n && total <= 1_000_000_000n ? Number(total) : undefined;
+    total && total > 1n && total <= 1_000_000_000n
+      ? Number(total) - 1 + base
+      : undefined;
   return (
     <div className="page-range" ref={root}>
       <button
         type="button"
         className="plain"
-        title={shortcut("행으로 이동 (⌘G)")}
-        aria-label={"행으로 이동 · " + range}
+        title={shortcut(label + " (⌘G)")}
+        aria-label={label + " · " + range}
         aria-expanded={open}
         onClick={() => {
           setIssue("");
@@ -91,21 +99,23 @@ export function PageRange({
             const n = Number(value.replaceAll(",", ""));
             const error =
               !/^(\d+|\d{1,3}(,\d{3})+)$/.test(value) ||
-              n < 1 ||
+              n < base ||
               n > 1_000_000_000
-                ? "1부터 1,000,000,000 사이의 행 번호를 입력하세요."
-                : await jump(n - 1);
+                ? list
+                  ? "인덱스는 0부터 1,000,000,000까지 입력하세요."
+                  : "행 번호는 1부터 1,000,000,000까지 입력하세요."
+                : await jump(n - base);
             if (!error) return setOpen(false);
             setIssue(error);
           }}
         >
           <label>
-            행으로 이동
+            {list ? "인덱스 (0부터)" : label}
             <input
               ref={input}
               inputMode="numeric"
-              aria-label="행 번호"
-              defaultValue={current + 1}
+              aria-label={list ? "리스트 인덱스" : "행 번호"}
+              defaultValue={current + base}
               autoComplete="off"
               onChange={() => setIssue("")}
             />
@@ -116,8 +126,8 @@ export function PageRange({
           {(offset > 0 || last) && (
             <div className="jump-edges">
               {offset > 0 && (
-                <button className="plain" type="submit" value="1">
-                  첫 행
+                <button className="plain" type="submit" value={base}>
+                  {list ? "처음 · 0" : "첫 행"}
                 </button>
               )}
               {last && (
@@ -125,9 +135,14 @@ export function PageRange({
                   className="plain"
                   type="submit"
                   value={last}
-                  title="직전 집계 기준 마지막 행으로 이동"
+                  title={
+                    list
+                      ? "마지막 인덱스로 이동"
+                      : "직전 집계 기준 마지막 행으로 이동"
+                  }
                 >
-                  마지막 행 · {last.toLocaleString()}
+                  {list ? "마지막 · " : "마지막 행 · "}
+                  {last.toLocaleString()}
                 </button>
               )}
             </div>

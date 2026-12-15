@@ -198,7 +198,9 @@ type Browsed = {
 };
 type Recent = Browsed & { position?: PagePosition };
 
-function missingPosition(position: number) {
+function missingPosition(position: number, list: boolean) {
+  if (list)
+    return "현재 리스트에 인덱스 " + position.toLocaleString() + "이 없습니다.";
   return (
     "현재 결과에 " + (position + 1).toLocaleString() + "번째 행이 없습니다."
   );
@@ -494,6 +496,15 @@ export function Workspace(props: Props) {
   const ready = !!out && !job && !error;
   const metadata = isRedis && object ? out?.documents[0] : undefined;
   const kind = metadata ? String(metadata.type) : object?.kind;
+  const list = isRedis && kind === "list";
+  const useCursor = isRedis && !list && kind !== "zset";
+  const redisSize =
+    metadata &&
+    !useCursor &&
+    typeof metadata.size === "number" &&
+    Number.isSafeInteger(metadata.size)
+      ? BigInt(metadata.size)
+      : undefined;
   const fields = useMemo(() => chartColumns(data, out?.documents), [data, out]);
   const chart = useMemo(() => {
     const previous = charts[resultIndex];
@@ -726,10 +737,10 @@ export function Workspace(props: Props) {
         kind: "jump",
         row,
       });
-    if (row >= data.rows.length) return missingPosition(position);
+    if (row >= data.rows.length) return missingPosition(position, list);
     setFind(false);
     setMatch(undefined);
-    setSel({ row, col: sel?.col ?? 0, reveal: true });
+    setSel({ row, col: sel?.col ?? (list ? 1 : 0), reveal: true });
     setResumeFocus("grid");
   }
   function stepPage(forward: boolean) {
@@ -743,7 +754,7 @@ export function Workspace(props: Props) {
         cursor: out.cursor,
         more: out.more,
       },
-      isRedis,
+      useCursor,
     );
     if (!trail) return;
     void run({ ...browseRequest(), ...trail.at(-1) }, undefined, {
@@ -755,7 +766,7 @@ export function Workspace(props: Props) {
     });
   }
   function resizePage(size: number) {
-    if (isRedis) {
+    if (useCursor) {
       first();
       setLimit(size);
       return;
@@ -891,23 +902,36 @@ export function Workspace(props: Props) {
         let loaded = pages;
         if (turn) {
           const start = request.offset ?? 0;
+          if (isRedis && result.documents[0]?.type !== kind) {
+            first();
+            reload();
+            notify("키 유형이 바뀌어 첫 페이지를 다시 조회합니다.");
+            return;
+          }
           const grid = asGrid(result, isMongo);
           if (turn.kind === "jump") {
-            if (turn.row >= grid.rows.length)
-              return missingPosition(start + turn.row);
+            if (turn.row >= grid.rows.length) {
+              if (total && total.value > BigInt(start + turn.row))
+                setTotal(undefined);
+              return missingPosition(start + turn.row, list);
+            }
             setFind(false);
           }
           if (turn.kind === "resize") {
             // An insertion or deletion can move a record. Only reselect
             // an intact range with the same primary keys and columns.
-            restored = restoreCells(resumePage.current?.cells, grid);
+            restored = restoreCells(
+              resumePage.current?.cells,
+              grid,
+              isRedis ? kind : undefined,
+            );
             if (restored) restored.reveal = true;
             else if (sel && !find) setReselectOn(outputId + 1);
           } else if (
             grid.rows.length &&
             (turn.kind === "jump" || (sel && !find && view === "grid"))
           ) {
-            const name = data.columns[sel?.col ?? 0]?.name;
+            const name = data.columns[sel?.col ?? (list ? 1 : 0)]?.name;
             const col = grid.columns.findIndex((c) => c.name === name);
             const row =
               turn.kind === "step"
@@ -2258,7 +2282,7 @@ export function Workspace(props: Props) {
               <IconBtn
                 aria-label="이전 페이지"
                 title={shortcut("이전 페이지 (⌥PageUp)")}
-                disabled={isRedis ? pages.length <= 1 : !offset}
+                disabled={useCursor ? pages.length <= 1 : !offset}
                 onClick={() => stepPage(false)}
               >
                 <ChevronLeft />
@@ -2267,9 +2291,10 @@ export function Workspace(props: Props) {
                 offset={pageOffset}
                 count={count}
                 current={pageOffset + (sel?.row ?? 0)}
-                total={total?.value}
+                total={redisSize ?? total?.value}
+                list={list}
                 jump={
-                  active && !isRedis && view === "grid" && count && !priorPage
+                  active && !useCursor && view === "grid" && count && !priorPage
                     ? jumpToRow
                     : undefined
                 }

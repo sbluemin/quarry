@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quarry · 작업 흐름"
+  short_description: "키보드와 마우스 동선, 실행 대상과 작업 상태 복귀를 검증합니다"
+  default_prompt: "$quarry-experience 탭을 오가며 필터를 적용한 뒤 바로 키보드로 표를 탐색할 수 있도록 개선해 줘."

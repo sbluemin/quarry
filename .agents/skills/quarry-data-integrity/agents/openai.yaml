@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quarry · 데이터 무결성"
+  short_description: "대상과 범위, 값의 정밀도와 동시 변경을 실제 DB와 대조합니다"
+  default_prompt: "$quarry-data-integrity Redis 목록 편집 중 다른 세션이 순서를 바꾸면 어떻게 되는지 데모에서 검증해 줘."

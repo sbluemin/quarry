@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quarry · 실사용 개선"
+  short_description: "실제 업무를 반복해 불편을 찾고 변경의 효용을 다음 회차에 재평가합니다"
+  default_prompt: "$quarry-dogfooding 주문 조사와 내보내기를 세 회차로 직접 사용하고 개선해 줘. 다음 회차에서 직전 변경을 재평가해 줘."

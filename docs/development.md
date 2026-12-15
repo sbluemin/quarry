@@ -1,8 +1,12 @@
 # Quarry 개발 메모
 
+[제품 대원칙과 작업별 스킬](../AGENTS.md)은 저장소 안에서 함께 관리합니다. Codex에서 작업 목적을 설명하거나 스킬을 직접 지정할 수 있습니다.
+
+> $quarry-dogfooding 주문 검색부터 고객 이름 내보내기까지 두 회차로 개선해 줘. 두 번째 회차에는 첫 변경을 계속 쓸 가치가 있는지 판단해 줘.
+
 ## 개발과 검증
 
-Node.js 26과 npm, Rust stable을 사용합니다. 로컬 DB 통합 테스트는 Docker Desktop, 브라우저 회귀 테스트는 Google Chrome이 필요합니다. 앱을 빌드할 때는 데모 DB를 생략할 수 있습니다.
+Node.js 26과 npm, Rust stable을 사용합니다. 아래 명령은 저장소 루트에서 실행합니다. 로컬 DB 통합 테스트는 Docker Desktop, 브라우저 회귀 테스트는 Google Chrome이 필요합니다. 앱을 빌드할 때는 데모 DB를 생략할 수 있습니다.
 
 - **Windows 11**에서는 Visual Studio Build Tools의 C++ 데스크톱 개발 도구, Windows 11 SDK, WebView2 Runtime을 준비합니다. ARM64에서는 MSVC ARM64와 C++ Clang Compiler for Windows도 설치하세요. Rustup에서 프로세서에 맞는 MSVC 툴체인을 사용합니다. PowerShell 실행 정책으로 `npm.ps1`이 차단되면 `npm.cmd`로 실행하세요.
 - **macOS**에서는 Xcode 명령줄 도구를 설치하세요. 별도 셸에서 Cargo를 직접 사용하려면 `source "$HOME/.cargo/env"`를 실행합니다.
@@ -101,7 +105,7 @@ Microsoft의 [2026 Dark](https://github.com/microsoft/vscode/blob/main/extension
 - 드라이버는 개별 요청의 수명 안에서만 세션을 사용합니다. 세션 풀을 도입한다면 트랜잭션, 읽기 전용 모드, 선택 DB와 인증 정보가 다른 탭에 전달되지 않도록 초기화가 필요합니다.
 - UI에서 전달하는 연결 ID로 Rust가 프로필과 비밀번호를 가져옵니다. 연결 테스트에서 저장된 비밀번호를 재사용하기 전에 대상 호스트, 계정, TLS 설정이 동일한지 검사합니다.
 - 콘솔 변경 확인이 필요한 경우 Rust에서 `QUARRY_CONFIRM_REQUIRED`를 반환합니다. UI는 확인받은 쿼리 문자열로만 다시 요청합니다. 읽기 전용인 경우 확인 여부와 무관하게 거부합니다.
-- 구조화된 SQL 변경 요청은 `key`에 복합 키 전체, `original`에 조회했던 원본 행, `data`에 바뀐 열만 전달합니다. MongoDB는 `key.original`에 원본 문서를 보냅니다. Redis는 키 타입과 존재 여부를 확인하며 원본 값의 동시 변경 검사는 제공하지 않습니다.
+- 구조화된 SQL 변경 요청은 `key`에 복합 키 전체, `original`에 조회했던 원본 행, `data`에 바뀐 열만 전달합니다. MongoDB는 `key.original`에 원본 문서를 보냅니다. Redis는 작업에 따라 원래 값, 키 타입, 만료 시각과 목록 위치를 대조합니다. 큰 목록 등에서 대조 범위가 제한되는 조건은 [Redis 편집 안내](guide.ko.md#redis)를 따릅니다.
 - Redis Cluster의 키 목록 커서는 노드 위치와 SCAN 커서로 구성됩니다. Docker Desktop에서 호스트와 클러스터가 같은 주소로 노드를 찾도록 세 노드가 하나의 네트워크 네임스페이스를 공유합니다. 데모에는 복제 노드가 없습니다.
 - 재현 가능한 빌드를 위해 `package-lock.json`과 `src-tauri/Cargo.lock`을 함께 관리합니다. 외부 배포 전에는 정식 서명·공증, 라이선스 고지, 키체인 접근 및 배포 환경별 TLS 검증을 별도로 진행하세요.
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quarry · 제품 판단"
+  short_description: "반복 업무를 기준으로 새 기능의 도입과 유지 여부를 판단합니다"
+  default_prompt: "$quarry-product 고객 주문 조회 과정을 살펴보고 새 기능이 필요한지 기존 기능 개선과 비교해 제안해 줘."

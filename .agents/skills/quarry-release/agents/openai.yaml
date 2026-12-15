@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quarry · 릴리스와 업데이트"
+  short_description: "플랫폼별 패키지와 서명, 이전 버전에서의 업데이트를 검증합니다"
+  default_prompt: "$quarry-release 다음 정식 릴리스에 필요한 준비와 검증 상태를 확인해 줘. 게시는 보류해 줘."

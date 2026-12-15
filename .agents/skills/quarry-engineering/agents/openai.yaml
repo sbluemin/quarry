@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quarry · 구현과 성능"
+  short_description: "Rust와 화면의 책임, 요청 수명과 성능을 근거로 개선합니다"
+  default_prompt: "$quarry-engineering 쿼리 자동 완성 중 불필요한 DB 요청과 늦은 응답의 영향을 조사해 줘."

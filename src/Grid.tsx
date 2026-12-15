@@ -967,6 +967,7 @@ export const Grid = memo(function Grid({
     }
     if (e.shiftKey && e.key === "F10") {
       e.preventDefault();
+      reveal(selection);
       const cell = scroller.current?.querySelector(".current-cell");
       if (cell) {
         const rect = cell.getBoundingClientRect();

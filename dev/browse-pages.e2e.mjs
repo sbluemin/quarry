@@ -242,6 +242,23 @@ test("가로로 긴 결과 · 고정 열과 생략된 열을 포함해 한 행 �
   await expect(edge).toHaveCSS("padding-left", "10px");
   await page.keyboard.press("ControlOrMeta+c");
   await expect.poll(readClipboard).toBe("49");
+  await grid.evaluate(
+    (el, by) => (el.scrollLeft += by),
+    exposed.x + exposed.width - stop - 23,
+  );
+  await expect
+    .poll(async () => (await edge.boundingBox()).x)
+    .toBeLessThan(stop);
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeVisible();
+  await expect
+    .poll(async () => (await edge.boundingBox()).x)
+    .toBeGreaterThanOrEqual(stop - 1);
+  await expect(edge).toHaveCSS("padding-left", "10px");
+  await page.keyboard.press("Escape");
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(selected(work)).toHaveText("50");
 });
 
 test("표 맨 아래에서 연속으로 복사해도 알림이 다음 클릭을 가로채지 않는다", async ({

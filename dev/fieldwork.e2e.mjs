@@ -301,6 +301,12 @@ test("MongoDB JSON에서 중첩 필드를 찾고 해당 문서만 복사, 페이
   readClipboard,
 }) => {
   const w = await open(page, bridge, "MongoDB");
+  // Only the seeded orders have fixed row numbers. A concurrent duplicate-key
+  // scenario may temporarily add a document with a string _id before them.
+  const filter = w.getByLabel("필터 조건");
+  await filter.fill('{"orderNo":{"$gte":"Q-10001","$lte":"Q-10168"}}');
+  await filter.press("Enter");
+  await expect(w.getByText("적용됨")).toBeVisible();
   const json = w.locator(".jsonview"),
     entry = json.locator('[aria-current="true"]');
   await cell(w, "Q-10012").click();

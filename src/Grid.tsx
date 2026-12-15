@@ -655,6 +655,11 @@ export const Grid = memo(function Grid({
     [indexWidth, defaults, manual, columns],
   );
   const tableWidth = widths.reduce((sum, width) => sum + width, 0);
+  // Expanded overlay scrollbars can intercept the centre of the last row.
+  // Keep its text clear without spacing every row or reserving a second
+  // gutter on systems where the scrollbar already takes up layout space.
+  const [overlayWidth, setOverlayWidth] = useState(0);
+  const bottomInset = tableWidth > overlayWidth ? 12 : 0;
   const v = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -663,11 +668,18 @@ export const Grid = memo(function Grid({
     overscan: 12,
     paddingStart: HEADER_HEIGHT,
     scrollPaddingStart: HEADER_HEIGHT,
+    paddingEnd: bottomInset,
+    scrollPaddingEnd: bottomInset,
     observeElementRect(instance, report) {
       // Preserve the last visible slice while hidden. Clearing it would
       // paint an empty grid until the next ResizeObserver delivery.
+      const root = instance.scrollElement!;
       return observeElementRect(instance, (rect) => {
-        if (rect.height && rect.width) report(rect);
+        if (!rect.height || !rect.width) return;
+        setOverlayWidth(
+          root.clientHeight === root.offsetHeight ? root.clientWidth : Infinity,
+        );
+        report(rect);
       });
     },
     observeElementOffset(instance, report) {
@@ -702,6 +714,15 @@ export const Grid = memo(function Grid({
     },
   });
   const viewport = v.scrollRect?.width ?? 0;
+  // A resize can introduce the horizontal track while already at the end.
+  // Follow the new bottom only if the user was looking at the last row.
+  useLayoutEffect(() => {
+    const root = scroller.current;
+    if (!bottomInset || !root?.clientHeight || !root.scrollTop) return;
+    const end = root.scrollTop + root.clientHeight;
+    if (Math.abs(end - gridHeight(rows.length)) < 1)
+      root.scrollTop = root.scrollHeight;
+  }, [bottomInset]);
   const offsets = frozenOffsets(widths, viewport);
   const samePrefix = frozen.every((name, i) => columns[i]?.name === name);
   const fixed = samePrefix ? Math.min(frozen.length, offsets.length) : 0;
@@ -808,7 +829,10 @@ export const Grid = memo(function Grid({
       if (root.clientHeight < oldHeight) {
         const top = HEADER_HEIGHT + row * ROW_HEIGHT - root.scrollTop;
         if (top >= HEADER_HEIGHT && top < oldHeight)
-          root.scrollTop += Math.max(0, top + ROW_HEIGHT - root.clientHeight);
+          root.scrollTop += Math.max(
+            0,
+            top + ROW_HEIGHT + bottomInset - root.clientHeight,
+          );
       }
       if (root.clientWidth < oldWidth && col >= fixed) {
         const left =

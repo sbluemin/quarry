@@ -103,6 +103,7 @@ import { ExportDialog } from "./ExportDialog";
 import { ChartRows } from "./ChartRows";
 import "./results.css";
 import { PageFind, RunClock } from "./PageFind";
+import { PageRange } from "./PageRange";
 import { createAssistCatalog, rememberFields } from "./assist/catalog";
 import { Editor, type EditorHandle } from "./Editor";
 import {
@@ -191,6 +192,13 @@ type Browsed = {
   order: string;
 };
 type Recent = Browsed & { position?: PagePosition };
+type PageJump = { offset: number; row: number };
+
+function missingPosition(position: number) {
+  return (
+    "현재 결과에 " + (position + 1).toLocaleString() + "번째 행이 없습니다."
+  );
+}
 
 // A fast lookup can finish before Chrome blurs the editor in the old tab.
 // Leave focus alone if the user has already moved to another visible control.
@@ -680,6 +688,35 @@ export function Workspace(props: Props) {
   function first() {
     setPages([{ offset: 0, cursor: "" }]);
   }
+  function browseRequest(): Request {
+    return {
+      action: describe ? "describe" : "browse",
+      database: t.database,
+      schema: object!.schema,
+      object: object!.name,
+      filter,
+      sort,
+      desc,
+      limit,
+      offset,
+      cursor,
+    };
+  }
+  async function jumpToRow(position: number) {
+    if (running.current || !ready) return;
+    const row = position % limit;
+    const start = position - row;
+    if (start !== offset)
+      return run({ ...browseRequest(), offset: start }, undefined, {
+        offset: start,
+        row,
+      });
+    if (row >= data.rows.length) return missingPosition(position);
+    setFind(false);
+    setMatch(undefined);
+    setSel({ row, col: sel?.col ?? 0, reveal: true });
+    setResumeFocus("grid");
+  }
   function reload() {
     setRev((n) => n + 1);
   }
@@ -706,7 +743,11 @@ export function Workspace(props: Props) {
       }
     }
   }
-  async function run(request: Request, snapshot?: QuerySnapshot) {
+  async function run(
+    request: Request,
+    snapshot?: QuerySnapshot,
+    jump?: PageJump,
+  ) {
     if (request.action === "browse") rememberPage();
     const returnFocus = request.action === "browse" && focusAfterLookup.current;
     focusAfterLookup.current = false;
@@ -727,7 +768,7 @@ export function Workspace(props: Props) {
       request.filter !== lastPage.current.filter;
     if (snapshot) {
       props.busy(true);
-    } else if (!newFilter) {
+    } else if (!newFilter && !jump) {
       // A changed filter keeps the last good page until the replacement
       // succeeds. Other changes can alter the shape, ordering or page.
       setOut(undefined);
@@ -735,7 +776,7 @@ export function Workspace(props: Props) {
       setSel(undefined);
       setInspect(false);
     }
-    setMatch(undefined);
+    if (!jump) setMatch(undefined);
     if (request.action !== "browse" || newFilter) setFind(false);
     const start = performance.now();
     // Only explicit console executions enter the session log. Confirming a
@@ -788,7 +829,27 @@ export function Workspace(props: Props) {
             ].slice(0, 8),
           );
         }
-        lastPage.current = { filter, pages, identity, order };
+        // Commit the new page and its coordinates together. An unreachable
+        // row, cancellation or failed request must leave the old page intact.
+        let loaded = pages;
+        if (jump) {
+          const size = isMongo ? result.documents.length : result.rows.length;
+          if (jump.row >= size) return missingPosition(jump.offset + jump.row);
+          loaded = [{ offset: jump.offset, cursor: "" }];
+          restoring.current = true;
+          setPages(loaded);
+          setFind(false);
+          setMatch(undefined);
+          const name = data.columns[sel?.col ?? 0]?.name;
+          const col = asGrid(result, isMongo).columns.findIndex(
+            (c) => c.name === name,
+          );
+          restored = { row: jump.row, col: Math.max(0, col), reveal: true };
+          reopen = inspect;
+          if (canFocusLookup() || document.activeElement?.closest(".row-jump"))
+            setResumeFocus("grid");
+        }
+        lastPage.current = { filter, pages: loaded, identity, order };
         const saved = destination ?? resumePage.current;
         resumePage.current = null;
         const samePage = saved?.identity === identity;
@@ -858,6 +919,7 @@ export function Workspace(props: Props) {
       }
     } catch (e) {
       if (running.current !== id) return;
+      if (jump) return diagnostic(String(e)).summary;
       if (returnFocus && canFocusLookup()) setResumeFocus("filter");
       if (String(e) === "QUARRY_CONFIRM_REQUIRED" && snapshot)
         setConfirm(snapshot);
@@ -919,18 +981,7 @@ export function Workspace(props: Props) {
       restoring.current = false;
       return;
     }
-    run({
-      action: describe ? "describe" : "browse",
-      database: t.database,
-      schema: object.schema,
-      object: object.name,
-      filter,
-      sort,
-      desc,
-      limit,
-      offset,
-      cursor,
-    });
+    run(browseRequest());
   }, [describe, limit, filter, sort, desc, offset, cursor, rev]);
   useEffect(() => {
     if (props.revision > 0 && prevRev.current !== props.revision) {
@@ -995,6 +1046,24 @@ export function Workspace(props: Props) {
       if (document.querySelector("dialog[open]")) return;
       if (e.defaultPrevented || e.isComposing) return;
       const mod = e.metaKey || e.ctrlKey;
+      if (
+        mod &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "g" &&
+        ready &&
+        !(e.target as HTMLElement).closest(
+          "input, textarea, [contenteditable], [role=menu]",
+        )
+      ) {
+        const range = box.current?.querySelector<HTMLButtonElement>(
+          ".page-range > button",
+        );
+        if (range) {
+          e.preventDefault();
+          range.click();
+        }
+      }
       if (
         mod &&
         e.key.toLowerCase() === "l" &&
@@ -1097,7 +1166,7 @@ export function Workspace(props: Props) {
       ) : (
         <Table2 size={22} />
       )}
-      {editingObject && pages.length > 1 ? (
+      {editingObject && (offset > 0 || pages.length > 1) ? (
         <>
           <strong>이 페이지에 남은 행이 없습니다.</strong>
           <button onClick={first}>첫 페이지로</button>
@@ -2037,24 +2106,34 @@ export function Workspace(props: Props) {
               </select>
               <IconBtn
                 title="이전 페이지"
-                disabled={pages.length <= 1}
-                onClick={() => setPages(pages.slice(0, -1))}
+                disabled={isRedis ? pages.length <= 1 : !offset}
+                onClick={() =>
+                  setPages(
+                    isRedis
+                      ? pages.slice(0, -1)
+                      : [{ offset: Math.max(0, offset - limit), cursor: "" }],
+                  )
+                }
               >
                 <ChevronLeft />
               </IconBtn>
-              <b>
-                {count
-                  ? (pageOffset + 1).toLocaleString() +
-                    " – " +
-                    (pageOffset + count).toLocaleString()
-                  : "0"}
-              </b>
+              <PageRange
+                offset={pageOffset}
+                count={count}
+                current={pageOffset + (sel?.row ?? 0)}
+                jump={
+                  active && !isRedis && view === "grid" && count && !priorPage
+                    ? jumpToRow
+                    : undefined
+                }
+                resume={() => setResumeFocus("grid")}
+              />
               <IconBtn
                 title="다음 페이지"
                 disabled={!out.more}
                 onClick={() =>
                   setPages([
-                    ...pages,
+                    ...(isRedis ? pages : []),
                     { offset: offset + count, cursor: out.cursor },
                   ])
                 }

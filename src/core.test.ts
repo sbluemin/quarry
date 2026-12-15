@@ -102,5 +102,16 @@ it("uses PostgreSQL schema names and native boolean literals", () => {
   expect(defaultQuery(p, table)).toBe(
     'SELECT *\nFROM "archive"."Order""s"\nLIMIT 100;',
   );
+  expect(equality("postgresql", "blob", "0x001AFF", "bytea")).toBe(
+    `"blob" = pg_catalog.decode('001AFF', 'hex')`,
+  );
+  expect(equality("postgresql", "blob", "0x'--", "bytea")).toBeNull();
+  expect(equality("postgresql", "note", "0x00", "text")).toBe(
+    `"note" = '0x00'`,
+  );
+  expect(
+    equality("postgresql", "price", "9007199254740993.0001", "numeric(28,4)"),
+  ).toBe('"price" = 9007199254740993.0001');
+  expect(equality("postgresql", "doc", "{}", "json")).toBeNull();
   expect(equality("postgresql", "active", true)).toBe('"active" = TRUE');
 });

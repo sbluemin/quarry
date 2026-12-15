@@ -26,7 +26,7 @@ async function table(page, bridge, engine, name) {
   await page.goto("/");
   const tree = page.locator(".tree");
   await btn(tree, p.name).click();
-  await btn(tree, name).click();
+  await btn(tree, engine === "postgresql" ? "public." + name : name).click();
   const w = work(page);
   await w.getByRole("gridcell").first().waitFor();
   return { w, run };
@@ -148,7 +148,7 @@ test("변경 비교에서 Esc로 입력을 이어가고 숨긴 열로 바로 이
   await expect(w.getByRole("grid")).toBeFocused();
 });
 
-for (const engine of ["mysql", "mariadb", "sqlserver"]) {
+for (const engine of ["mysql", "mariadb", "sqlserver", "postgresql"]) {
   test(
     engine + " · 기존 행을 바탕으로 NULL과 가격을 보존한 새 행을 추가한다",
     async ({ page, bridge }) => {

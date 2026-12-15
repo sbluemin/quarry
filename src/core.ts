@@ -350,7 +350,7 @@ export function equality(
   engine: Engine,
   name: string,
   v: unknown,
-  numericColumn = false,
+  kind = "",
 ): string | null {
   if (redis(engine) || v === undefined) return null;
   if (engine === "mongodb") {
@@ -359,14 +359,29 @@ export function equality(
   }
   const ident = identifier(engine, name);
   if (v === null) return ident + " IS NULL";
-  if (numericColumn && typeof v === "string" && /^-?\d+(?:\.\d+)?$/.test(v))
+  if (numeric(kind) && typeof v === "string" && /^-?\d+(?:\.\d+)?$/.test(v))
     return ident + " = " + v;
-  const literal = sqlLiteral(engine, v);
+  const literal = sqlLiteral(engine, v, kind);
   return literal === null ? null : ident + " = " + literal;
 }
 
-export function sqlLiteral(engine: Engine, v: unknown): string | null {
+export function sqlLiteral(
+  engine: Engine,
+  v: unknown,
+  kind = "",
+): string | null {
   if (!sql(engine)) return null;
+  if (engine === "postgresql") {
+    // PostgreSQL has no equality operator for json. bytea is displayed
+    // as hex, but comparing it to the literal '0x…' would match ASCII.
+    if (kind === "json") return null;
+    if (kind === "bytea")
+      return typeof v === "string" &&
+        v.length <= 3000 &&
+        /^0x(?:[0-9a-f]{2})*$/i.test(v)
+        ? "pg_catalog.decode('" + v.slice(2) + "', 'hex')"
+        : null;
+  }
   if (typeof v === "number" && Number.isFinite(v)) return String(v);
   if (typeof v === "boolean")
     return engine === "postgresql" ? (v ? "TRUE" : "FALSE") : String(Number(v));

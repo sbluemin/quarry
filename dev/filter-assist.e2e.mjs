@@ -16,7 +16,7 @@ async function openTable(page, bridge, engine, name) {
   await button(page, "다크 테마로 전환").click();
   const tree = page.locator(".source-tree");
   await button(tree, profile.name).click();
-  await button(tree, name).click();
+  await button(tree, engine === "postgresql" ? "public." + name : name).click();
   const work = page.locator(".workspace:not([hidden])");
   await expect(work.getByRole("gridcell").first()).toBeVisible();
   const field = work.getByLabel("필터 조건");
@@ -41,7 +41,7 @@ async function snap(page, name) {
   });
 }
 
-for (const engine of ["mariadb", "mysql", "sqlserver"]) {
+for (const engine of ["mariadb", "mysql", "sqlserver", "postgresql"]) {
   test(
     engine + " · 표에서 열과 IS NOT NULL 자동 완성 후 Enter로 조회",
     async ({ page, bridge }) => {

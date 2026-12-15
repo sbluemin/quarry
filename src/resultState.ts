@@ -37,7 +37,7 @@ export function referenceLinks(
         engine,
         part.target,
         value,
-        numeric(data.columns[i].kind),
+        data.columns[i].kind,
       );
       if (!condition) return [];
       predicates.push(condition);
@@ -202,7 +202,7 @@ export function sqlInList(engine: Engine, { columns, rows }: GridData) {
     const literal =
       number && typeof v === "string" && /^-?\d+(?:\.\d+)?$/.test(v)
         ? v
-        : sqlLiteral(engine, v);
+        : sqlLiteral(engine, v, kind);
     if (literal === null) return;
     literals.add(literal);
   }

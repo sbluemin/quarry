@@ -5,6 +5,7 @@ import { highlightingFor, syntaxTree } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { getStyleTags } from "@lezer/highlight";
 import { redis, type Engine } from "../core";
+import { sqlDialect } from "./sql";
 import { contextualMarks, queryHighlight, redisLanguage } from "./highlight";
 
 function tokens(engine: Engine, language: Extension, doc: string) {
@@ -31,6 +32,7 @@ function tokens(engine: Engine, language: Extension, doc: string) {
 it.each([
   ["mysql", MySQL, "`db`.`orders`", "`orders`", "`status`"],
   ["mariadb", MariaSQL, "orders", "orders", "status"],
+  ["postgresql", sqlDialect("postgresql"), "public.orders", "orders", "id"],
   ["sqlserver", MSSQL, "[dbo].[orders]", "[orders]", "[status]"],
 ] as const)(
   "colors identifiers and calls in %s, leaving comments and strings intact",

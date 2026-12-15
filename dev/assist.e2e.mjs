@@ -25,7 +25,10 @@ async function consoleFor(page, bridge, engine) {
       .filter({ hasText: "inventory:SKU-104" })
       .click();
   } else {
-    await button(tree, "orders").click();
+    await button(
+      tree,
+      engine === "postgresql" ? "public.orders" : "orders",
+    ).click();
   }
   await expect(work.getByRole("gridcell").first()).toBeVisible();
   await button(work, "콘솔 열기").click();
@@ -48,7 +51,7 @@ async function consoleFor(page, bridge, engine) {
   return { work, editor, list, write, snap, calls };
 }
 
-for (const engine of ["mysql", "mariadb", "sqlserver"]) {
+for (const engine of ["mysql", "mariadb", "sqlserver", "postgresql"]) {
   test(
     engine + " · 테이블과 JOIN 별칭 자동 완성, 자료형 표시, 29행 실행",
     async ({ page, bridge }) => {
@@ -57,7 +60,12 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
         bridge,
         engine,
       );
-      const source = engine === "sqlserver" ? "dbo." : "";
+      const source =
+        engine === "sqlserver"
+          ? "dbo."
+          : engine === "postgresql"
+            ? "public."
+            : "";
       await write("SELECT * FROM " + source + "ord");
       await expect(
         list.getByRole("option", { name: /orders.*테이블/ }),

@@ -2,7 +2,7 @@ import { expect, test } from "./ui-fixture.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 
-for (const engine of ["mysql", "mariadb", "sqlserver"]) {
+for (const engine of ["mysql", "mariadb", "sqlserver", "postgresql"]) {
   test(
     engine + " · 여러 SQL 결과 전환과 개별 내보내기",
     async ({ page, bridge }) => {
@@ -16,7 +16,10 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
         .locator(".source-row .node")
         .filter({ hasText: profile.name })
         .click();
-      await button(tree, "orders").click();
+      await button(
+        tree,
+        engine === "postgresql" ? "public.orders" : "orders",
+      ).click();
       await expect(
         work.getByRole("columnheader", { name: "order_no" }),
       ).toBeVisible();

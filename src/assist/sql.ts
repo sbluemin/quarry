@@ -6,7 +6,13 @@ import {
   type CompletionContext,
   type CompletionSource,
 } from "@codemirror/autocomplete";
-import { MariaSQL, MSSQL, MySQL, PostgreSQL } from "@codemirror/lang-sql";
+import {
+  MariaSQL,
+  MSSQL,
+  MySQL,
+  PostgreSQL,
+  SQLDialect,
+} from "@codemirror/lang-sql";
 import { ensureSyntaxTree } from "@codemirror/language";
 import type { DbObject, Engine } from "../core";
 import type { AssistCatalog } from "./types";
@@ -251,8 +257,15 @@ function templates(server: boolean) {
   ];
 }
 
+// CodeMirror also includes ID and PUBLIC in its keyword list. PostgreSQL
+// accepts these ordinary identifiers in column and schema positions.
+const postgresDialect = SQLDialect.define({
+  ...PostgreSQL.spec,
+  keywords: PostgreSQL.spec.keywords?.replace(/\b(?:id|public)\b/gi, ""),
+});
+
 export function sqlDialect(engine: Engine) {
-  if (engine === "postgresql") return PostgreSQL;
+  if (engine === "postgresql") return postgresDialect;
   if (engine === "sqlserver") return MSSQL;
   return engine === "mariadb" ? MariaSQL : MySQL;
 }

@@ -1,5 +1,17 @@
 import { expect, test } from "vitest";
-import { chartTotals, grouped, groupedHit, summarize } from "./grid-summary";
+import {
+  chartTotals,
+  grouped,
+  groupedHit,
+  numeric,
+  summarize,
+} from "./grid-summary";
+
+test("PostgreSQL numeric arrays use the original array text", () => {
+  expect(numeric("numeric(12,2)")).toBe(true);
+  for (const type of ["numeric(12,2)[]", "integer[]", "double precision[]"])
+    expect(numeric(type)).toBe(false);
+});
 
 function column(kind: string, values: unknown[]) {
   return summarize(

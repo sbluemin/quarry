@@ -1,6 +1,7 @@
 import type { GridData } from "./core";
 
 export const numeric = (kind: string) =>
+  !kind.endsWith("[]") &&
   /^(tinyint|smallint|integer|int|bigint|double|float|decimal|numeric|money|smallmoney|number|real|mediumint|int[248]|int32|int64|decimal128|intn)(?:$|\b)/i.test(
     kind,
   );

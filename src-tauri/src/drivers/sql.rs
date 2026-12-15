@@ -538,6 +538,11 @@ impl Param {
             Value::Bool(b) => u8::from(*b).to_string(),
             _ => value.to_string(),
         };
+        // Array elements are parsed by PostgreSQL's text input function,
+        // including typemods such as numeric(12,2)[].
+        if dialect == Dialect::Postgres && c.kind.ends_with("[]") {
+            return Ok(Self::Text(text));
+        }
         let kind = c
             .kind
             .split(['(', ' '])

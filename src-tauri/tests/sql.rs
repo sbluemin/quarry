@@ -580,7 +580,7 @@ async fn postgresql_schema_types_and_returning() -> Result<()> {
         CREATE TABLE {table} (
           id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
           ref uuid UNIQUE DEFAULT gen_random_uuid(),
-          active boolean NOT NULL, tags text[], payload jsonb, n numeric(3,-2), ratio numeric(3,5),
+          active boolean NOT NULL, tags text[], amounts numeric(12,2)[], payload jsonb, n numeric(3,-2), ratio numeric(3,5),
           stage {schema}.state DEFAULT 'ok', stamp timestamptz DEFAULT CURRENT_TIMESTAMP, region char(3), bin bytea,
           "이름" text, large numeric(36,6), parent integer REFERENCES public.orders(id)
         );
@@ -589,7 +589,7 @@ async fn postgresql_schema_types_and_returning() -> Result<()> {
         ensure!(objects.iter().any(|o|o.name==f.name && o.schema==f.schema));
         ensure!(objects.iter().any(|o|o.name=="summary" && o.schema==f.schema && o.kind=="view"));
         let insert= Request {
-            data:json!({"active":true,"tags":"{a,b}","payload":r#"{"zone":"서울","large":9007199254740993}"#,
+            data:json!({"active":true,"tags":"{a,b}","amounts":"{123456.00,NULL,-45.67}","payload":r#"{"zone":"서울","large":9007199254740993}"#,
               "n":"12300","ratio":"0.00123","region":"A","bin":"0x00AAFF","이름":"O'Brien $1; 📦",
               "parent":1,"large":"-12345678901234567890.123400"}),
             confirmed:true,..f.request("insert")
@@ -600,11 +600,12 @@ async fn postgresql_schema_types_and_returning() -> Result<()> {
         }
         let created=f.call(insert).await?;
         ensure!(created.inserted_key==Some(json!({"id":"1"})));
-        let read= Request{filter:"active AND payload #>> '{zone}' = '서울' AND \"이름\" ILIKE 'o%'".into(),..f.request("browse")};
+        let read= Request{filter:"active AND payload #>> '{zone}' = '서울' AND bin = pg_catalog.decode('00AAFF', 'hex') AND \"이름\" ILIKE 'o%'".into(),..f.request("browse")};
         let page=f.call(read).await?;
         ensure!(page.rows.len()==1&&page.foreign_keys.iter().any(|k| k.schema=="public"&&k.table=="orders"));
         let before=snapshot(&page,0);
         ensure!(before["active"]==true&&before["tags"]=="{a,b}"&&before["ratio"]=="0.00123"&&before["n"]=="12300"&&before["bin"]=="0x00AAFF"&&before["large"]=="-12345678901234567890.123400","{before}");
+        ensure!(before["amounts"] == "{123456.00,NULL,-45.67}");
         ensure!(before["payload"].as_str().unwrap().contains("9007199254740993"));
         f.call(Request{key:json!({"id":"1"}),original:before,confirmed:true,data:json!({"active":"false","stage":"next","payload":null}),..f.request("update")}).await?;
         let after=snapshot(&f.call(f.request("browse")).await?,0);

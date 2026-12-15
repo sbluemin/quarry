@@ -96,6 +96,26 @@ it("skips same-named literal text and partial matches inside SQL tokens", () => 
   });
 });
 
+it.each([
+  ["42703", "o.statuz", "statuz"],
+  ["42703", 'orders."statuz"', "statuz"],
+  ["42703", '"ord" . "Bad.Col"', "Bad.Col"],
+  ["42703", 'public.orders."x""y"', 'x""y'],
+  ["42P01", "nope.status", "nope"],
+  ["42P01", '"not orders".status', "not orders"],
+])(
+  "selects just the invalid PostgreSQL identifier %s %s",
+  (code, column, bad) => {
+    const query = "SELECT " + column + " FROM public.orders o;";
+    const source = "SELECT 1;\n" + query;
+    const raw = "PostgreSQL " + code + " · 오류\nPosition: 8";
+    const start = source.indexOf(bad);
+    expect(
+      errorRange(raw, { source, from: source.indexOf(query), query }, source),
+    ).toEqual({ anchor: start, head: start + bad.length });
+  },
+);
+
 it("targets the PostgreSQL position in Unicode characters inside an executed fragment", () => {
   const sql = "SELECT '📦배송', miss FROM orders";
   const source = "SELECT 1;\n" + sql;

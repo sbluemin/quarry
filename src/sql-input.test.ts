@@ -90,6 +90,7 @@ it("checks PostgreSQL decimal scales outside the usual range and bytea", () => {
   expect(check("numeric(2,-2)", "9900")).toBeUndefined();
   expect(check("numeric(2,4)", "0.0099")).toBeUndefined();
   expect(check("numeric(2,4)", "0.0100")).toBeTruthy();
+  expect(check("numeric(10,2)[]", "{1.00,2.00}")).toBeUndefined();
   expect(check("bytea", "0x00ff")).toBeUndefined();
   expect(check("bytea", "0xabf")).toBeTruthy();
   const err =

@@ -74,6 +74,7 @@ function decimalError(kind: string, value: string) {
 }
 
 function inputError(engine: Engine, kind: string, value: string) {
+  if (engine === "postgresql" && kind.endsWith("[]")) return;
   const type = kind.toLowerCase().split(/[ (]/, 1)[0];
   if (type === "decimal" || type === "numeric")
     return decimalError(kind, value);

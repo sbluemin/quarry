@@ -6,7 +6,7 @@ const button = (container, name) =>
 const cell = (container, name) =>
   container.getByRole("gridcell", { name, exact: true });
 
-for (const engine of ["mysql", "mariadb", "sqlserver"]) {
+for (const engine of ["mysql", "mariadb", "sqlserver", "postgresql"]) {
   test(
     engine + " · browse, edit, run SQL, confirm writes and delete",
     async ({ page, bridge }) => {
@@ -34,7 +34,10 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
         .locator(".source-row .node")
         .filter({ hasText: profile.name })
         .click();
-      await button(tree, "orders").click();
+      await button(
+        tree,
+        engine === "postgresql" ? "public.orders" : "orders",
+      ).click();
       await expect(
         work.getByRole("columnheader", { name: "order_no" }),
       ).toBeVisible();
@@ -43,7 +46,10 @@ for (const engine of ["mysql", "mariadb", "sqlserver"]) {
       await button(work, "구조").click();
       await expect(cell(work, "PK")).toBeVisible();
 
-      await button(tree, "products").click();
+      await button(
+        tree,
+        engine === "postgresql" ? "public.products" : "products",
+      ).click();
       const filter = work.getByLabel("필터 조건");
       await filter.fill(where);
       await filter.press("Enter");

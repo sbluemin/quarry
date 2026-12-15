@@ -6,6 +6,7 @@ type Diagnostic = {
   line?: number;
   jsonColumn?: number;
   pgPosition?: number;
+  pgColumn?: boolean;
   trailingComma?: boolean;
   duplicateField?: string;
 };
@@ -55,10 +56,14 @@ export function diagnostic(raw: string): Diagnostic {
       "42601": "SQL 문법을 확인하세요",
     };
     const label = labels[pg[1]];
-    const name = /"([^"]+)"/.exec(pg[2])?.[1];
+    const name =
+      /^column (.+?) does not exist$/
+        .exec(pg[2])?.[1]
+        ?.replace(/^"([^"]+)"$/, "$1") ?? /"([^"]+)"/.exec(pg[2])?.[1];
     return {
       summary: label ? label + (name ? " · " + name : ".") : pg[2],
       pgPosition: Number(pg[3]) || undefined,
+      pgColumn: pg[1] === "42703",
     };
   }
   const mysql = /ERROR \d+ \(\w+\): (.+)/i.exec(raw);
@@ -130,7 +135,7 @@ export function errorRange(raw: string, failed: FailedQuery, current: string) {
   const { source, query, from = 0 } = failed;
   // Edits during a request must not move the user's cursor when it returns.
   if (current !== source || !query || !source.startsWith(query, from)) return;
-  const { identifier, line, jsonColumn, trailingComma, pgPosition } =
+  const { identifier, line, jsonColumn, trailingComma, pgPosition, pgColumn } =
     diagnostic(raw);
   if (pgPosition) {
     // PostgreSQL offsets are 1-based Unicode characters in the submitted
@@ -143,11 +148,27 @@ export function errorRange(raw: string, failed: FailedQuery, current: string) {
       n++;
     }
     if (n !== pgPosition) return;
-    const anchor = from + offset;
-    const token = /^(?:"(?:[^"]|"")*"|[\p{L}\p{M}\p{N}_$]+)/u.exec(
-      query.slice(offset),
-    )?.[0];
-    return token ? { anchor, head: anchor + token.length } : { anchor };
+    // 42703 points to the start of a column reference, including its
+    // qualifier. For a missing relation (42P01), keep the first identifier.
+    const part = /"(?:[^"]|"")*"|[\p{L}\p{M}\p{N}_$]+/uy;
+    const dot = /\s*\.\s*/y;
+    part.lastIndex = offset;
+    let token = part.exec(query)?.[0];
+    if (!token) return { anchor: from + offset };
+    while (pgColumn) {
+      dot.lastIndex = part.lastIndex;
+      if (!dot.test(query)) break;
+      part.lastIndex = dot.lastIndex;
+      const next = part.exec(query)?.[0];
+      if (!next) break;
+      offset = dot.lastIndex;
+      token = next;
+    }
+    const inset = token.startsWith('"') ? 1 : 0;
+    return {
+      anchor: from + offset + inset,
+      head: from + offset + token.length - inset,
+    };
   }
   let start = 0;
   if (line) {

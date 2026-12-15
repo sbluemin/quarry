@@ -440,15 +440,16 @@ pub(super) async fn export(
                     .columns(
                         cols.iter()
                             .map(|c| {
-                                let number = matches!(
-                                    c.kind.split('(').next().unwrap_or(""),
-                                    "smallint"
-                                        | "integer"
-                                        | "bigint"
-                                        | "numeric"
-                                        | "real"
-                                        | "double precision"
-                                );
+                                let number = !c.kind.ends_with("[]")
+                                    && matches!(
+                                        c.kind.split('(').next().unwrap_or(""),
+                                        "smallint"
+                                            | "integer"
+                                            | "bigint"
+                                            | "numeric"
+                                            | "real"
+                                            | "double precision"
+                                    );
                                 (c.name.clone(), number)
                             })
                             .collect(),

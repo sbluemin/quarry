@@ -474,7 +474,12 @@ export const Grid = memo(function Grid({
   const range = selection && bounds(selection);
   const predicate =
     selection && filter && !selection.anchor
-      ? equality(engine, columns[selection.col]?.name ?? "", current)
+      ? equality(
+          engine,
+          columns[selection.col]?.name ?? "",
+          current,
+          columns[selection.col]?.kind,
+        )
       : null;
   function cellFilter(mode: FilterMode) {
     if (!predicate || !filter || !selection) return;

@@ -617,7 +617,12 @@ function App() {
     const entries = Object.entries(insertedKey ?? {});
     const filter =
       entries.length === 1 && entries[0][1] != null
-        ? equality(engine, entries[0][0], entries[0][1], true)
+        ? equality(
+            engine,
+            entries[0][0],
+            entries[0][1],
+            edit.columns.find((c) => c.name === entries[0][0])?.kind,
+          )
         : null;
     if (edit.mode === "insert" && !redis(engine)) {
       const mongo = engine === "mongodb";

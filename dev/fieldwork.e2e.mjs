@@ -193,7 +193,7 @@ test("편집기 최소 높이 · 찾기/바꾸기 패널이 코드 공간을 가
   await expect.poll(() => height(pane)).toBe(96);
 });
 
-test("마지막 행 가운데가 가로 스크롤바에 가려지지 않고 넓은 화면에서는 여백이 없다", async ({
+test("가로 스크롤바 위로 마지막 행 전체를 노출하고 넓은 화면에서는 여백을 없앤다", async ({
   page,
   bridge,
 }) => {
@@ -218,13 +218,18 @@ test("마지막 행 가운데가 가로 스크롤바에 가려지지 않고 넓�
   const overlay = await grid.evaluate(
     (el) => el.clientHeight === el.offsetHeight,
   );
-  if (overlay) await expect.poll(gap).toBeGreaterThanOrEqual(8);
+  if (overlay) await expect.poll(gap).toBeGreaterThanOrEqual(17);
   else await expect.poll(gap).toBe(0);
-  // Enter the scrollbar first. On macOS the expanded track can steal
-  // pointer-up halfway through a double click on the text.
+  // Start on the previous order. A click caught by the overlay must not
+  // look successful just because the intended row was already selected.
+  await cell(w, "Q-10099").click();
   const area = await grid.boundingBox();
   const rect = await last.boundingBox();
-  await page.mouse.move(rect.x + rect.width / 2, area.y + area.height - 4);
+  const x = rect.x + rect.width / 2;
+  await page.mouse.move(x, area.y + area.height - 4);
+  await page.mouse.click(x, rect.y + rect.height - 3);
+  await expect(w.locator(".current-cell")).toHaveText("Q-10100");
+  await page.mouse.move(x, area.y + area.height - 4);
   await last.dblclick({ delay: 60 });
   await expect(w.locator(".inspector")).toContainText("Q-10100");
 });

@@ -655,11 +655,11 @@ export const Grid = memo(function Grid({
     [indexWidth, defaults, manual, columns],
   );
   const tableWidth = widths.reduce((sum, width) => sum + width, 0);
-  // Expanded overlay scrollbars can intercept the centre of the last row.
-  // Keep its text clear without spacing every row or reserving a second
-  // gutter on systems where the scrollbar already takes up layout space.
+  // The expanded macOS scrollbar intercepts the bottom 17px in WebKit.
+  // Keep the whole last row clickable, including its lower edge. A classic
+  // scrollbar already has its own gutter outside the client area.
   const [overlayWidth, setOverlayWidth] = useState(0);
-  const bottomInset = tableWidth > overlayWidth ? 12 : 0;
+  const bottomInset = tableWidth > overlayWidth ? 18 : 0;
   const v = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,

@@ -1339,7 +1339,18 @@ export function Workspace(props: Props) {
       ) : editingObject && filter ? (
         <>
           <strong>조건과 일치하는 결과가 없습니다.</strong>
-          <button onClick={resetFilter}>조건 지우고 다시 조회</button>
+          <button
+            onMouseDown={(event) => {
+              // WebKit otherwise focuses the empty parent grid, making it
+              // appear ready for navigation before the new rows arrive.
+              if (event.button !== 0) return;
+              event.preventDefault();
+              event.currentTarget.focus({ preventScroll: true });
+            }}
+            onClick={resetFilter}
+          >
+            조건 지우고 다시 조회
+          </button>
         </>
       ) : (
         <strong>표시할 데이터가 없습니다.</strong>

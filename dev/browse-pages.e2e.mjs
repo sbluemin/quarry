@@ -687,8 +687,13 @@ test("조건 해제와 셀 메뉴 조회 후 바로 첫 행에서 탐색", async
   const filter = work.getByLabel("필터 조건");
   await filter.fill("id < 0");
   await filter.press("Enter");
-  await button(work, "조건 지우고 다시 조회").click();
+  const reset = button(work, "조건 지우고 다시 조회");
   const grid = work.getByRole("grid");
+  await reset.hover();
+  await page.mouse.down();
+  // WebKit can focus the old, empty grid before the click starts the lookup.
+  await expect(reset).toBeFocused();
+  await page.mouse.up();
   await expect(grid).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(selected(work)).toHaveText("2");

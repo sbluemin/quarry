@@ -458,6 +458,17 @@ async fn execute_request(client: &Client, p: &Profile, r: &Request) -> Result<Ou
     match r.action.as_str() {
         "describe" => indexes(&db, &r.object).await,
         "browse" => browse(&collection, r, limit).await,
+        "count" => {
+            let (filter, _) = filter_sort(r)?;
+            let count = collection.count_documents(filter).await?;
+            output.columns.push(Column {
+                name: "row_count".into(),
+                kind: "bigint".into(),
+                ..Default::default()
+            });
+            output.rows.push(vec![json!(count.to_string())]);
+            Ok(output)
+        }
         "insert" | "update" | "delete" => {
             ensure!(writable, "쓰기 권한과 확인이 필요합니다.");
             write(&collection, r).await

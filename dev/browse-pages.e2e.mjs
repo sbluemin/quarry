@@ -268,3 +268,69 @@ test("천 단위로 표시된 큰 금액은 원문과 표시값으로 찾고, �
   await expect(work.getByRole("grid")).toBeFocused();
   await expect(selected(work)).toHaveCount(0);
 });
+
+test("명시적으로 요청한 건수만 계산 · 미적용 초안 제외, 늦은 응답과 취소 무시", async ({
+  page,
+  bridge,
+}) => {
+  const { work } = await openOrders(page, bridge);
+  const invoke = bridge.invoke;
+  const counts = [],
+    releases = [];
+  bridge.invoke = async (cmd, args) => {
+    if (args?.request?.action !== "count") return invoke(cmd, args);
+    counts.push(args.request);
+    const gate =
+      counts.length > 1
+        ? new Promise((resolve) => releases.push(resolve))
+        : undefined;
+    const result = await invoke(cmd, args);
+    await gate;
+    return result;
+  };
+  const filter = work.getByLabel("필터 조건");
+  await filter.fill("id > 101");
+  await filter.press("Enter");
+  await cell(work, "Q-10102").click();
+  await filter.fill("id > 120");
+  const total = work.locator(".page-total");
+  expect(counts).toHaveLength(0);
+  await total.click();
+  await expect(total).toHaveText("총 155행");
+  expect(counts).toEqual([
+    {
+      action: "count",
+      database: "quarry_demo",
+      schema: "",
+      object: "orders",
+      filter: "id > 101",
+    },
+  ]);
+  await expect(filter).toHaveText("id > 120");
+  await expect(selected(work)).toHaveText("Q-10102");
+  await total.click();
+  await expect(total).toHaveText("대기 취소");
+  await total.click();
+  await expect(total).toHaveText("총 155행");
+  releases[0]();
+  await total.click();
+  await expect(total).toHaveText("대기 취소");
+  await filter.press("Enter");
+  await expect(range(work)).toHaveText("1 – 100");
+  await expect(cell(work, "Q-10121")).toBeVisible();
+  releases[1]();
+  await expect(total).toHaveText("전체 행 수");
+  await total.click();
+  await expect.poll(() => releases.length).toBe(3);
+  releases[2]();
+  await expect(total).toHaveText("총 136행");
+  await button(work, "다음 페이지").click();
+  await expect(range(work)).toHaveText("101 – 136");
+  await expect(total).toHaveText("총 136행");
+  expect(counts.map((r) => r.filter)).toEqual([
+    "id > 101",
+    "id > 101",
+    "id > 101",
+    "id > 120",
+  ]);
+});

@@ -107,6 +107,7 @@ import { ChartRows } from "./ChartRows";
 import "./results.css";
 import { PageFind, RunClock } from "./PageFind";
 import { PageRange } from "./PageRange";
+import { PageTotal, type RowTotal } from "./PageTotal";
 import { createAssistCatalog, rememberFields } from "./assist/catalog";
 import { Editor, type EditorHandle } from "./Editor";
 import {
@@ -328,6 +329,7 @@ export function Workspace(props: Props) {
   const [sort, setSort] = useState(t.browse?.sort ?? "");
   const [desc, setDesc] = useState(t.browse?.desc ?? false);
   const [pages, setPages] = useState([{ offset: 0, cursor: "" }]);
+  const [total, setTotal] = useState<RowTotal>();
   const { offset, cursor } = pages.at(-1)!;
   const [rev, setRev] = useState(0);
   const [batch, setOut] = useState<Output>();
@@ -931,6 +933,7 @@ export function Workspace(props: Props) {
               setResumeFocus(restored ? "grid" : "emptySelection");
           }
         }
+        if (!turn) setTotal(undefined);
         lastPage.current = {
           filter,
           pages: loaded,
@@ -2179,6 +2182,19 @@ export function Workspace(props: Props) {
               : count.toLocaleString()}
             행{out.more && !object ? " · 결과 제한" : ""}
           </span>
+          {editingObject &&
+            !isRedis &&
+            !priorPage &&
+            (out.more || offset > 0 || total) && (
+              <PageTotal
+                key={filter}
+                target={t}
+                filter={filter}
+                total={total}
+                report={setTotal}
+                notify={notify}
+              />
+            )}
           {isSql &&
             !object &&
             batch?.affected != null &&

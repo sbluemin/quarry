@@ -50,7 +50,7 @@ impl Default for Profile {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Request {
-    // test, databases, objects, describe, browse, execute, insert, update, delete, removeEntry
+    // test, databases, objects, describe, browse, count, execute, insert, update, delete, removeEntry
     pub action: String,
     pub database: String,
     pub schema: String,

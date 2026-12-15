@@ -333,6 +333,17 @@ main {
 .result-foot .result-count {
   font-weight: 560;
 }
+.result-foot .page-total {
+  font-size: 11.5px;
+  height: 24px;
+  padding-inline: 5px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.page-total svg {
+  width: 13px;
+  height: 13px;
+}
 .result-foot .ell {
   min-width: 0;
 }

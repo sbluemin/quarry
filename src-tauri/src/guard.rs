@@ -103,7 +103,11 @@ pub fn check(p: &Profile, r: &mut Request) -> Result<()> {
             Engine::Redis | Engine::RedisCluster => redis::is_read_query(&r.query),
             _ => sql_read(&p.engine, &r.query),
         },
-        "browse" => {
+        "browse" | "count" => {
+            ensure!(
+                r.action != "count" || !matches!(p.engine, Engine::Redis | Engine::RedisCluster),
+                "Redis에서는 키의 항목 수를 확인하세요."
+            );
             if !r.filter.trim().is_empty()
                 && matches!(
                     p.engine,
@@ -178,5 +182,9 @@ mod tests {
         r.action = "browse".into();
         r.filter = "1=1); DELETE FROM orders; --".into();
         assert!(check(&Profile::default(), &mut r).is_err());
+        r.action = "count".into();
+        assert!(check(&Profile::default(), &mut r).is_err());
+        r.filter = "status = 'paid'".into();
+        assert!(check(&Profile::default(), &mut r).is_ok());
     }
 }

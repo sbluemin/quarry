@@ -161,7 +161,7 @@ async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Re
             // batches must be fully consumed to surface later write errors.
             out = client.query(&r.query, limit, !r.confirmed).await?;
         }
-        "describe" | "browse" | "insert" | "update" | "delete" => {
+        "describe" | "browse" | "count" | "insert" | "update" | "delete" => {
             ensure!(
                 !database.is_empty() && !r.object.is_empty(),
                 "데이터베이스와 테이블을 선택하세요."
@@ -169,6 +169,16 @@ async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Re
             let dialect = C::DIALECT;
             let schema = dialect.schema(database, &r.schema);
             let table = format!("{}.{}", dialect.ident(schema), dialect.ident(&r.object));
+            if r.action == "count" {
+                // Counting is explicit. It needs neither a schema lookup nor
+                // the sort or page bounds used for browsing.
+                let aggregate = match dialect {
+                    Dialect::Mysql => "COUNT(*) AS row_count",
+                    Dialect::SqlServer => "COUNT_BIG(*) AS row_count",
+                };
+                let sql = dialect.filtered(r, &table, aggregate)?;
+                return client.query(&sql, 1, false).await;
+            }
             let Description {
                 columns,
                 keys,
@@ -254,8 +264,7 @@ impl Dialect {
             .join(", ")
     }
 
-    fn select(self, r: &Request, table: &str, cols: &[Column]) -> Result<String> {
-        let fields = self.fields(cols);
+    fn filtered(self, r: &Request, table: &str, fields: &str) -> Result<String> {
         let mut sql = format!("SELECT {fields}\nFROM {table}");
         let filter = r.filter.trim();
         if !filter.is_empty() {
@@ -267,6 +276,11 @@ impl Dialect {
             );
             sql.push_str(&format!("\nWHERE ({filter})"));
         }
+        Ok(sql)
+    }
+
+    fn select(self, r: &Request, table: &str, cols: &[Column]) -> Result<String> {
+        let mut sql = self.filtered(r, table, &self.fields(cols))?;
         let mut order = Vec::new();
         if !r.sort.is_empty() {
             let name = self.ident(&column(cols, &r.sort)?.name);

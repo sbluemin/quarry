@@ -122,6 +122,7 @@ async fn exercise(p: &Profile, r: &mut Request) -> Result<()> {
     assert_eq!(list.documents[0]["order"], 3);
     assert_eq!(list.documents[1]["order"], 2);
     r.offset = 2;
+    assert_eq!(call(p, r, "count").await?.rows[0][0], "3");
     let list = call(p, r, "browse").await?;
     assert!(!list.more);
     assert_eq!(list.documents.len(), 1);

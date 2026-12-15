@@ -63,6 +63,7 @@ export type Action =
   | "databases"
   | "objects"
   | "browse"
+  | "count"
   | "describe"
   | "execute"
   | "insert"

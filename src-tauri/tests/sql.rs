@@ -43,7 +43,9 @@ impl Fixture {
     async fn call(&self, request: Request) -> Result<Output> {
         tokio::time::timeout(
             Duration::from_secs(15),
-            run(&self.profile, PASSWORD, &request),
+            // Keep the driver future off the small test-thread stack when
+            // this helper is nested inside a long, multi-request scenario.
+            Box::pin(run(&self.profile, PASSWORD, &request)),
         )
         .await?
         .with_context(|| format!("{:?} {}", self.profile.engine, request.action))
@@ -104,6 +106,23 @@ impl Fixture {
                 "composite key is not a generated identity"
             );
         }
+        let total = self
+            .call(Request {
+                filter: "part = 2".into(),
+                limit: 1,
+                offset: 99,
+                sort: "amount".into(),
+                ..self.request("count")
+            })
+            .await?;
+        ensure!(total.rows == vec![vec![json!(3)]]);
+        let empty = self
+            .call(Request {
+                filter: "part = 3".into(),
+                ..self.request("count")
+            })
+            .await?;
+        ensure!(empty.rows == vec![vec![json!(0)]]);
         let page = self
             .call(Request {
                 sort: "amount".into(),

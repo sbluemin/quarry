@@ -745,11 +745,15 @@ export function Workspace(props: Props) {
     if (running.current || !ready) return;
     const row = position % limit;
     const start = position - row;
-    if (start !== offset || pageChanged)
+    if (start !== offset || pageChanged) {
+      // Remember the requested destination before awaiting the page. If the
+      // user leaves, focus belongs to the new tab until this one is reopened.
+      focusPart.current = ".grid";
       return run({ ...browseRequest(), offset: start }, undefined, {
         kind: "jump",
         row,
       });
+    }
     if (row >= data.rows.length) return missingPosition(position, list);
     setFind(false);
     setMatch(undefined);

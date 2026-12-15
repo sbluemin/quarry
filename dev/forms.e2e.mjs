@@ -30,6 +30,8 @@ test("연결 설정 · 오류 위치, 포트 복구와 취소 보호", async ({ 
   await button(setup, "MongoDB").click();
   await expect(port).toHaveValue("27017");
   await expect(setup.getByLabel("인증 DB")).toHaveValue("admin");
+  await expect(setup.locator("form")).toHaveAttribute("data-unsaved", "false");
+  await host.fill("db.local");
   await expect(setup.locator("form")).toHaveAttribute("data-unsaved", "true");
   await page.keyboard.press("Escape");
   const discard = dialog(page, "연결 설정 닫기");
@@ -37,6 +39,37 @@ test("연결 설정 · 오류 위치, 포트 복구와 취소 보호", async ({ 
   await expect(port).toHaveValue("27017");
   await button(setup, "취소").click();
   await button(discard, "변경 버리기").click();
+  await expect(setup).toBeHidden();
+});
+
+test("새 연결 · 엔진과 색상 그룹을 한 번씩 거쳐 PostgreSQL 호스트로 이동", async ({
+  page,
+  browserName,
+}) => {
+  await page.goto("/");
+  const key = (value) => page.keyboard.press(value);
+  const next = () => key(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  await button(page, "연결 추가").first().click();
+  const setup = dialog(page, "새 연결");
+  const pg = button(setup, "PostgreSQL");
+  await pg.click();
+  await expect(setup.getByLabel("포트", { exact: true })).toHaveValue("5432");
+  await expect(pg).toBeFocused();
+  await key("ArrowRight");
+  await expect(button(setup, "Redis")).toBeFocused();
+  await expect(pg).toHaveAttribute("aria-pressed", "true");
+  await key("ArrowLeft");
+  await key("Enter");
+  await next();
+  await expect(setup.getByLabel("연결 이름")).toBeFocused();
+  await next();
+  await expect(button(setup, "청록")).toBeFocused();
+  await key("ArrowRight");
+  await expect(button(setup, "파랑")).toHaveAttribute("aria-pressed", "true");
+  await key("ArrowLeft");
+  await next();
+  await expect(setup.getByLabel("호스트", { exact: true })).toBeFocused();
+  await key("Escape");
   await expect(setup).toBeHidden();
 });
 

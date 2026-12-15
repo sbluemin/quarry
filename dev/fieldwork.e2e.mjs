@@ -237,9 +237,15 @@ test("주문 확인 중 새로고침과 구조 왕복 후 마지막 행, 상세 
     expect(await grid.evaluate((el) => el.scrollTop)).toBe(before);
   }
   await button(w, "이전 페이지").click();
-  await expect(cell(w, "Q-10101")).toBeVisible();
-  await expect(w.locator(".current-cell")).toHaveCount(0);
-  await expect(search).toHaveCount(0);
+  // Stepping backwards now continues at the last row of that page in
+  // the same column. Only that row's details should be visible.
+  await expect(w.locator(".current-cell")).toHaveText("Q-10200");
+  await expect(cell(w, "Q-10200")).toBeInViewport();
+  await expect(w.locator(".inspector")).toContainText("Q-10200");
+  await expect(w.locator(".inspector")).not.toContainText("Q-10256");
+  await expect(grid).toBeFocused();
+  await expect(header).toBeVisible();
+  expect((await header.boundingBox()).width).toBe(width);
 });
 
 test("환불액에서 집계에 포함된 9건만 저장하고 재조회 없이 원래 94행으로 이동", async ({

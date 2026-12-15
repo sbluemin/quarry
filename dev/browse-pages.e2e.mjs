@@ -198,6 +198,34 @@ test("가로로 긴 결과 · 고정 열과 생략된 열을 포함해 한 행 �
   await expect(selected(work)).toHaveText("49");
   await expect(selected(work)).toBeInViewport({ ratio: 0.93 });
   await expect(first).toBeInViewport();
+  await page.keyboard.press("Escape");
+
+  // Leave just 23px of cost_47 beyond the frozen id. Its digits should
+  // ellipsize inside that fragment, then be fully revealed on click.
+  const edge = grid.locator('[data-grid-row="1"][data-grid-col="47"]');
+  const frozen = await first.boundingBox();
+  const stop = frozen.x + frozen.width;
+  const rect = await edge.boundingBox();
+  await grid.evaluate(
+    (el, by) => (el.scrollLeft += by),
+    rect.x + rect.width - stop - 23,
+  );
+  await expect
+    .poll(() =>
+      edge.evaluate(
+        (el) =>
+          el.getBoundingClientRect().left +
+          parseFloat(getComputedStyle(el).paddingLeft),
+      ),
+    )
+    .toBeGreaterThanOrEqual(stop - 1);
+  await page.mouse.click(stop + 12, rect.y + rect.height / 2);
+  await expect
+    .poll(async () => (await edge.boundingBox()).x)
+    .toBeGreaterThanOrEqual(stop - 1);
+  await expect(edge).toHaveCSS("padding-left", "10px");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(readClipboard).toBe("49");
 });
 
 test("표 맨 아래에서 연속으로 복사해도 알림이 다음 클릭을 가로채지 않는다", async ({
@@ -568,6 +596,54 @@ test("다른 탭에서 응답을 받아도 이동할 행이 보이고 키보드�
   expect(
     requests.filter((r) => r.object === "orders").map((r) => r.offset),
   ).toEqual([0, 100]);
+});
+
+test("필터에서 행 이동 후 다른 탭에 입력 중이어도 복귀 시 이동한 값을 바로 복사", async ({
+  page,
+  bridge,
+  readClipboard,
+}) => {
+  const { work, requests } = await openOrders(page, bridge);
+  const filter = work.getByLabel("필터 조건");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(readClipboard).toBe("Q-10001");
+  await button(page.locator(".tree"), "customers").click();
+  await cell(work, "김민서").click();
+  await page.keyboard.press("ControlOrMeta+1");
+  await filter.fill("id > 0");
+  await filter.press("Enter");
+  await expect(work.getByText("적용됨")).toBeVisible();
+  await expect(filter).toBeFocused();
+  const invoke = bridge.invoke;
+  const gate = Promise.withResolvers();
+  bridge.invoke = async (cmd, args) => {
+    const response = await invoke(cmd, args);
+    if (args?.request?.offset === 100) await gate.promise;
+    return response;
+  };
+  await button(work, "행으로 이동 · 1 – 100").click();
+  await enterRow(work, 179);
+  try {
+    await page.keyboard.press("ControlOrMeta+2");
+    await filter.fill("name = ");
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.locator(".workspace[hidden] .result-foot b")).toHaveText(
+    "101 – 200",
+  );
+  await expect(filter).toBeFocused();
+  await page.keyboard.insertText("'김민서'");
+  await expect(filter).toHaveText("name = '김민서'");
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(selected(work)).toHaveText("179");
+  await expect(selected(work)).toBeInViewport();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(readClipboard, { timeout: 1500 }).toBe("179");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(readClipboard).toBe("Q-10179");
+  expect(requests.filter((r) => r.offset === 100)).toHaveLength(1);
 });
 
 test("조건 해제와 셀 메뉴 조회 후 바로 첫 행에서 탐색", async ({

@@ -1,5 +1,21 @@
 import { it, expect } from "vitest";
-import { bodyColumns, columnStep, frozenOffsets } from "./resultLayout";
+import {
+  bodyColumns,
+  columnStep,
+  frozenOffsets,
+  edgeInsets,
+} from "./resultLayout";
+
+it("fits numbers between the sticky edge and the scrollbar without touching full cells", () => {
+  const widths = [42, 80, 96, 96, 96];
+  expect([...edgeInsets(widths, 1, 73, 241)]).toEqual([
+    ["--edge-1", "79px 6px"],
+  ]);
+  expect([...edgeInsets(widths, 1, 0, 241)]).toEqual([
+    ["--edge-2", "6px 79px"],
+  ]);
+  expect(edgeInsets(widths, 1, 96, 314).size).toBe(0);
+});
 
 it("windows a wide grid without dropping frozen, focused or partially visible columns", () => {
   const widths = [

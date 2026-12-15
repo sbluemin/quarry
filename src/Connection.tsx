@@ -1,6 +1,6 @@
 import { connectionIssue } from "./connection-error";
 import { credentialStore } from "./platform";
-import { useRef, useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import {
   Check,
   CircleCheck,
@@ -34,6 +34,42 @@ const palette = [
   ["#cc7d15", "주황"],
   ["#60768c", "회색"],
 ];
+// Engine changes also reset credentials, so require explicit activation.
+// Color changes are reversible and can follow the arrow keys immediately.
+function moveChoice(event: KeyboardEvent<HTMLDivElement>, select = false) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const items = Array.from(
+    event.currentTarget.querySelectorAll("button:enabled"),
+  );
+  const index = items.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  const last = items.length - 1;
+  let next;
+  switch (event.key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      next = index === last ? 0 : index + 1;
+      break;
+    case "ArrowLeft":
+    case "ArrowUp":
+      next = index === 0 ? last : index - 1;
+      break;
+    case "Home":
+      next = 0;
+      break;
+    case "End":
+      next = last;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const button = items[next] as HTMLButtonElement;
+  button.focus();
+  if (select) button.click();
+}
+
 const endpointFields = [
   "engine",
   "host",
@@ -76,6 +112,7 @@ export function Connection({
 }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState(initial);
+  const [engineStop, setEngineStop] = useState(initial.engine);
   const [section, setSection] = useState(sectionId);
   const [password, setPassword] = useState("");
   const [clear, setClear] = useState(false);
@@ -106,12 +143,13 @@ export function Connection({
     edit && endpointFields.some((key) => initial[key] !== profile[key]);
   const changesTarget =
     edit && (changed || profile.database !== initial.database);
+  const baseline = edit ? initial : initialProfile(draft.engine);
   const dirty =
     section !== sectionId ||
     !!password ||
     clear ||
     (Object.keys(initial) as (keyof Profile)[]).some(
-      (key) => initial[key] !== draft[key],
+      (key) => baseline[key] !== draft[key],
     );
   // null keeps the existing Keychain entry. An explicit empty string removes it.
   const secret = demo ? null : clear ? "" : password || null;
@@ -131,6 +169,7 @@ export function Connection({
 
   function reset() {
     update(initial);
+    setEngineStop(initial.engine);
     setSection(sectionId);
     setVisible(false);
     setPassword("");
@@ -264,6 +303,11 @@ export function Connection({
                 className="engines"
                 role="group"
                 aria-label="데이터베이스 엔진"
+                onKeyDown={(event) => moveChoice(event)}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget))
+                    setEngineStop(draft.engine);
+                }}
               >
                 {(Object.keys(engines) as Engine[]).map((engine) => (
                   <button
@@ -271,7 +315,12 @@ export function Connection({
                     key={engine}
                     disabled={demo}
                     aria-pressed={draft.engine === engine}
-                    onClick={() => choose(engine)}
+                    tabIndex={engineStop === engine ? 0 : -1}
+                    onFocus={() => setEngineStop(engine)}
+                    onClick={(event) => {
+                      event.currentTarget.focus({ preventScroll: true });
+                      choose(engine);
+                    }}
                   >
                     <Brand engine={engine} size={20} />
                     {engines[engine][0]}
@@ -298,7 +347,12 @@ export function Connection({
                     onChange={(e) => update({ name: e.target.value })}
                   />
                 </label>
-                <div className="colors" role="group" aria-label="연결 색상">
+                <div
+                  className="colors"
+                  role="group"
+                  aria-label="연결 색상"
+                  onKeyDown={(event) => moveChoice(event, true)}
+                >
                   <span>연결 색상</span>
                   <div>
                     {(palette.some(([hex]) => hex === initial.color)
@@ -311,6 +365,7 @@ export function Connection({
                         title={label}
                         key={hex}
                         aria-pressed={draft.color === hex}
+                        tabIndex={draft.color === hex ? 0 : -1}
                         onClick={() => update({ color: hex })}
                         style={{ backgroundColor: hex }}
                       >

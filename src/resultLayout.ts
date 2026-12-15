@@ -44,6 +44,42 @@ export function bodyColumns(
   return keep;
 }
 
+// A frozen column can cover the prefix of a right-aligned amount. Fit the
+// text box to the visible fragment so text-overflow can indicate truncation.
+// The grid tracks and pointer targets keep their full widths.
+export function edgeInsets(
+  widths: number[],
+  frozen: number,
+  scroll: number,
+  viewport: number,
+) {
+  const insets = new Map<string, string>();
+  let x = widths[0];
+  for (let i = 1; i <= frozen; i++) x += widths[i];
+  const start = x + scroll,
+    end = viewport + scroll;
+  for (let i = frozen + 1; i < widths.length && x < end; i++) {
+    const right = x + widths[i];
+    const before = Math.max(0, start - x),
+      after = Math.max(0, right - end);
+    // A deliberately oversized column must still pan across its full text.
+    if (
+      right > start &&
+      widths[i] <= end - start &&
+      (before > 10 || after > 10)
+    ) {
+      const room = widths[i] - before - after;
+      const pad = Math.max(0, Math.min(10, Math.floor((room - 10) / 2)));
+      insets.set(
+        "--edge-" + (i - 1),
+        before + pad + "px " + (after + pad) + "px",
+      );
+    }
+    x = right;
+  }
+  return insets;
+}
+
 // One small record per result, discarded on a new response. Keeping the
 // rendered JSON, inspector and virtualized grids of 32 tabs mounted is costly.
 export function useResultLayouts(batch?: Output) {

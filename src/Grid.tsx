@@ -73,6 +73,7 @@ import {
   type GridLayout,
   type ResultPosition,
   frozenOffsets,
+  edgeInsets,
   bodyColumns,
   columnStep,
 } from "./resultLayout";
@@ -625,10 +626,13 @@ export const Grid = memo(function Grid({
   const indexWidth = Math.max(42, String(start + rows.length).length * 7 + 14);
   // Keep the viewport flexible, but never distribute spare space to the
   // columns. The sticky header and virtual rows share these exact tracks.
-  const widths = [
-    indexWidth,
-    ...defaults.map((w, i) => manual.get(columns[i].name) ?? w),
-  ];
+  const widths = useMemo(
+    () => [
+      indexWidth,
+      ...defaults.map((w, i) => manual.get(columns[i].name) ?? w),
+    ],
+    [indexWidth, defaults, manual, columns],
+  );
   const tableWidth = widths.reduce((sum, width) => sum + width, 0);
   const v = useVirtualizer({
     count: rows.length,
@@ -682,6 +686,30 @@ export const Grid = memo(function Grid({
   const fixed = samePrefix ? Math.min(frozen.length, offsets.length) : 0;
   const fixedWidth = fixed ? offsets[fixed - 1] + widths[fixed] : indexWidth;
   const sticky = offsets.slice(0, fixed).map((left) => ({ left }));
+  // Update only the edge columns on horizontal scroll, without triggering
+  // a React render or measuring each cell. Ignore hidden workspaces.
+  useLayoutEffect(() => {
+    const root = scroller.current;
+    if (!root || !tabActive || tableWidth <= root.clientWidth) return;
+    let last = -1,
+      previous = new Map<string, string>();
+    const sync = () => {
+      if (last === root.scrollLeft || !root.clientWidth) return;
+      last = root.scrollLeft;
+      const next = edgeInsets(widths, fixed, last, root.clientWidth);
+      for (const key of previous.keys())
+        if (!next.has(key)) root.style.removeProperty(key);
+      for (const [key, value] of next)
+        if (previous.get(key) !== value) root.style.setProperty(key, value);
+      previous = next;
+    };
+    sync();
+    root.addEventListener("scroll", sync, { passive: true });
+    return () => {
+      root.removeEventListener("scroll", sync);
+      for (const key of previous.keys()) root.style.removeProperty(key);
+    };
+  }, [widths, fixed, viewport, tabActive, scroller, tableWidth]);
   const wide = columns.length > 32;
   const [left, setLeft] = useState(layout?.x ?? 0);
   function windowAt(root: HTMLDivElement) {
@@ -694,7 +722,14 @@ export const Grid = memo(function Grid({
   const cells = visible.map((i) => ({
     i,
     c: columns[i],
-    style: wide ? { ...sticky[i], gridColumnStart: i + 2 } : sticky[i],
+    style: {
+      ...sticky[i],
+      gridColumnStart: wide ? i + 2 : undefined,
+      paddingInline:
+        i >= fixed && numeric(columns[i].kind)
+          ? "var(--edge-" + i + ", 10px)"
+          : undefined,
+    },
   }));
   function freeze(count: number) {
     setFrozen(columns.slice(0, count).map((c) => c.name));
@@ -1089,6 +1124,7 @@ export const Grid = memo(function Grid({
                 }
               >
                 <button
+                  style={{ paddingInline: "var(--edge-" + i + ", 8px)" }}
                   disabled={!onSort && !rows.length}
                   onClick={(e) => {
                     if (rows.length && (e.shiftKey || !onSort)) selectColumn(i);

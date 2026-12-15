@@ -1,5 +1,6 @@
 import { json } from "@codemirror/lang-json";
-import { MariaSQL, MSSQL, MySQL, sql } from "@codemirror/lang-sql";
+import { sql } from "@codemirror/lang-sql";
+import { sqlDialect } from "./sql";
 import {
   HighlightStyle,
   StreamLanguage,
@@ -186,10 +187,7 @@ export const redisLanguage = StreamLanguage.define({
 export function languageFor(engine: Engine) {
   if (redis(engine)) return redisLanguage;
   if (engine === "mongodb") return json();
-  return sql({
-    dialect:
-      engine === "sqlserver" ? MSSQL : engine === "mariadb" ? MariaSQL : MySQL,
-  });
+  return sql({ dialect: sqlDialect(engine) });
 }
 
 export function queryHighlight(engine: Engine, filter = false): Extension {

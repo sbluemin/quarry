@@ -42,7 +42,7 @@ async fn streamed_export_across_engines() -> Result<()> {
         let progress = Mutex::new(Vec::<u64>::new());
         let report = |count| progress.lock().unwrap().push(count);
         let (request, count) = match p.engine {
-            Engine::Mysql | Engine::Mariadb | Engine::Sqlserver => (
+            Engine::Mysql | Engine::Mariadb | Engine::Sqlserver | Engine::Postgresql => (
                 Request {
                     filter: "status = 'paid' AND channel = 'Web'".into(),
                     sort: "id".into(),
@@ -74,7 +74,7 @@ async fn streamed_export_across_engines() -> Result<()> {
         assert!(csv.starts_with('\u{feff}'));
         assert_eq!(csv.lines().count() as u64, n + 1);
         match p.engine {
-            Engine::Mysql | Engine::Mariadb | Engine::Sqlserver => {
+            Engine::Mysql | Engine::Mariadb | Engine::Sqlserver | Engine::Postgresql => {
                 assert!(
                     rows.iter()
                         .all(|row| row["channel"] == "Web" && row["status"] == "paid")

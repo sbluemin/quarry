@@ -7,11 +7,13 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 
 mod mysql;
+mod postgres;
 mod sqlserver;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Dialect {
     Mysql,
+    Postgres,
     SqlServer,
 }
 
@@ -32,6 +34,13 @@ pub async fn run(p: &Profile, password: &str, r: &Request) -> Result<Output> {
             let mut client =
                 mysql::connect(p, password, database, p.read_only || !r.confirmed).await?;
             dispatch(&mut client, r, database).await
+        }
+        Engine::Postgresql => {
+            let mut client =
+                postgres::connect(p, password, database, p.read_only || !r.confirmed).await?;
+            Box::pin(dispatch(&mut client, r, database))
+                .await
+                .map_err(postgres::diagnostic)
         }
         Engine::Sqlserver => {
             let mut client = sqlserver::connect(p, password, database).await?;
@@ -54,6 +63,15 @@ pub(crate) async fn export(
             let mut client = mysql::connect(p, password, &r.database, true).await?;
             let query = export_query(&mut client, r).await?;
             mysql::export(&mut client, &query, writer).await
+        }
+        Engine::Postgresql => {
+            let mut client = postgres::connect(p, password, &r.database, true).await?;
+            let query = export_query(&mut client, r)
+                .await
+                .map_err(postgres::diagnostic)?;
+            postgres::export(&mut client, &query, writer)
+                .await
+                .map_err(postgres::diagnostic)
         }
         Engine::Sqlserver => {
             let mut client = sqlserver::connect(p, password, &r.database).await?;
@@ -173,7 +191,7 @@ async fn dispatch<C: Session>(client: &mut C, r: &Request, database: &str) -> Re
                 // Counting is explicit. It needs neither a schema lookup nor
                 // the sort or page bounds used for browsing.
                 let aggregate = match dialect {
-                    Dialect::Mysql => "COUNT(*) AS row_count",
+                    Dialect::Mysql | Dialect::Postgres => "COUNT(*) AS row_count",
                     Dialect::SqlServer => "COUNT_BIG(*) AS row_count",
                 };
                 let sql = dialect.filtered(r, &table, aggregate)?;
@@ -245,12 +263,14 @@ impl Dialect {
         match self {
             Self::Mysql => database,
             Self::SqlServer if schema.is_empty() => "dbo",
-            Self::SqlServer => schema,
+            Self::Postgres if schema.is_empty() => "public",
+            Self::SqlServer | Self::Postgres => schema,
         }
     }
 
     fn ident(self, raw: &str) -> String {
         match self {
+            Self::Postgres => format!("\"{}\"", raw.replace('"', "\"\"")),
             Self::Mysql => format!("`{}`", raw.replace('`', "``")),
             Self::SqlServer => format!("[{}]", raw.replace(']', "]]")),
         }
@@ -269,7 +289,8 @@ impl Dialect {
         let filter = r.filter.trim();
         if !filter.is_empty() {
             ensure!(
-                !filter.contains([';', '#', '\0'])
+                !filter.contains([';', '\0'])
+                    && (self == Self::Postgres || !filter.contains('#'))
                     && !filter.contains("--")
                     && !filter.contains("/*"),
                 "필터에 구분자나 주석을 사용할 수 없습니다."
@@ -303,7 +324,7 @@ impl Dialect {
         let mut sql = self.select(r, table, cols)?;
         let offset = r.offset;
         sql.push_str(&match self {
-            Self::Mysql => format!("\nLIMIT {count} OFFSET {offset}"),
+            Self::Mysql | Self::Postgres => format!("\nLIMIT {count} OFFSET {offset}"),
             Self::SqlServer => format!("\nOFFSET {offset} ROWS FETCH NEXT {count} ROWS ONLY"),
         });
         Ok(sql)
@@ -321,6 +342,7 @@ impl Dialect {
             Ok(match self {
                 Self::Mysql => "?".into(),
                 Self::SqlServer => format!("@P{}", params.len()),
+                Self::Postgres => format!("${}", params.len()),
             })
         };
         let mut names = Vec::new();
@@ -415,6 +437,7 @@ impl Dialect {
                 match self {
                     Self::Mysql => format!("{name} = @quarry_key{}", i + 1),
                     Self::SqlServer => format!("{name} = @P{}", i + 1),
+                    Self::Postgres => format!("{name} = ${}", i + 1),
                 }
             })
             .collect::<Vec<_>>()
@@ -422,6 +445,21 @@ impl Dialect {
         let fields = self.fields(cols);
         let sql = match self {
             Self::Mysql => {
+                format!("SELECT {fields} FROM {table} WHERE {predicate} LIMIT 2 FOR UPDATE")
+            }
+            Self::Postgres => {
+                // Compare exactly the text representation returned by browsing,
+                // even for custom types that do not have a Rust binary codec.
+                let fields = cols
+                    .iter()
+                    .map(|c| {
+                        // ::text strips CHAR padding and user-defined casts
+                        // can differ from the type output used by the grid.
+                        let name = self.ident(&c.name);
+                        format!("CASE WHEN {name} IS DISTINCT FROM NULL THEN pg_catalog.format('%s', {name}) END")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 format!("SELECT {fields} FROM {table} WHERE {predicate} LIMIT 2 FOR UPDATE")
             }
             Self::SqlServer => format!(
@@ -496,6 +534,7 @@ impl Param {
     fn parse(c: &Column, value: &Value, dialect: Dialect) -> Result<Self> {
         let text = match value {
             Value::String(s) => s.clone(),
+            Value::Bool(b) if dialect == Dialect::Postgres => b.to_string(),
             Value::Bool(b) => u8::from(*b).to_string(),
             _ => value.to_string(),
         };
@@ -506,7 +545,8 @@ impl Param {
             .unwrap_or_default()
             .to_ascii_lowercase();
         match kind.as_str() {
-            "binary" | "varbinary" | "blob" | "tinyblob" | "mediumblob" | "longblob" | "image" => {
+            "binary" | "varbinary" | "blob" | "tinyblob" | "mediumblob" | "longblob" | "image"
+            | "bytea" => {
                 let hex = text
                     .strip_prefix("0x")
                     .context("이진 데이터는 0x로 시작하는 16진수여야 합니다.")?;
@@ -552,7 +592,15 @@ fn validate_decimal(column: &Column, text: &str) -> Result<()> {
         return Ok(());
     };
     let places: usize = precision.trim().parse()?;
-    let scale: usize = scale.trim().parse()?;
+    let scale: i32 = scale.trim().parse()?;
+    let fractional_places = scale.max(0) as usize;
+    let trailing_zeroes = if scale < 0 {
+        scale.unsigned_abs() as usize
+    } else {
+        0
+    };
+    let leading_zeroes = fractional_places.saturating_sub(places);
+    let integer_places = places.saturating_sub(fractional_places) + trailing_zeroes;
     let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     ensure!(
@@ -562,8 +610,10 @@ fn validate_decimal(column: &Column, text: &str) -> Result<()> {
                 .chain(fraction.bytes())
                 .all(|c| c.is_ascii_digit())
             && !(text.starts_with('-') && column.kind.contains("unsigned"))
-            && whole.trim_start_matches('0').len() <= places.saturating_sub(scale)
-            && fraction.trim_end_matches('0').len() <= scale,
+            && whole.trim_start_matches('0').len() <= integer_places
+            && fraction.trim_end_matches('0').len() <= fractional_places
+            && whole.bytes().rev().take(trailing_zeroes).all(|b| b == b'0')
+            && fraction.bytes().take(leading_zeroes).all(|b| b == b'0'),
         "{} 열은 {} 형식입니다. 정수와 소수 자릿수를 확인하세요.",
         column.name,
         column.kind

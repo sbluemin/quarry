@@ -8,6 +8,7 @@ import { AlertCircle, DatabaseZap, LoaderCircle, X } from "lucide-react";
 import { engines, type Engine } from "./core";
 import mysql from "simple-icons/icons/mysql.svg";
 import maria from "simple-icons/icons/mariadb.svg";
+import postgresql from "simple-icons/icons/postgresql.svg";
 import mongo from "simple-icons/icons/mongodb.svg";
 import redis from "simple-icons/icons/redis.svg";
 
@@ -23,6 +24,7 @@ export function Brand({
   if (engine === "sqlserver") return <DatabaseZap size={size} color={color} />;
   const img = {
     mysql,
+    postgresql,
     mariadb: maria,
     mongodb: mongo,
     redis,

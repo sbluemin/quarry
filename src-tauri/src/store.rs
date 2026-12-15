@@ -51,6 +51,7 @@ fn demos() -> Vec<Profile> {
         (Mysql, "MySQL", 13306, "root"),
         (Mariadb, "MariaDB", 13307, "root"),
         (Sqlserver, "SQL Server", 11433, "sa"),
+        (Postgresql, "PostgreSQL", 15432, "postgres"),
         (Redis, "Redis", 16379, ""),
         (RedisCluster, "Redis Cluster", 17000, ""),
         (Mongodb, "MongoDB", 27018, "root"),
@@ -210,14 +211,14 @@ mod tests {
         let mut s = Store::open(dir.clone()).unwrap();
         s.add_demos().unwrap();
         s.add_demos().unwrap();
-        assert_eq!(s.profiles.len(), 6);
+        assert_eq!(s.profiles.len(), 7);
         let mut p = s.profiles[0].clone();
         assert!(s.password(&p).is_ok());
         p.host = "example.com".into();
         assert!(s.password(&p).is_err());
         assert!(s.save(p, None).is_err());
         s.remove("demo-13306").unwrap();
-        assert_eq!(Store::open(dir.clone()).unwrap().profiles.len(), 5);
+        assert_eq!(Store::open(dir.clone()).unwrap().profiles.len(), 6);
         assert!(!fs::read_to_string(s.path).unwrap().contains("QuarryDev"));
         fs::remove_dir_all(dir).unwrap();
     }

@@ -4,6 +4,11 @@ import { serverMessage } from "./connection-error";
 // A key name can be unrelated to the column it indexes. Only offer a jump
 // when both the name and the exact submitted value identify one input.
 export function duplicateInput(error: string, table: string, patch: Doc) {
+  const pg =
+    /^PostgreSQL 23505 · [^\n]+\nKey \(([^(),\n]+)\)=\((.*)\) already exists\.$/s.exec(
+      error,
+    );
+  if (pg && Object.hasOwn(patch, pg[1]) && patch[pg[1]] === pg[2]) return pg[1];
   const duplicate =
     /^ERROR 1062 \(23000\): Duplicate entry '(.*)' for key '([^']+)'$/s.exec(
       serverMessage(error),
@@ -30,7 +35,9 @@ const widths = new Map([
 // Check the text, never a JS Number. A fixed-point column can silently
 // round on assignment, including converting a non-zero price to zero.
 function decimalError(kind: string, value: string) {
-  const spec = /^(?:decimal|numeric)\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)/i.exec(kind);
+  const spec = /^(?:decimal|numeric)\s*\(\s*(\d+)\s*,\s*(-?\d+)\s*\)/i.exec(
+    kind,
+  );
   if (!spec) return;
   const scale = Number(spec[2]);
   const places = Number(spec[1]) - scale;
@@ -43,10 +50,21 @@ function decimalError(kind: string, value: string) {
       ? "0 이상의 숫자를 입력하세요."
       : "숫자를 입력하세요. 소수점에는 마침표를 사용하세요.";
   const [whole, fraction = ""] = value.replace(/^[+-]?0*/, "").split(".");
-  if (whole.length > places)
+  if (places < 0 && (whole || /[1-9]/.test(fraction.slice(0, -places))))
+    return "절댓값이 0." + "0".repeat(-places - 1) + "1보다 작아야 합니다.";
+  if (whole.length > Math.max(0, places))
     return places === 0
       ? "절댓값이 1보다 작아야 합니다."
       : "정수 부분은 최대 " + places + "자리입니다.";
+  if (scale < 0) {
+    if (/[1-9]/.test(whole.slice(scale) + fraction))
+      return (
+        "끝 " +
+        -scale +
+        "자리가 0인 정수로 입력하세요. 저장하면 값이 반올림될 수 있습니다."
+      );
+    return;
+  }
   if (fraction.replace(/0+$/, "").length > scale)
     return scale === 0
       ? "소수점 없이 입력하세요."
@@ -59,7 +77,9 @@ function inputError(engine: Engine, kind: string, value: string) {
   const type = kind.toLowerCase().split(/[ (]/, 1)[0];
   if (type === "decimal" || type === "numeric")
     return decimalError(kind, value);
-  if (/^(?:binary|varbinary|(?:tiny|medium|long)?blob|image)$/.test(type)) {
+  if (
+    /^(?:binary|varbinary|(?:tiny|medium|long)?blob|image|bytea)$/.test(type)
+  ) {
     if (!/^0x(?:[0-9a-fA-F]{2})*$/.test(value))
       return "0x 뒤에 두 자리씩 16진수로 입력하세요.";
     return;

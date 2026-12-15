@@ -5,6 +5,7 @@ type Diagnostic = {
   identifier?: string;
   line?: number;
   jsonColumn?: number;
+  pgPosition?: number;
   trailingComma?: boolean;
   duplicateField?: string;
 };
@@ -41,6 +42,23 @@ export function diagnostic(raw: string): Diagnostic {
       line: Number(json[2]),
       jsonColumn: Number(json[3]),
       trailingComma,
+    };
+  }
+  const pg = /^PostgreSQL (\w{5}) · ([^\n]+)(?:\nPosition: (\d+))?/.exec(raw);
+  if (pg) {
+    const labels: Record<string, string> = {
+      "23505": "이미 사용 중인 키입니다",
+      "23502": "필수 값이 비어 있습니다",
+      "23503": "외래 키 제약 조건을 확인하세요",
+      "42703": "존재하지 않는 열입니다",
+      "42P01": "객체를 찾을 수 없습니다",
+      "42601": "SQL 문법을 확인하세요",
+    };
+    const label = labels[pg[1]];
+    const name = /"([^"]+)"/.exec(pg[2])?.[1];
+    return {
+      summary: label ? label + (name ? " · " + name : ".") : pg[2],
+      pgPosition: Number(pg[3]) || undefined,
     };
   }
   const mysql = /ERROR \d+ \(\w+\): (.+)/i.exec(raw);
@@ -112,7 +130,25 @@ export function errorRange(raw: string, failed: FailedQuery, current: string) {
   const { source, query, from = 0 } = failed;
   // Edits during a request must not move the user's cursor when it returns.
   if (current !== source || !query || !source.startsWith(query, from)) return;
-  const { identifier, line, jsonColumn, trailingComma } = diagnostic(raw);
+  const { identifier, line, jsonColumn, trailingComma, pgPosition } =
+    diagnostic(raw);
+  if (pgPosition) {
+    // PostgreSQL offsets are 1-based Unicode characters in the submitted
+    // statement. Avoid counting an emoji as two or choosing an earlier match.
+    let offset = 0,
+      n = 1;
+    for (const ch of query) {
+      if (n === pgPosition) break;
+      offset += ch.length;
+      n++;
+    }
+    if (n !== pgPosition) return;
+    const anchor = from + offset;
+    const token = /^(?:"(?:[^"]|"")*"|[\p{L}\p{M}\p{N}_$]+)/u.exec(
+      query.slice(offset),
+    )?.[0];
+    return token ? { anchor, head: anchor + token.length } : { anchor };
+  }
   let start = 0;
   if (line) {
     for (let i = 1; i < line; i++) {

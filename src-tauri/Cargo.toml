@@ -26,7 +26,10 @@ uuid = {version="1",features= ["v4"] }
 url = "2"
 futures-util = "0.3"
 chrono = "0.4"
-# driver's additions below
+tokio-postgres = "0.7.19"
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+bytes = "1"
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust", "native-tls-tls"] }
 tiberius = { version = "0.13", default-features = false, features = ["rustls", "tds73", "chrono"] }
 tokio-util = { version = "0.7", features = ["compat"] }

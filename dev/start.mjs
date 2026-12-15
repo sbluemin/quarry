@@ -12,6 +12,8 @@ const clients = {
     'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot quarry_demo',
   mariadb:
     'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb --default-character-set=utf8mb4 -uroot quarry_demo',
+  postgresql:
+    'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
   sqlserver:
     '/opt/mssql-tools18/bin/sqlcmd -b -C -U sa -P "$MSSQL_SA_PASSWORD"',
   mongodb:

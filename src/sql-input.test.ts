@@ -82,3 +82,18 @@ it("mirrors binary bindings and skips null, unknown and unchanged inputs", () =>
     invalidInput("mysql", [{ name: "__proto__", kind: "int" }], {}),
   ).toBeUndefined();
 });
+
+it("checks PostgreSQL decimal scales outside the usual range and bytea", () => {
+  const check = (kind: string, amount: string) =>
+    invalidInput("postgresql", [{ kind, name: "amount" }], { amount });
+  expect(check("numeric(2,-2)", "9999")).toBeTruthy();
+  expect(check("numeric(2,-2)", "9900")).toBeUndefined();
+  expect(check("numeric(2,4)", "0.0099")).toBeUndefined();
+  expect(check("numeric(2,4)", "0.0100")).toBeTruthy();
+  expect(check("bytea", "0x00ff")).toBeUndefined();
+  expect(check("bytea", "0xabf")).toBeTruthy();
+  const err =
+    'PostgreSQL 23505 · duplicate key value violates unique constraint "products_sku_key"\nKey (sku)=(ABC) already exists.';
+  expect(duplicateInput(err, "products", { sku: "ABC" })).toBe("sku");
+  expect(duplicateInput(err, "products", { sku: "DEF" })).toBeUndefined();
+});

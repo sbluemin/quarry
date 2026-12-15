@@ -7,9 +7,19 @@ pub enum Engine {
     Mysql,
     Mariadb,
     Sqlserver,
+    Postgresql,
     Redis,
     RedisCluster,
     Mongodb,
+}
+
+impl Engine {
+    pub fn is_sql(&self) -> bool {
+        matches!(
+            self,
+            Self::Mysql | Self::Mariadb | Self::Sqlserver | Self::Postgresql
+        )
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]

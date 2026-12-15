@@ -17,6 +17,9 @@ fn syntax(engine: &Engine) -> &'static str {
         Engine::Sqlserver => {
             "T-SQL: SELECT TOP (n) … FROM [dbo].[table], ORDER BY … OFFSET … FETCH; execute DDL/DML. No GO."
         }
+        Engine::Postgresql => {
+            r#"PostgreSQL: SELECT … FROM "schema"."table" LIMIT n OFFSET m, EXPLAIN. Use execute for DDL/DML and RETURNING. Connect to the target database first."#
+        }
         Engine::Mongodb => {
             r#"Command object or EJSON: {"find":"c","filter":{}}, {"aggregate":"c","pipeline":[]}; execute create/createIndexes/insert/update/delete/drop"#
         }
@@ -192,8 +195,8 @@ impl Target<'_> {
             }
             out.objects = out.objects.into_iter().skip(offset).take(limit).collect();
         }
-        let sqlserver = self.profile.engine == Engine::Sqlserver;
-        let fields = if sqlserver {
+        let schemas = matches!(self.profile.engine, Engine::Postgresql | Engine::Sqlserver);
+        let fields = if schemas {
             json!(["name", "kind", "schema"])
         } else {
             json!(["name", "kind"])
@@ -202,7 +205,7 @@ impl Target<'_> {
             .objects
             .into_iter()
             .map(|o| {
-                if sqlserver {
+                if schemas {
                     json!([o.name, o.kind, o.schema])
                 } else {
                     json!([o.name, o.kind])
@@ -221,8 +224,9 @@ impl Target<'_> {
 
     pub(super) async fn describe(&self, a: Args) -> Result<Value> {
         ensure!(
-            a.schema.is_empty() || self.profile.engine == Engine::Sqlserver,
-            "schema is for SQL Server only. Use database for the DB name."
+            a.schema.is_empty()
+                || matches!(self.profile.engine, Engine::Postgresql | Engine::Sqlserver),
+            "schema applies to SQL Server and PostgreSQL. Use database for the DB name."
         );
         let mut data = json!({});
         let mut successful = false;

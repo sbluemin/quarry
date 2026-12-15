@@ -135,7 +135,7 @@ fn discover_and_list_saved_connections() -> Result<()> {
     }
     let catalog = client.call("list_databases", json!({"offline":true}))?;
     let connections = catalog["connections"].as_array().unwrap();
-    assert_eq!(connections.len(), 6);
+    assert_eq!(connections.len(), 7);
     for p in &client.store.profiles {
         let item = connections.iter().find(|c| c["id"] == p.id).unwrap();
         assert_eq!(item["name"], p.name);

@@ -37,7 +37,7 @@ pub(super) fn definitions() -> &'static Value {
             tool(
                 "describe",
                 "Inspect up to 12 objects together. SQL columns and PK, MongoDB sampled fields and indexes, Redis type/size/TTL.",
-                json!({"connection":connection,"database":database,"schema":{"type":"string","description":"SQL Server only, defaults to dbo"},"objects":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"string","minLength":1}}}),
+                json!({"connection":connection,"database":database,"schema":{"type":"string","description":"SQL Server (dbo) or PostgreSQL (public)"},"objects":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"string","minLength":1}}}),
                 &["connection", "objects"]
             ),
             tool(

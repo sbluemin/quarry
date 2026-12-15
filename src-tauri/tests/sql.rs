@@ -62,6 +62,7 @@ impl Fixture {
 
     async fn verify(&self) -> Result<()> {
         let is_ms = self.profile.engine == Engine::Sqlserver;
+        let pg = self.profile.engine == Engine::Postgresql;
         let objects = self.call(self.request("objects")).await?.objects;
         ensure!(
             objects
@@ -216,10 +217,13 @@ impl Fixture {
         let out = self
             .console("SELECT 1 AS value_a; SELECT 2 AS value_b;".into())
             .await?;
-        ensure!(out.rows == vec![vec![json!(1)]] && out.columns[0].name == "value_a");
+        // A PostgreSQL simple-query batch has column names and text values,
+        // with no type information. Never guess types from a string's content.
+        let scalar = |n: i32| if pg { json!(n.to_string()) } else { json!(n) };
+        ensure!(out.rows == vec![vec![scalar(1)]] && out.columns[0].name == "value_a");
         ensure!(out.extra_results.len() == 1 && out.message.is_empty());
         let second = &out.extra_results[0];
-        ensure!(second.rows == vec![vec![json!(2)]] && second.columns[0].name == "value_b");
+        ensure!(second.rows == vec![vec![scalar(2)]] && second.columns[0].name == "value_b");
         let batch = self
             .call(Request {
                 confirmed: true,
@@ -243,8 +247,8 @@ impl Fixture {
                 self.name
             ))
             .await?;
-        ensure!(mixed.rows == vec![vec![json!(3)]] && mixed.extra_results.len() == 1);
-        ensure!(mixed.extra_results[0].rows == vec![vec![json!(4)]]);
+        ensure!(mixed.rows == vec![vec![scalar(3)]] && mixed.extra_results.len() == 1);
+        ensure!(mixed.extra_results[0].rows == vec![vec![scalar(4)]]);
         ensure!(mixed.affected == if is_ms { None } else { Some(2) });
         let failed = self.console("SELECT 1; SELECT missing_col;".into()).await;
         ensure!(
@@ -270,6 +274,19 @@ impl Fixture {
                         json!("4"),
                         json!("2024-04-22 13:45:20.007"),
                         json!("2024-04-22 13:45:20.1234567")
+                    ],
+                "{out:?}"
+            );
+        } else if pg {
+            let out=self.console("SELECT 9007199254740993::bigint, -12.3400::numeric(12,4), true, ARRAY[1,2], '0007'::text".into()).await?;
+            ensure!(
+                out.rows[0]
+                    == vec![
+                        json!("9007199254740993"),
+                        json!("-12.3400"),
+                        json!(true),
+                        json!("{1,2}"),
+                        json!("0007")
                     ],
                 "{out:?}"
             );
@@ -377,19 +394,34 @@ impl Fixture {
 
 async fn exercise(engine: Engine, port: u16) -> Result<()> {
     let is_ms = engine == Engine::Sqlserver;
+    let pg = engine == Engine::Postgresql;
     let fixture = Fixture {
         profile: Profile {
-            tls: !matches!(engine, Engine::Mariadb),
-            trust_cert: !matches!(engine, Engine::Mariadb),
+            tls: matches!(engine, Engine::Mysql | Engine::Sqlserver),
+            trust_cert: matches!(engine, Engine::Mysql | Engine::Sqlserver),
             engine,
             port,
-            username: if is_ms { "sa" } else { "root" }.into(),
+            username: if pg {
+                "postgres"
+            } else if is_ms {
+                "sa"
+            } else {
+                "root"
+            }
+            .into(),
             database: DATABASE.into(),
             read_only: false,
             ..Default::default()
         },
         name: format!("quarry_test_{}", Uuid::new_v4().simple()),
-        schema: if is_ms { "dbo" } else { "" }.into(),
+        schema: if pg {
+            "public"
+        } else if is_ms {
+            "dbo"
+        } else {
+            ""
+        }
+        .into(),
     };
     ensure!(
         !fixture
@@ -406,20 +438,28 @@ async fn exercise(engine: Engine, port: u16) -> Result<()> {
             .iter()
             .any(|o| o.name == DATABASE)
     );
-    let note_type = if is_ms {
+    let raw = if pg { "bytea" } else { "varbinary(8)" };
+    let note_type = if pg {
+        "varchar(255)"
+    } else if is_ms {
         "nvarchar(255)"
     } else {
         "varchar(255) CHARACTER SET utf8mb4"
     };
-    let computed = if is_ms {
+    let computed = if pg {
+        "int GENERATED ALWAYS AS (part + 1) STORED"
+    } else if is_ms {
         "AS (part + 1)"
     } else {
         "int AS (part + 1) STORED"
     };
-    fixture.console(format!(
-        "CREATE TABLE {} (id bigint NOT NULL, part int NOT NULL, note {note_type} NULL,
-         amount decimal(12,2), raw_bytes varbinary(8), computed_part {computed}, PRIMARY KEY (id,part))", fixture.name
-    )).await?;
+    fixture
+        .console(format!(
+            "CREATE TABLE {} (id bigint NOT NULL, part int NOT NULL, note {note_type} NULL,
+         amount decimal(12,2), raw_bytes {raw}, computed_part {computed}, PRIMARY KEY (id,part))",
+            fixture.name
+        ))
+        .await?;
     let verified = async {
         fixture.verify().await?;
         fixture.references().await
@@ -429,12 +469,20 @@ async fn exercise(engine: Engine, port: u16) -> Result<()> {
         .console(format!("DROP TABLE {}", fixture.name))
         .await?;
     verified?;
-    let identity = if is_ms {
+    let identity = if pg {
+        "GENERATED BY DEFAULT AS IDENTITY"
+    } else if is_ms {
         "IDENTITY(1,1)"
     } else {
         "AUTO_INCREMENT"
     };
-    let timestamp = if is_ms { "datetime2(3)" } else { "datetime(3)" };
+    let timestamp = if pg {
+        "timestamp(3)"
+    } else if is_ms {
+        "datetime2(3)"
+    } else {
+        "datetime(3)"
+    };
     fixture.console(format!(
         "CREATE TABLE {} (id int {identity} PRIMARY KEY, name {note_type}, started {timestamp}, ratio float)", fixture.name
     )).await?;
@@ -464,6 +512,12 @@ async fn sqlserver() -> Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "requires dev Docker stack"]
+async fn postgresql() -> Result<()> {
+    exercise(Engine::Postgresql, 15432).await
+}
+
+#[tokio::test]
 #[ignore = "requires seeded dev Docker stack"]
 async fn demo_profiles_through_dispatch() -> Result<()> {
     use dbtool_lib::{dispatch, store::Store};
@@ -471,7 +525,7 @@ async fn demo_profiles_through_dispatch() -> Result<()> {
     let mut store = Store::open(dir.clone())?;
     store.add_demos()?;
     std::fs::remove_dir_all(dir)?;
-    for id in ["demo-13306", "demo-13307", "demo-11433"] {
+    for id in ["demo-13306", "demo-13307", "demo-11433", "demo-15432"] {
         let p = store.find(id)?;
         let secret = store.password(p)?;
         let out = dispatch(
@@ -501,4 +555,71 @@ async fn demo_profiles_through_dispatch() -> Result<()> {
         ensure!(out.rows[0][0].is_number());
     }
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires dev Docker stack"]
+async fn postgresql_schema_types_and_returning() -> Result<()> {
+    let f = Fixture {
+        name: "Mixed \"Name".to_owned(),
+        schema: format!("판매 {}", Uuid::new_v4().simple()),
+        profile: Profile {
+            engine: Engine::Postgresql,
+            port: 15432,
+            username: "postgres".into(),
+            database: DATABASE.into(),
+            read_only: false,
+            ..Default::default()
+        },
+    };
+    let schema = format!("\"{}\"", f.schema);
+    let table = format!(r#"{schema}."Mixed ""Name""#);
+    f.console(format!("CREATE SCHEMA {schema}")).await?;
+    let result:Result<()> = async {
+        f.console(format!(r#"CREATE TYPE {schema}.state AS ENUM ('ok','next');
+        CREATE TABLE {table} (
+          id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          ref uuid UNIQUE DEFAULT gen_random_uuid(),
+          active boolean NOT NULL, tags text[], payload jsonb, n numeric(3,-2), ratio numeric(3,5),
+          stage {schema}.state DEFAULT 'ok', stamp timestamptz DEFAULT CURRENT_TIMESTAMP, region char(3), bin bytea,
+          "이름" text, large numeric(36,6), parent integer REFERENCES public.orders(id)
+        );
+        CREATE VIEW {schema}.summary AS SELECT "이름" FROM {table}"#)).await?;
+        let objects=f.call(f.request("objects")).await?.objects;
+        ensure!(objects.iter().any(|o|o.name==f.name && o.schema==f.schema));
+        ensure!(objects.iter().any(|o|o.name=="summary" && o.schema==f.schema && o.kind=="view"));
+        let insert= Request {
+            data:json!({"active":true,"tags":"{a,b}","payload":r#"{"zone":"서울","large":9007199254740993}"#,
+              "n":"12300","ratio":"0.00123","region":"A","bin":"0x00AAFF","이름":"O'Brien $1; 📦",
+              "parent":1,"large":"-12345678901234567890.123400"}),
+            confirmed:true,..f.request("insert")
+        };
+        for (field,v) in [("n","12301"),("ratio","0.03123")] {
+            let mut r=insert.clone();r.data[field]=json!(v);
+            ensure!(f.call(r).await.is_err(),"lossy rounding accepted for {field}");
+        }
+        let created=f.call(insert).await?;
+        ensure!(created.inserted_key==Some(json!({"id":"1"})));
+        let read= Request{filter:"active AND payload #>> '{zone}' = '서울' AND \"이름\" ILIKE 'o%'".into(),..f.request("browse")};
+        let page=f.call(read).await?;
+        ensure!(page.rows.len()==1&&page.foreign_keys.iter().any(|k| k.schema=="public"&&k.table=="orders"));
+        let before=snapshot(&page,0);
+        ensure!(before["active"]==true&&before["tags"]=="{a,b}"&&before["ratio"]=="0.00123"&&before["n"]=="12300"&&before["bin"]=="0x00AAFF"&&before["large"]=="-12345678901234567890.123400","{before}");
+        ensure!(before["payload"].as_str().unwrap().contains("9007199254740993"));
+        f.call(Request{key:json!({"id":"1"}),original:before,confirmed:true,data:json!({"active":"false","stage":"next","payload":null}),..f.request("update")}).await?;
+        let after=snapshot(&f.call(f.request("browse")).await?,0);
+        ensure!(after["active"]==false && after["stage"]=="next" && after["payload"].is_null());
+        let grid=f.console(format!("UPDATE {table} SET stage='ok' RETURNING id,active,large,bin")).await?;
+        ensure!(grid.rows[0]==[json!(1),json!(false),json!("-12345678901234567890.123400"),json!("0x00AAFF")]);
+        let batch=f.console("SELECT '001' AS v; SELECT '0012.00' AS v;".into()).await?;
+        ensure!(batch.rows[0][0]=="001" && batch.extra_results[0].rows[0][0]=="0012.00");
+        let mut read_only=f.profile.clone();
+        read_only.read_only=true;
+        let write=Request{confirmed:true,query:format!("DELETE FROM {table}"),..f.request("execute")};
+        ensure!(run(&read_only,PASSWORD,&write).await.is_err());
+        ensure!(f.call(f.request("browse")).await?.rows.len()==1);
+        Ok(())
+    }.await;
+    f.console(format!("DROP SCHEMA {schema} CASCADE")).await?;
+    result
 }

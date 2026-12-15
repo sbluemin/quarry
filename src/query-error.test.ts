@@ -95,3 +95,14 @@ it("skips same-named literal text and partial matches inside SQL tokens", () => 
     head: anchor + 1,
   });
 });
+
+it("targets the PostgreSQL position in Unicode characters inside an executed fragment", () => {
+  const sql = "SELECT '📦배송', miss FROM orders";
+  const source = "SELECT 1;\n" + sql;
+  const failed = { source, from: source.indexOf(sql), query: sql };
+  const pg = 'PostgreSQL 42703 · column "miss" does not exist\nPosition: 15';
+  const anchor = source.indexOf("miss");
+  expect(diagnostic(pg).summary).toContain("miss");
+  expect(errorRange(pg, failed, source)).toEqual({ anchor, head: anchor + 4 });
+  expect(errorRange(pg, failed, source + ";")).toBeUndefined();
+});

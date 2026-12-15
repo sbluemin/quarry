@@ -1284,7 +1284,7 @@ function App() {
             </div>
             <p>
               연결 정보는 이 기기에, 비밀번호는 {credentialStore}에 저장합니다.
-              데모는 소스 코드와 Docker가 필요하며 로컬 연결 6개를 추가하고
+              데모는 소스 코드와 Docker가 필요하며 로컬 연결 7개를 추가하고
               MySQL의 orders를 엽니다.
             </p>
           </section>

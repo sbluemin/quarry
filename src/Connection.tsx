@@ -160,7 +160,7 @@ export function Connection({
       engine,
       port: defaults.port,
       database: defaults.database,
-      username: "",
+      username: defaults.username,
       authSource: defaults.authSource,
       tls: defaults.tls,
       trustCert: false,

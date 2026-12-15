@@ -396,7 +396,7 @@ for (const action of ["databases", "objects"]) {
       await page.setViewportSize({ width: 1024, height: 680 });
       await page.goto("/");
       const tree = page.locator(".source-tree");
-      // Make the six existing demo connections scroll, including at the minimum window height.
+      // Make the existing demo connections scroll, including at the minimum window height.
       await tree.evaluate((el) => (el.style.maxHeight = "160px"));
       const btn = (name) => tree.getByRole("button", { name, exact: true });
       const parent = action === "databases";

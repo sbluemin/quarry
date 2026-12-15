@@ -101,7 +101,7 @@ test("섹션 · 사용자 지정 순서, 접힘, 검색, 편집 및 삭제는 �
     await btn(dlg(page), "섹션 삭제").click();
   }
   await expect(groups(page)).toHaveCount(0);
-  await expect(page.locator(".source:visible")).toHaveCount(6);
+  await expect(page.locator(".source:visible")).toHaveCount(7);
   expect(calls).toEqual([]);
   expect(await bridge.invoke("profiles")).toEqual(profiles);
 });

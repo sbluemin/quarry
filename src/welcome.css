@@ -73,10 +73,11 @@
 }
 .home-engines {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 8px;
 }
 .home-engines button {
+  grid-column: span 3;
   height: 48px;
   padding-inline: 13px 9px;
   justify-content: flex-start;
@@ -86,6 +87,9 @@
   color: var(--ink);
   background: var(--widget);
   border-color: var(--line);
+}
+.home-engines button:nth-child(n + 5) {
+  grid-column: span 4;
 }
 .home-engines button:is(:hover, :focus-visible) {
   background: var(--list-hover);
@@ -229,10 +233,20 @@ button.demo-help {
 .home-content footer {
   margin: 16px 0 0 -7px;
 }
-@container (max-width: 570px) {
-  .home-engines {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@container (max-width: 710px) {
+  .home-engines .lucide-chevron-right {
+    display: none;
   }
+}
+@container (max-width: 610px) {
+  .home-engines button:nth-child(n) {
+    grid-column: span 6;
+  }
+  .home-engines button:last-child {
+    grid-column: span 12;
+  }
+}
+@container (max-width: 570px) {
   .home-content header {
     margin-bottom: 20px;
   }

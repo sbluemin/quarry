@@ -185,12 +185,7 @@ impl Target<'_> {
             limit: a.limit.unwrap_or(25),
             ..Default::default()
         };
-        if write
-            && matches!(
-                self.profile.engine,
-                Engine::Mysql | Engine::Mariadb | Engine::Sqlserver
-            )
-        {
+        if write && self.profile.engine.is_sql() {
             ensure!(
                 a.allow_batch || crate::guard::single_sql(&self.profile.engine, &request.query),
                 "Not executed. Could not verify a single SQL statement. Split the SQL, or use allowBatch only for explicitly authorized batch/native syntax. Partial commits possible."

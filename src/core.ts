@@ -5,6 +5,7 @@ export const engines = {
   mysql: ["MySQL", 3306, "#167da8"],
   mariadb: ["MariaDB", 3306, "#405b78"],
   sqlserver: ["SQL Server", 1433, "#ba4549"],
+  postgresql: ["PostgreSQL", 5432, "#336791"],
   redis: ["Redis", 6379, "#de4437"],
   redisCluster: ["Redis Cluster", 6379, "#de4437"],
   mongodb: ["MongoDB", 27017, "#1c9b58"],
@@ -33,8 +34,8 @@ export function initialProfile(engine: Engine = "mysql"): Profile {
     name: "",
     host: "127.0.0.1",
     port: engines[engine][1],
-    username: "",
-    database: redis(engine) ? "0" : "",
+    username: engine === "postgresql" ? "postgres" : "",
+    database: redis(engine) ? "0" : engine === "postgresql" ? "postgres" : "",
     tls: engine === "sqlserver",
     trustCert: false,
     authSource: "admin",
@@ -297,14 +298,15 @@ export async function copy(
 
 function identifier(engine: Engine, name: string) {
   const ms = engine === "sqlserver";
-  const close = ms ? "]" : String.fromCharCode(96);
+  const close = ms ? "]" : engine === "postgresql" ? '"' : "`";
   return (ms ? "[" : close) + name.replaceAll(close, close + close) + close;
 }
 
 export function qualifiedName(engine: Engine, db: string, object: DbObject) {
   if (redis(engine)) return object.name;
   if (engine === "mongodb") return db ? db + "." + object.name : object.name;
-  const parts = db ? [db] : [];
+  const parts = db && engine !== "postgresql" ? [db] : [];
+  if (engine === "postgresql") parts.push(object.schema || "public");
   if (engine === "sqlserver") parts.push(object.schema || "dbo");
   return [...parts, object.name]
     .map((part) => identifier(engine, part))
@@ -366,7 +368,8 @@ export function equality(
 export function sqlLiteral(engine: Engine, v: unknown): string | null {
   if (!sql(engine)) return null;
   if (typeof v === "number" && Number.isFinite(v)) return String(v);
-  if (typeof v === "boolean") return String(Number(v));
+  if (typeof v === "boolean")
+    return engine === "postgresql" ? (v ? "TRUE" : "FALSE") : String(Number(v));
   if (
     typeof v !== "string" ||
     /[\\\0\n\r;#]|--|\/\*/.test(v) ||

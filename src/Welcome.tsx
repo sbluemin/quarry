@@ -60,7 +60,7 @@ export function DemoGuide({ close }: { close: () => void }) {
         </p>
         <pre ref={code}>{commands}</pre>
         <p>
-          준비가 끝나면 Quarry에서 데모를 여세요. 연결 6개를 추가하고 MySQL의{" "}
+          준비가 끝나면 Quarry에서 데모를 여세요. 연결 7개를 추가하고 MySQL의{" "}
           <code>quarry_demo.orders</code>를 엽니다.
         </p>
         <small>
@@ -171,12 +171,12 @@ export function Welcome({
                 <p>
                   소스 코드와 Docker가 필요합니다.
                   <br />
-                  연결 6개를 추가하고 MySQL의 <code>orders</code>를 엽니다.
+                  연결 7개를 추가하고 MySQL의 <code>orders</code>를 엽니다.
                 </p>
               </div>
               <button
                 onClick={demo}
-                title="데모 연결 6개를 등록하고 MySQL 주문 표 열기"
+                title="데모 연결 7개를 등록하고 MySQL 주문 표 열기"
               >
                 로컬 Docker 데모 열기
               </button>

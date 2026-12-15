@@ -29,7 +29,7 @@ pub(super) fn compact(
         let (key, mut rows) = if mongo {
             ("documents", out.documents)
         } else {
-            if matches!(engine, Engine::Mysql | Engine::Mariadb | Engine::Sqlserver) {
+            if engine.is_sql() {
                 // SQL SUM over integers can have DECIMAL scale 0 in MySQL.
                 // Normalize only exact, safely representable whole numbers.
                 for (i, col) in out.columns.iter().enumerate() {

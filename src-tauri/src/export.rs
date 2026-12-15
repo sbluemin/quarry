@@ -43,12 +43,7 @@ pub async fn save(
     request.cursor.clear();
     request.offset = 0;
     request.limit = 256;
-    if request.action == "execute"
-        && matches!(
-            profile.engine,
-            Engine::Mysql | Engine::Mariadb | Engine::Sqlserver
-        )
-    {
+    if request.action == "execute" && profile.engine.is_sql() {
         ensure!(request.query.len() <= 2_000_000, "쿼리가 너무 깁니다.");
         ensure!(
             guard::single_sql(&profile.engine, &request.query),
@@ -66,7 +61,7 @@ pub async fn save(
     let mut writer =
         Writer::new(file, format, dir, read.engine == Engine::Mongodb, progress).await?;
     let result = match read.engine {
-        Engine::Mysql | Engine::Mariadb | Engine::Sqlserver => {
+        Engine::Mysql | Engine::Mariadb | Engine::Sqlserver | Engine::Postgresql => {
             sql::export(&read, password, &request, &mut writer).await
         }
         Engine::Mongodb => mongo::export(&read, password, &request, &mut writer).await,

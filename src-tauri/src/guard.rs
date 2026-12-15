@@ -7,15 +7,15 @@ use crate::{
 use anyhow::{Result, bail, ensure};
 use sqlparser::{
     ast::Statement,
-    dialect::{Dialect, MsSqlDialect, MySqlDialect},
+    dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect},
     parser::Parser,
 };
 
 fn dialect(engine: &Engine) -> &'static dyn Dialect {
-    if *engine == Engine::Sqlserver {
-        &MsSqlDialect {}
-    } else {
-        &MySqlDialect {}
+    match engine {
+        Engine::Sqlserver => &MsSqlDialect {},
+        Engine::Postgresql => &PostgreSqlDialect {},
+        _ => &MySqlDialect {},
     }
 }
 
@@ -35,6 +35,7 @@ fn sql_read(engine: &Engine, sql: &str) -> bool {
     };
     match stmts.as_slice() {
         [Statement::Query(_)] => {}
+        [Statement::ShowVariable { .. }] if *engine == Engine::Postgresql => {}
         [
             Statement::ShowColumns { .. }
             | Statement::ShowTables { .. }
@@ -80,6 +81,7 @@ fn sql_read(engine: &Engine, sql: &str) -> bool {
                     | "OPENROWSET"
                     | "OPENQUERY"
                     | "NEXTVAL"
+                    | "SETVAL"
                     | "GET_LOCK"
                     | "RELEASE_LOCK"
                     | "LOAD_FILE"
@@ -108,12 +110,7 @@ pub fn check(p: &Profile, r: &mut Request) -> Result<()> {
                 r.action != "count" || !matches!(p.engine, Engine::Redis | Engine::RedisCluster),
                 "Redis에서는 키의 항목 수를 확인하세요."
             );
-            if !r.filter.trim().is_empty()
-                && matches!(
-                    p.engine,
-                    Engine::Mysql | Engine::Mariadb | Engine::Sqlserver
-                )
-            {
+            if !r.filter.trim().is_empty() && p.engine.is_sql() {
                 ensure!(
                     sql_read(&p.engine, &format!("SELECT * FROM t WHERE ({})", r.filter)),
                     "안전한 WHERE 조건만 사용할 수 있습니다. 복잡한 식은 콘솔을 이용하세요."
@@ -153,7 +150,12 @@ mod tests {
             assert!(sql_read(&Engine::Mysql, raw), "{raw}");
         }
         assert!(!sql_read(&Engine::Sqlserver, "SELECT NEXT VALUE FOR seq"));
-        for engine in [Engine::Sqlserver, Engine::Mysql, Engine::Mariadb] {
+        for engine in [
+            Engine::Sqlserver,
+            Engine::Mysql,
+            Engine::Mariadb,
+            Engine::Postgresql,
+        ] {
             assert!(sql_read(&engine, "SELECT 1 AS x;"));
             assert!(sql_read(
                 &engine,
@@ -171,6 +173,28 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn postgres_read_sql_checks_nested_writes_and_sequences() {
+        let pg = Engine::Postgresql;
+        for raw in [
+            "SHOW search_path",
+            "SELECT data #>> '{billing,zip}' FROM orders WHERE name ILIKE 'a%'",
+            "WITH t AS (SELECT 1 AS i) SELECT i::text FROM t",
+            "SELECT $$semicolon ; in text$$",
+        ] {
+            assert!(sql_read(&pg, raw), "{raw}");
+        }
+        for raw in [
+            "SELECT setval('orders_seq', 1)",
+            "SELECT nextval('orders_seq')",
+            "WITH t AS (DELETE FROM orders RETURNING id) SELECT * FROM t",
+            "WITH t AS (UPDATE orders SET n = 1 RETURNING id) SELECT * FROM t",
+            "SELECT * FROM orders FOR UPDATE",
+        ] {
+            assert!(!sql_read(&pg, raw), "{raw}");
+        }
+    }
+
     #[test]
     fn read_only_cannot_be_overridden() {
         let mut r = Request {

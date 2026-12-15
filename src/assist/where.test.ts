@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { CompletionContext } from "@codemirror/autocomplete";
-import { MariaSQL, MSSQL, MySQL } from "@codemirror/lang-sql";
+import { sqlDialect } from "./sql";
 import { EditorState, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { whereAssist } from "./where";
@@ -13,11 +13,16 @@ const columns = [
   { name: "배송 주소", kind: "text" },
 ];
 
-describe.each(["mysql", "mariadb", "sqlserver"] as const)(
+describe.each(["mysql", "mariadb", "sqlserver", "postgresql"] as const)(
   "%s WHERE assist",
   (engine) => {
-    const dialect =
-      engine === "sqlserver" ? MSSQL : engine === "mariadb" ? MariaSQL : MySQL;
+    const dialect = sqlDialect(engine);
+    const quote = (text: string) =>
+      engine === "sqlserver"
+        ? "[" + text + "]"
+        : engine === "postgresql"
+          ? '"' + text + '"'
+          : "`" + text + "`";
     const assist = whereAssist(engine, columns);
     async function complete(marked: string, explicit = false) {
       const pos = marked.indexOf("|");
@@ -47,18 +52,21 @@ describe.each(["mysql", "mariadb", "sqlserver"] as const)(
       return { options, insert, labels: options.map((o) => o.label) };
     }
 
+    it("suggests ILIKE in PostgreSQL filters", async () => {
+      const list = await complete("order_id I|", true);
+      expect(list.labels.includes("ILIKE")).toBe(engine === "postgresql");
+    });
+
     it("scopes suggestions to the grid and replaces a whole, possibly quoted name", async () => {
       const list = await complete("|", true);
       expect(list.labels).toEqual(columns.map((c) => c.name));
       expect(list.options[0].detail).toBe("int · PK");
-      expect(list.insert("order")).toBe(
-        engine === "sqlserver" ? "[order]" : "`order`",
-      );
-      const quoted = engine === "sqlserver" ? "[배송|]" : "`배송|`";
+      expect(list.insert("order")).toBe(quote("order"));
+      const quoted = quote("배송|");
       expect((await complete(quoted)).insert("배송 주소")).toBe(
-        engine === "sqlserver" ? "[배송 주소]" : "`배송 주소`",
+        quote("배송 주소"),
       );
-      const middle = engine === "sqlserver" ? "[배송| 주소]" : "`배송| 주소`";
+      const middle = quote("배송| 주소");
       expect((await complete(middle)).insert("배송 주소")).toBe(
         middle.replace("|", ""),
       );

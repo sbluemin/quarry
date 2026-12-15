@@ -2,7 +2,7 @@ import type { Completion, CompletionSource } from "@codemirror/autocomplete";
 import type { Column, Engine } from "../core";
 import { sqlCursor, sqlFunctions, sqlIdentifiers, sqlOptions } from "./sql";
 
-const predicates = [
+const commonPredicates = [
   "=",
   "<>",
   ">",
@@ -18,7 +18,7 @@ const predicates = [
   "NOT BETWEEN",
   "NOT LIKE",
 ];
-const negative = ["IN", "BETWEEN", "LIKE"];
+const commonNegative = ["IN", "BETWEEN", "LIKE"];
 const conjunctions = ["AND", "OR"];
 const descriptions: Record<string, string> = {
   "=": "같음",
@@ -34,11 +34,13 @@ const descriptions: Record<string, string> = {
   BETWEEN: "범위 안",
   "NOT BETWEEN": "범위 밖",
   LIKE: "패턴과 일치",
+  ILIKE: "대소문자 구분 없이 일치",
+  "NOT ILIKE": "대소문자 구분 없이 불일치",
   "NOT LIKE": "패턴과 불일치",
   AND: "두 조건 모두 충족",
   OR: "한 조건 이상 충족",
 };
-const isValue = /^(LIKE|BETWEEN|IN)$/;
+const isValue = /^(I?LIKE|BETWEEN|IN)$/;
 const beginsCondition = /^(AND|OR|\()$/;
 
 // The table is implicit in a filter. Use only the columns already available
@@ -47,7 +49,12 @@ export function whereAssist(
   engine: Engine,
   columns: Column[],
 ): CompletionSource {
-  const { ident, server } = sqlIdentifiers(engine);
+  const { ident } = sqlIdentifiers(engine);
+  const postgres = engine === "postgresql";
+  const predicates = postgres
+    ? [...commonPredicates, "ILIKE", "NOT ILIKE"]
+    : commonPredicates;
+  const negative = postgres ? [...commonNegative, "ILIKE"] : commonNegative;
   const fields = (quote?: string) =>
     columns.map((column): Completion => ({
       label: column.name,
@@ -59,7 +66,7 @@ export function whereAssist(
       apply: ident(column.name, quote),
     }));
   const names = fields();
-  const expressions = names.concat(sqlFunctions(server));
+  const expressions = names.concat(sqlFunctions(engine));
 
   return (context) => {
     const cursor = sqlCursor(context);

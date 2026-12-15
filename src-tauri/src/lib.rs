@@ -102,7 +102,7 @@ pub async fn dispatch(p: &Profile, secret: &str, mut r: Request) -> Result<Outpu
     let timeout = if r.action == "execute" { 120 } else { 30 };
     let db = async {
         match p.engine {
-            Engine::Mysql | Engine::Mariadb | Engine::Sqlserver => {
+            Engine::Mysql | Engine::Mariadb | Engine::Sqlserver | Engine::Postgresql => {
                 drivers::sql::run(p, secret, &r).await
             }
             Engine::Mongodb => drivers::mongo::run(p, secret, &r).await,

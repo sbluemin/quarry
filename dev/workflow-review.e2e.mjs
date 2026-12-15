@@ -39,7 +39,7 @@ test("설치 후 첫 실행에서 데모 준비 단계를 확인하고 주문을
   await page.goto("/");
   const home = page.getByLabel("시작", { exact: true });
   await expect(home).toContainText("소스 코드와 Docker");
-  await expect(home).toContainText("연결 6개");
+  await expect(home).toContainText("연결 7개");
   await expect(home).toContainText("orders");
   await button(home, "준비 방법").click();
   const guide = page.getByRole("dialog", { name: "개발용 데모 준비" });
@@ -51,7 +51,7 @@ test("설치 후 첫 실행에서 데모 준비 단계를 확인하고 주문을
   await page.keyboard.press("Escape");
   await expect(button(home, "준비 방법")).toBeFocused();
   await button(home, "로컬 Docker 데모 열기").click();
-  await expect(page.locator(".source-row")).toHaveCount(6);
+  await expect(page.locator(".source-row")).toHaveCount(7);
   await expect(cell(workspace(page), "Q-10001")).toBeVisible();
   await button(page, "환경 설정").click();
   await button(page, "준비 방법").click();

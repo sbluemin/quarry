@@ -1,15 +1,15 @@
 import { describe, it, expect, vi } from "vitest";
 import { CompletionContext, type Completion } from "@codemirror/autocomplete";
-import { MariaSQL, MSSQL, MySQL } from "@codemirror/lang-sql";
+
 import { EditorState, type Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { DbObject } from "../core";
 import type { AssistCatalog } from "./types";
-import { sqlAssist } from "./sql";
+import { sqlAssist, sqlDialect } from "./sql";
 
 function fixture(engine: AssistCatalog["engine"] = "mysql") {
   const server = engine === "sqlserver";
-  const dialect = server ? MSSQL : engine === "mariadb" ? MariaSQL : MySQL;
+  const dialect = sqlDialect(engine);
   const objects = [
     "orders",
     "customers",
@@ -19,10 +19,13 @@ function fixture(engine: AssistCatalog["engine"] = "mysql") {
     "my`data",
   ].map((name) => ({
     name,
-    schema: server ? "dbo" : "",
+    schema: server ? "dbo" : engine === "postgresql" ? "public" : "",
     kind: "table",
   }));
-  if (server) objects.push({ name: "orders", kind: "view", schema: "audit" });
+  if (engine === "postgresql")
+    objects.push({ name: "Monthly Sales", kind: "view", schema: "Warehouse" });
+  if (server || engine === "postgresql")
+    objects.push({ name: "orders", kind: "view", schema: "audit" });
   const columns = vi.fn(async ({ name, schema }: DbObject) => [
     { name: "id", kind: "bigint", primary: true },
     {
@@ -85,7 +88,22 @@ function fixture(engine: AssistCatalog["engine"] = "mysql") {
 }
 
 describe("SQL assist", () => {
-  it.each(["mysql", "mariadb", "sqlserver"] as const)(
+  it("completes PostgreSQL schemas, quoted names, functions and aliases", async () => {
+    const { complete } = fixture("postgresql");
+    expect((await complete("SELECT * FROM mon|")).insert("Monthly Sales")).toBe(
+      'SELECT * FROM "Warehouse"."Monthly Sales"',
+    );
+    expect((await complete("SELECT * FROM public.|")).insert("order")).toBe(
+      'SELECT * FROM public."order"',
+    );
+    const audit = await complete("SELECT a.| FROM audit.orders AS a");
+    expect(audit.find("event")).toBeTruthy();
+    expect(audit.find("total_krw")).toBeUndefined();
+    const list = await complete("SELECT DAT|");
+    expect(list.find("DATE_TRUNC")?.type).toBe("function");
+    expect(list.find("IFNULL")).toBeUndefined();
+  });
+  it.each(["mysql", "mariadb", "sqlserver", "postgresql"] as const)(
     "suggests %s tables and columns in context, only describing the right table",
     async (engine) => {
       const { columns, complete } = fixture(engine);
@@ -167,7 +185,12 @@ describe("SQL assist", () => {
   });
 
   it("offers useful dialect-specific snippets with editable fields", async () => {
-    for (const engine of ["mysql", "mariadb", "sqlserver"] as const) {
+    for (const engine of [
+      "mysql",
+      "mariadb",
+      "sqlserver",
+      "postgresql",
+    ] as const) {
       const { complete } = fixture(engine);
       const list = await complete("SEL|");
       const select = list.pick(list.find("SELECT … FROM"));

@@ -6,7 +6,7 @@ import {
   type CompletionContext,
   type CompletionSource,
 } from "@codemirror/autocomplete";
-import { MariaSQL, MSSQL, MySQL } from "@codemirror/lang-sql";
+import { MariaSQL, MSSQL, MySQL, PostgreSQL } from "@codemirror/lang-sql";
 import { ensureSyntaxTree } from "@codemirror/language";
 import type { DbObject, Engine } from "../core";
 import type { AssistCatalog } from "./types";
@@ -88,7 +88,10 @@ function lookup(catalog: AssistCatalog, path: string[]) {
   const parts = [...path];
   const label = parts.pop();
   if (!label) return;
-  const schema = catalog.engine === "sqlserver" ? parts.pop() : undefined;
+  const postgres = catalog.engine === "postgresql";
+  const schema =
+    postgres || catalog.engine === "sqlserver" ? parts.pop() : undefined;
+  if (postgres && parts.length) return;
   if (parts.length && (parts.length > 1 || !equal(parts[0], catalog.database)))
     return;
   const candidates = catalog.objects.filter(
@@ -100,7 +103,7 @@ function lookup(catalog: AssistCatalog, path: string[]) {
   const exact = matches.length ? matches : candidates;
   return exact.length === 1
     ? exact[0]
-    : exact.find((o) => equal(o.schema, "dbo"));
+    : exact.find((o) => equal(o.schema, postgres ? "public" : "dbo"));
 }
 
 function sources(tokens: Token[], catalog: AssistCatalog, from: number) {
@@ -135,7 +138,9 @@ function sources(tokens: Token[], catalog: AssistCatalog, from: number) {
 }
 
 // WHERE may use scalar functions, but not a bare aggregate like COUNT(*).
-export function sqlFunctions(server: boolean, includeAggregates = false) {
+export function sqlFunctions(engine: Engine, includeAggregates = false) {
+  const server = engine === "sqlserver";
+  const postgres = engine === "postgresql";
   const functions: Record<string, string> = {
     COALESCE: "value, fallback",
     CONCAT: "a, b",
@@ -149,12 +154,20 @@ export function sqlFunctions(server: boolean, includeAggregates = false) {
           ISNULL: "value, fallback",
           DATEADD: "day, days, date",
         }
-      : {
-          NOW: "",
-          LENGTH: "text",
-          IFNULL: "value, fallback",
-          DATE_FORMAT: "date, format",
-        }),
+      : postgres
+        ? {
+            NOW: "",
+            LENGTH: "text",
+            DATE_TRUNC: "'day', timestamp",
+            TO_CHAR: "value, format",
+            JSONB_BUILD_OBJECT: "key, value",
+          }
+        : {
+            NOW: "",
+            LENGTH: "text",
+            IFNULL: "value, fallback",
+            DATE_FORMAT: "date, format",
+          }),
   };
   if (includeAggregates)
     Object.assign(functions, {
@@ -163,7 +176,7 @@ export function sqlFunctions(server: boolean, includeAggregates = false) {
       AVG: "column",
       MAX: "column",
       MIN: "column",
-      ...(server
+      ...(server || postgres
         ? { STRING_AGG: "column, separator" }
         : { GROUP_CONCAT: "column" }),
     });
@@ -184,11 +197,12 @@ export function sqlFunctions(server: boolean, includeAggregates = false) {
 }
 
 function vocabulary(
-  server: boolean,
+  engine: Engine,
   keywords: Set<string>,
   types: string[],
   builtins: string[],
 ) {
+  const server = engine === "sqlserver" || engine === "postgresql";
   const common = new Set(
     words(
       "SELECT FROM WHERE ORDER GROUP HAVING AND OR AS JOIN ON DISTINCT CASE WHEN THEN ELSE END BY",
@@ -210,7 +224,7 @@ function vocabulary(
       detail: "예약어",
       boost: common.has(label) ? 8 : 0,
     });
-  for (const fn of sqlFunctions(server, true)) names.set(fn.label, fn);
+  for (const fn of sqlFunctions(engine, true)) names.set(fn.label, fn);
   return [...names.values()];
 }
 
@@ -237,9 +251,16 @@ function templates(server: boolean) {
   ];
 }
 
+export function sqlDialect(engine: Engine) {
+  if (engine === "postgresql") return PostgreSQL;
+  if (engine === "sqlserver") return MSSQL;
+  return engine === "mariadb" ? MariaSQL : MySQL;
+}
+
 export function sqlIdentifiers(engine: Engine) {
   const server = engine === "sqlserver";
-  const dialect = server ? MSSQL : engine === "mariadb" ? MariaSQL : MySQL;
+  const postgres = engine === "postgresql";
+  const dialect = sqlDialect(engine);
   const keywords = new Set([
     ...words(dialect.spec.keywords),
     "TRUE",
@@ -250,10 +271,11 @@ export function sqlIdentifiers(engine: Engine) {
     if (
       !quote &&
       /^[a-z_][a-z0-9_]*$/i.test(value) &&
+      (!postgres || value === value.toLowerCase()) &&
       !keywords.has(value.toUpperCase())
     )
       return value;
-    const open = quote || (server ? "[" : "`");
+    const open = quote || (server ? "[" : postgres ? '"' : "`");
     const close = open === "[" ? "]" : open;
     return open + value.replaceAll(close, close + close) + close;
   };
@@ -310,8 +332,9 @@ export function sqlOptions(
 
 export function sqlAssist(catalog: AssistCatalog): CompletionSource {
   const { server, dialect, keywords, ident } = sqlIdentifiers(catalog.engine);
+  const hasSchema = server || catalog.engine === "postgresql";
   const vocabularyOptions = vocabulary(
-    server,
+    catalog.engine,
     keywords,
     words(dialect.spec.types),
     words(dialect.spec.builtin),
@@ -348,7 +371,7 @@ export function sqlAssist(catalog: AssistCatalog): CompletionSource {
     const schema = path.at(-1);
     const namespace =
       schema &&
-      (server
+      (hasSchema
         ? catalog.objects.some((o) => equal(o.schema, schema))
         : equal(catalog.database, schema));
     if (table || (namespace && !matched)) {
@@ -363,7 +386,7 @@ export function sqlAssist(catalog: AssistCatalog): CompletionSource {
         equal(path[0], catalog.database) &&
         !namespace;
       if (!schema || databaseOnly) {
-        const schemas = server
+        const schemas = hasSchema
           ? new Set(catalog.objects.map((o) => o.schema))
           : [catalog.database];
         for (const s of schemas)
@@ -372,7 +395,7 @@ export function sqlAssist(catalog: AssistCatalog): CompletionSource {
               {
                 label: s,
                 type: "namespace",
-                detail: server ? "스키마" : "데이터베이스",
+                detail: hasSchema ? "스키마" : "데이터베이스",
               },
               ident(s, quote),
             );
@@ -381,7 +404,7 @@ export function sqlAssist(catalog: AssistCatalog): CompletionSource {
         const owner = obj.schema || catalog.database;
         if (schema && !databaseOnly && !equal(owner, schema)) continue;
         const lead =
-          server && obj.schema && (!schema || databaseOnly)
+          hasSchema && obj.schema && (!schema || databaseOnly)
             ? ident(obj.schema, quote) + "."
             : "";
         add(

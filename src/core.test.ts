@@ -91,3 +91,16 @@ describe("queries", () => {
     });
   });
 });
+
+it("uses PostgreSQL schema names and native boolean literals", () => {
+  const p = initialProfile("postgresql");
+  expect(p.port).toBe(5432);
+  const table = { name: 'Order"s', schema: "archive", kind: "table" };
+  expect(qualifiedName("postgresql", "demo", table)).toBe(
+    '"archive"."Order""s"',
+  );
+  expect(defaultQuery(p, table)).toBe(
+    'SELECT *\nFROM "archive"."Order""s"\nLIMIT 100;',
+  );
+  expect(equality("postgresql", "active", true)).toBe('"active" = TRUE');
+});

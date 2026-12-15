@@ -307,15 +307,15 @@ export function Workspace(props: Props) {
   const [filter, setFilter] = useState(t.browse?.filter ?? "");
   const [draft, setDraft] = useState(t.browse?.filter ?? "");
   function follow(key: ForeignKey, condition: string) {
-    const ms = p.engine === "sqlserver";
+    const hasSchema = p.engine === "sqlserver" || p.engine === "postgresql";
     props.openRelated(
       {
         id: p.id,
-        database: ms ? t.database : key.schema,
+        database: hasSchema ? t.database : key.schema,
         object: {
           name: key.table,
           kind: "table",
-          schema: ms ? key.schema : "",
+          schema: hasSchema ? key.schema : "",
         },
       },
       { filter: condition },

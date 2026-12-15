@@ -120,6 +120,7 @@ Microsoft의 [2026 Dark](https://github.com/microsoft/vscode/blob/main/extension
 - 전체 내보내기는 `src/ExportDialog.tsx`와 `src-tauri/src/export.rs`가 처리합니다. SQL과 MongoDB는 한 번 연 커서에서 읽습니다. MongoDB CSV는 나중에 등장하는 필드를 반영하려고 임시 파일에 수집하므로 여유 공간이 필요합니다. 열 16,384개 또는 열 이름 합계 16 MiB를 넘으면 JSON을 사용하세요. Redis는 읽는 동안 키가 바뀌면 일관된 스냅샷을 보장하지 않습니다.
 - `dev/conflict.e2e.mjs`와 `dev/redis.e2e.mjs`는 편집 도중 별도 세션에서 값을 바꾸고, 충돌 검토 중 다시 바뀐 값과 TTL까지 확인합니다. `run`은 수정 충돌에만 `QUARRY_EDIT_CONFLICT`와 현재 값을 반환합니다. 일반 오류와 MCP 오류에는 이 값이 포함되지 않습니다.
 - `dev/results.e2e.mjs`, `dev/multi-results.e2e.mjs`, `dev/search-feedback.e2e.mjs`에서 필터·검색·차트·다중 결과·저장 범위를 확인합니다. `src-tauri/tests/export.rs`에서 실제 파일과 취소 동작을 검사합니다.
+- `dev/browse-pages.e2e.mjs`는 직접 이동, 페이지 크기 변경, 앞뒤 페이지 단축키, 넓은 표, 숫자 찾기, 전체 건수와 내보내기, Redis 인덱스와 점수순을 검증합니다. 표의 행 번호는 필터와 정렬을 적용한 결과에서 1부터 세고, Redis 리스트의 인덱스는 0부터 셉니다. 표 조회와 전체 건수 조회는 서로 다른 요청으로 취소합니다.
 - `dev/workflow-review.e2e.mjs`는 선택 영역과 집계 파일의 열·값, 페이지별 검색, 외래 키 이동, 중첩 문서와 숫자 표시를 확인합니다. 탭 전환 검사는 첫 프레임에서 마지막 행이 보이는지도 확인합니다. 숨겨진 표의 크기와 스크롤 위치는 일시적으로 0이 되므로 이때의 측정값은 저장하지 않습니다.
 - `dev/sections.e2e.mjs`와 `dev/feedback.e2e.mjs`는 섹션 편집·이동, 여러 섹션의 DB 바로가기, 좁은 탐색기의 키보드 경로, 콘솔 연결, 재시작 동작을 확인합니다. `sourceSections.v1`에는 섹션 구성과 연결 ID, 바로가기의 DB 이름만 기록합니다. 연결을 제거하거나 접속 대상을 바꾸면 이전 바로가기를 정리합니다.
 - 단축키로 찾기를 열면 새 입력이 들어오기 전에 기존 검색어를 선택해야 합니다. `dev/feedback.e2e.mjs`는 ⌘F와 ⌘K 직후 첫 부분을 입력하고 다음 프레임에 나머지를 입력해, 지연된 전체 선택이 앞부분을 덮어쓰지 않는지 검사합니다.

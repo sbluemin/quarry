@@ -8,6 +8,10 @@ export function singleRecord(record: string) {
   return record.replace(/^  /gm, "");
 }
 
+export function literalPattern(needle: string, flags = "iu") {
+  return new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
+}
+
 // Store cumulative counts, not a DOM node or a result object per character.
 // RegExp indices refer to the original UTF-16 string even for case folding.
 export function jsonMatches(
@@ -16,8 +20,7 @@ export function jsonMatches(
   sensitive: boolean,
 ) {
   if (!needle) return;
-  const literal = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(literal, sensitive ? "gu" : "giu");
+  const re = literalPattern(needle, sensitive ? "gu" : "giu");
   let count = 0;
   const ends = entries.map((entry) => {
     while (re.exec(entry)) count++;

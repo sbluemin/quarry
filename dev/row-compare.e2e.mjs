@@ -231,6 +231,58 @@ test("행 비교 · 키보드만으로 기준 지정, 일치 필드 선택과 �
   expect(seen).toHaveLength(n);
 });
 
+test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 JSON, 포커스 복원", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { w, grid, dialog, open, seen } = await ready(page, bridge);
+  await open("Local PostgreSQL", "public.orders");
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(
+    "SELECT order_no, repeat('접수 ',12000) || CASE WHEN id=12 THEN 'A186' ELSE 'B287' END || repeat(' 정상',2000) AS payload FROM public.orders WHERE id IN (12,13) ORDER BY id",
+  );
+  await editor.press("ControlOrMeta+Enter");
+  await cell(grid, "Q-10012").click();
+  const n = seen.length;
+  const key = (text) => page.keyboard.press(text);
+  await key("Shift+Enter");
+  await key("ArrowDown");
+  await key("Shift+Enter");
+  const row = dialog.getByRole("row").filter({ hasText: "payload" });
+  await expect(row.locator("td mark")).toHaveText(["A186", "B287"]);
+  expect((await row.textContent()).length).toBeLessThan(400);
+  await page.keyboard.type("B287");
+  await key("Enter");
+  await key("ControlOrMeta+Shift+c");
+  const text = (code) => "접수 ".repeat(12000) + code + " 정상".repeat(2000);
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(window.copied)))
+    .toEqual([
+      { field: "payload", baseline: text("A186"), current: text("B287") },
+    ]);
+  const expand = button(dialog, "현재 payload 전체 보기");
+  await expand.click();
+  const full = page.getByRole("dialog", { name: "필드 전체 보기" });
+  await expect(full.locator("mark")).toHaveText("B287");
+  await expect(full.locator("mark")).toBeInViewport();
+  await expect(full.locator("pre")).toHaveCSS("white-space", "pre");
+  await button(full, "원문 복사").click();
+  await expect
+    .poll(() => page.evaluate(() => window.copied))
+    .toBe(text("B287"));
+  await key("Escape");
+  await expect(expand).toBeFocused();
+  await expect(dialog.getByRole("textbox")).toHaveValue("B287");
+  await key("Escape");
+  await expect(button(dialog, "선택 1개 JSON 복사")).toBeEnabled();
+  await key("Escape");
+  await expect(grid).toBeFocused();
+  expect(seen).toHaveLength(n);
+});
+
 test("행 비교 · 서로 다른 주문 필드명은 자동으로 합치지 않고 양쪽 값을 찾는다", async ({
   page,
   bridge,

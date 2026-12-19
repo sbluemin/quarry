@@ -11,37 +11,25 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { copy, display, pretty, type GridData } from "./core";
-import { formatJson } from "./formatJson";
-import { Highlighted } from "./JsonResult";
-import { jsonMatches } from "./jsonSearch";
+import { copy, display, type GridData } from "./core";
+import { formattedValue, FullValue } from "./FullValue";
+import { literalPattern } from "./jsonSearch";
 import { shortcut } from "./platform";
 import type { Selection } from "./Grid";
 import type { GridLayout } from "./resultLayout";
 import type { RowAction } from "./rowSnapshot";
-import { IconBtn, Modal } from "./ui";
-
-function formattedValue(value: unknown) {
-  if (value && typeof value === "object") return pretty(value);
-  if (typeof value === "string" && /^\s*[\[{]/.test(value)) {
-    try {
-      return formatJson(value);
-    } catch {
-      // Text columns can also start with a bracket.
-    }
-  }
-}
+import { IconBtn } from "./ui";
 
 // A search hit can be beyond the visible preview. Keep context around the
 // match and only build the full formatted document when the user opens it.
-function previewFor(value: unknown, filter: string) {
+function previewFor(value: unknown, filter?: RegExp) {
   const raw = display(value);
   const prettyText = raw.length <= 240 ? formattedValue(value) : undefined;
   const text =
-    prettyText && (!filter || prettyText.toLowerCase().includes(filter))
-      ? prettyText
-      : raw;
-  const match = filter ? text.toLowerCase().indexOf(filter) : -1;
+    prettyText && (!filter || filter.test(prettyText)) ? prettyText : raw;
+  const hit = filter?.exec(text);
+  const match = hit?.index ?? -1;
+  const length = hit?.[0].length ?? 0;
   let from = text.length <= 240 ? 0 : Math.max(0, match - 80);
   let snippet = text
     .slice(from, from + 240)
@@ -65,10 +53,8 @@ function previewFor(value: unknown, filter: string) {
         ) : (
           <>
             {snippet.slice(0, match - from)}
-            <mark>
-              {snippet.slice(match - from, match - from + filter.length)}
-            </mark>
-            {snippet.slice(match - from + filter.length)}
+            <mark>{snippet.slice(match - from, match - from + length)}</mark>
+            {snippet.slice(match - from + length)}
           </>
         )}
         {more && "…"}
@@ -111,7 +97,10 @@ export function Inspector({
   }, [layout, term]);
   const [expanded, setExpanded] = useState<number>();
   const input = useRef<HTMLInputElement>(null);
-  const filter = term.trim().toLowerCase();
+  const filter = useMemo(
+    () => (term.trim() ? literalPattern(term.trim()) : undefined),
+    [term],
+  );
   const highlighted = useRef<HTMLElement>(null);
   const fields = useMemo(
     () =>
@@ -119,9 +108,7 @@ export function Inspector({
         .map((c, i) => ({ c, i, value: row[i] }))
         .filter(
           ({ c, value }) =>
-            !filter ||
-            c.name.toLowerCase().includes(filter) ||
-            display(value).toLowerCase().includes(filter),
+            !filter || filter.test(c.name) || filter.test(display(value)),
         ),
     [row, data.columns, filter],
   );
@@ -298,181 +285,8 @@ export function Inspector({
           value={row[expanded]}
           initialSearch={term.trim()}
           close={() => setExpanded(undefined)}
-          notify={notify}
         />
       )}
     </section>
-  );
-}
-
-function FullValue({
-  name,
-  value,
-  initialSearch,
-  close,
-  notify,
-}: {
-  name: string;
-  value: unknown;
-  initialSearch: string;
-  close: () => void;
-  notify: (message: string) => void;
-}) {
-  const raw = useMemo(
-    () => (typeof value === "object" ? JSON.stringify(value) : display(value)),
-    [value],
-  );
-  const formatted = useMemo(() => formattedValue(value), [value]);
-  // Only a value match can require the compact form (e.g. '"sku":"A"').
-  // A filter on the field name alone keeps structured documents expanded.
-  const initial = initialSearch.toLowerCase();
-  const [format, setFormat] = useState(
-    () =>
-      typeof value === "object" &&
-      (!initial ||
-        !raw.toLowerCase().includes(initial) ||
-        !!formatted?.toLowerCase().includes(initial)),
-  );
-  const [wrap, setWrap] = useState(true);
-  const text = format && formatted ? formatted : raw;
-  const [term, setTerm] = useState(() =>
-    initialSearch && text.toLowerCase().includes(initialSearch.toLowerCase())
-      ? initialSearch
-      : "",
-  );
-  const [finding, setFinding] = useState(false);
-  const [index, setIndex] = useState(0);
-  const search = useRef<HTMLInputElement>(null);
-  const content = useRef<HTMLPreElement>(null);
-  const matches = useMemo(() => jsonMatches([text], term, false), [text, term]);
-  const count = matches?.count ?? 0;
-  const position = Math.min(index, Math.max(count - 1, 0));
-  const hit = useMemo(() => matches?.at(position)?.match, [matches, position]);
-  const move = (step: number) => {
-    if (count) setIndex((position + step + count) % count);
-  };
-  function openSearch() {
-    setFinding(true);
-    search.current?.focus();
-    search.current?.select();
-  }
-  function closeSearch() {
-    setFinding(false);
-    setTerm("");
-    setIndex(0);
-    content.current?.focus({ preventScroll: true });
-  }
-  useLayoutEffect(() => {
-    if (finding) {
-      search.current?.focus();
-      search.current?.select();
-    }
-  }, [finding]);
-  useLayoutEffect(() => {
-    const mark = content.current?.querySelector("mark");
-    mark?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [hit, wrap, finding]);
-  return (
-    <Modal
-      title="필드 전체 보기"
-      close={close}
-      wide
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
-          e.preventDefault();
-          openSearch();
-        } else if (finding && e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          closeSearch();
-        }
-      }}
-    >
-      <section className="full-value">
-        <div>
-          <strong className="ell" title={name}>
-            {name}
-          </strong>
-          <span className="spacer" />
-          <IconBtn
-            title={shortcut("값에서 찾기 (⌘F)")}
-            aria-pressed={finding}
-            onClick={finding ? closeSearch : openSearch}
-          >
-            <Search />
-          </IconBtn>
-          {formatted && (
-            <button
-              className="plain"
-              aria-pressed={format}
-              onClick={() => setFormat(!format)}
-            >
-              JSON 정렬
-            </button>
-          )}
-          <button
-            className="plain"
-            aria-pressed={wrap}
-            onClick={() => setWrap(!wrap)}
-          >
-            줄 바꿈
-          </button>
-          <button className="plain" onClick={() => copy(raw, notify)}>
-            <Copy size={14} />
-            원문 복사
-          </button>
-        </div>
-        {finding && (
-          <div className="value-find" role="search" aria-label="필드 내용 검색">
-            <input
-              ref={search}
-              aria-label="값에서 찾기"
-              placeholder="값에서 찾기"
-              value={term}
-              onChange={(e) => {
-                setTerm(e.target.value);
-                setIndex(0);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  move(e.shiftKey ? -1 : 1);
-                }
-              }}
-            />
-            <span role="status">
-              {term && (count ? position + 1 + " / " + count : "일치 없음")}
-            </span>
-            <IconBtn
-              title="이전 일치"
-              disabled={!count}
-              onClick={() => move(-1)}
-            >
-              <ChevronUp />
-            </IconBtn>
-            <IconBtn
-              title="다음 일치"
-              disabled={!count}
-              onClick={() => move(1)}
-            >
-              <ChevronDown />
-            </IconBtn>
-            <IconBtn title="검색 닫기" onClick={closeSearch}>
-              <X />
-            </IconBtn>
-          </div>
-        )}
-        <pre
-          ref={content}
-          className="query-preview"
-          data-format={formatted ? "json" : undefined}
-          tabIndex={0}
-          style={{ whiteSpace: wrap ? "pre-wrap" : "pre" }}
-        >
-          <Highlighted text={text} hit={hit} json={!!formatted} />
-        </pre>
-      </section>
-    </Modal>
   );
 }

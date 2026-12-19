@@ -88,7 +88,9 @@ UI 테스트는 테스트 프로세스와 Rust 예제를 표준 입출력으로 
 | `src/ChartRows.tsx`, `src/JsonResult.tsx` | 집계별 원본 행 탐색과 개별 문서 찾기·복사 |
 | `src/Workspace.tsx`, `src/Editor.tsx` | 탭별 작업, CodeMirror, 선택 실행, 자동 완성, 정렬 |
 | `src/assist/` | 연결과 DB별 메타데이터, SQL 별칭과 템플릿, MongoDB·Redis 제안, 구문 강조 |
-| `src/Grid.tsx`, `src/EditDialog.tsx` | 가상 스크롤 표, 셀 작업, 상세 보기, 그룹별 차트, 변경 폼 |
+| `src/Grid.tsx`, `src/EditDialog.tsx` | 가상 스크롤 표, 셀 작업, 그룹별 차트, 변경 폼 |
+| `src/Inspector.tsx`, `src/FullValue.tsx` | 행 상세 검색, 원문 보기와 셀 복귀 |
+| `src/rowSnapshot.ts`, `src/RowCompare.tsx` | 비교 기준 한 행의 값, 필드와 중첩 경로 대조, 선택한 값의 JSON 복사 |
 | `src/Connection.tsx` | 엔진별 연결 설정, 인증 정보 변경, 테스트와 저장 |
 
 ## Modern 2026 테마
@@ -131,6 +133,7 @@ Microsoft의 [2026 Dark](https://github.com/microsoft/vscode/blob/main/extension
 - `dev/workflow-review.e2e.mjs`는 선택 영역과 집계 파일의 열·값, 페이지별 검색, 외래 키 이동, 중첩 문서와 숫자 표시를 확인합니다. 탭 전환 검사는 첫 프레임에서 마지막 행이 보이는지도 확인합니다. 숨겨진 표의 크기와 스크롤 위치는 일시적으로 0이 되므로 이때의 측정값은 저장하지 않습니다.
 - `dev/sections.e2e.mjs`와 `dev/feedback.e2e.mjs`는 섹션 편집·이동, 여러 섹션의 DB 바로가기, 좁은 탐색기의 키보드 경로, 콘솔 연결, 재시작 동작을 확인합니다. `sourceSections.v1`에는 섹션 구성과 연결 ID, 바로가기의 DB 이름만 기록합니다. 연결을 제거하거나 접속 대상을 바꾸면 이전 바로가기를 정리합니다.
 - 단축키로 찾기를 열면 새 입력이 들어오기 전에 기존 검색어를 선택해야 합니다. `dev/feedback.e2e.mjs`는 ⌘F와 ⌘K 직후 첫 부분을 입력하고 다음 프레임에 나머지를 입력해, 지연된 전체 선택이 앞부분을 덮어쓰지 않는지 검사합니다.
+- `dev/row-compare.e2e.mjs`는 연결 간 비교, 쿼리 재실행 전후의 값, 검색 중 복사 범위, 큰 본문과 키보드 복귀를 확인합니다. 기준 행은 원본 탭이 닫힐 때 해제합니다. 비교를 위해 DB 요청을 보내거나 기준을 디스크에 저장하지 않습니다.
 - `dev/fieldwork.e2e.mjs`와 `dev/compare.e2e.mjs`는 비교 탭, 열 고정, 새로고침 후 선택 복귀, 차트의 집계 원본, JSON 찾기와 최근 필터를 검증합니다. 필터 원문과 선택 위치는 탭에 두고, 데모 재개용 저장값에는 필터 적용 여부만 추가합니다.
 
 ## 회귀 테스트

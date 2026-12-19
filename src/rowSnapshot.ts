@@ -1,5 +1,6 @@
 import { exactNumber, type Engine, type GridData } from "./core";
 import { documentChanges, documentPath } from "./documentChanges";
+import { literalPattern } from "./jsonSearch";
 
 export type RowOrigin = {
   tab: string;
@@ -55,26 +56,65 @@ export function compareText(field?: ComparedValue, opposite?: ComparedValue) {
   return text;
 }
 
-// Highlight just the differing middle, keeping combining marks, emoji
-// and the original UTF-16 spelling together. Skip expensive work on blobs.
+// Compare in linear time without allocating a string per character. Snap
+// only the few boundaries that reach the screen to complete graphemes.
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+function startAt(text: string, index: number) {
+  if (index <= 0) return 0;
+  if (index >= text.length) return text.length;
+  return graphemes.segment(text).containing(index)!.index;
+}
+function endAt(text: string, index: number) {
+  if (index >= text.length) return text.length;
+  if (index <= 0) return 0;
+  const unit = graphemes.segment(text).containing(index - 1)!;
+  return unit.index + unit.segment.length;
+}
 export function changedPart(left: string, right: string) {
-  if (left === right || left.length + right.length > 4096) return;
-  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  const a = Array.from(segments.segment(left), (x) => x.segment);
-  const b = Array.from(segments.segment(right), (x) => x.segment);
-  const len = Math.min(a.length, b.length);
+  if (left === right) return;
+  const len = Math.min(left.length, right.length);
   let first = 0,
     tail = 0;
-  while (first < len && a[first] === b[first]) first++;
+  while (first < len && left.charCodeAt(first) === right.charCodeAt(first))
+    first++;
+  const prefix = Math.min(startAt(left, first), startAt(right, first));
   while (
-    tail < len - first &&
-    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+    tail < len - prefix &&
+    left.charCodeAt(left.length - 1 - tail) ===
+      right.charCodeAt(right.length - 1 - tail)
   )
     tail++;
-  if (!first && !tail) return;
+  const suffix = Math.min(
+    left.length - endAt(left, left.length - tail),
+    right.length - endAt(right, right.length - tail),
+  );
+  if (prefix || suffix) return { prefix, suffix };
+}
+
+// A column can hold a multi-megabyte log. Its first difference or matched
+// text should be visible without laying out the entire log twice.
+export function comparisonPreview(
+  text: string,
+  change: ReturnType<typeof changedPart>,
+  query: string,
+) {
+  const hit = query ? literalPattern(query).exec(text) : null;
+  const start = hit ? startAt(text, hit.index) : (change?.prefix ?? 0);
+  const end = hit
+    ? endAt(text, hit.index + hit[0].length)
+    : change
+      ? text.length - change.suffix
+      : 0;
+  const length = 144;
+  const from = startAt(text, Math.min(start - 56, text.length - length));
+  const to = endAt(text, from + length);
+  const clipped = Math.min(end, to);
   return {
-    prefix: a.slice(0, first).join("").length,
-    suffix: tail ? a.slice(-tail).join("").length : 0,
+    before: (from ? "…" : "") + text.slice(from, start),
+    mark: text.slice(start, clipped),
+    after: text.slice(clipped, to) + (to < text.length ? "…" : ""),
+    expandable: from > 0 || to < text.length,
+    hit: end > start ? { start, end } : undefined,
   };
 }
 
@@ -194,8 +234,9 @@ export function visibleFields(
   scope: ComparisonScope,
   query: string,
 ) {
+  const search = query && literalPattern(query);
   const matches = ({ name, a, b }: ReturnType<typeof pair>) =>
-    !query || [name, a, b].some((s) => s.toLowerCase().includes(query));
+    !search || [name, a, b].some((s) => search.test(s));
   const visible: ReturnType<typeof pair>[] = [];
   for (const field of fields) {
     if (scope !== "all" && field.state !== scope) continue;

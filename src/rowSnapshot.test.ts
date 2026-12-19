@@ -5,6 +5,7 @@ import {
   changedPart,
   compareRows,
   comparisonJson,
+  comparisonPreview,
   rawValue,
   visibleFields,
 } from "./rowSnapshot";
@@ -169,6 +170,28 @@ describe("row comparison", () => {
     expect(
       compareRows(snapshot(data), snapshot(data, 1)).map((x) => x.state),
     ).toEqual(["different", "same", "different"]);
+  });
+  it("previews very long values around the first change and keeps the full copy intact", () => {
+    const head = "접수 ".repeat(40000),
+      tail = " 정상".repeat(40000);
+    const a = head + "A186" + tail;
+    const b = head + "B287" + tail;
+    const change = changedPart(a, b);
+    expect(change).toEqual({ prefix: head.length, suffix: tail.length });
+    const current = comparisonPreview(b, change, "");
+    expect(current.mark).toBe("B287");
+    expect(current.before.startsWith("…") && current.after.endsWith("…")).toBe(
+      true,
+    );
+    expect(current.before.length + current.after.length).toBeLessThan(150);
+    const end = comparisonPreview(a + "접수끝", change, "접수끝");
+    expect(end.mark).toBe("접수끝");
+    expect(end.after).toBe("");
+    expect(comparisonPreview("İ😀[OK]", undefined, "[ok]").mark).toBe("[OK]");
+    expect(
+      comparisonPreview("접수".repeat(71) + "👩‍💻".repeat(2), undefined, "")
+        .after,
+    ).toBe("접수".repeat(71) + "👩‍💻…");
   });
   it("does not highlight half a surrogate or a combining mark", () => {
     expect(changedPart("시작👨‍💻끝", "시작👩‍💻끝")).toEqual({

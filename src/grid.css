@@ -399,7 +399,8 @@
   color: var(--ink);
   background: var(--list-selected);
 }
-.inspector .full-value pre {
+.full-value pre {
+  line-height: 1.65;
   max-height: 62vh;
   background: var(--panel);
   padding: 14px;

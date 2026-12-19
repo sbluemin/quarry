@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Copy, GitCompareArrows, Search, X } from "lucide-react";
+import { Copy, GitCompareArrows, Maximize2, Search, X } from "lucide-react";
 import { copy } from "./core";
+import { FullValue } from "./FullValue";
 import { shortcut } from "./platform";
 import { Brand, IconBtn, Modal } from "./ui";
 import {
   compareRows,
   comparisonJson,
+  comparisonPreview,
   compareText,
   rawValue,
   visibleFields,
@@ -38,37 +40,56 @@ function Origin({ label, row }: { label: string; row: Snapshot }) {
   );
 }
 
+type Expanded = {
+  name: string;
+  value: unknown;
+  initialHit?: { start: number; end: number };
+};
+
 function Value({
   field,
   text,
   change,
   label,
+  query,
+  expand,
   notify,
 }: {
   field?: ComparedValue;
   text: string;
   change?: { prefix: number; suffix: number };
   label: string;
+  query: string;
+  expand: (expanded: Expanded) => void;
   notify: (s: string) => void;
 }) {
-  const start = change?.prefix ?? 0,
-    end = text.length - (change?.suffix ?? 0);
+  const preview = comparisonPreview(text, change, query);
   return (
     <td>
       {field?.value == null || field.value === "" ? (
         <em>{text}</em>
       ) : (
         <code className={field.numeric ? "number" : ""} title={field.kind}>
-          {change && end > start ? (
-            <>
-              {text.slice(0, start)}
-              <mark>{text.slice(start, end)}</mark>
-              {text.slice(end)}
-            </>
-          ) : (
-            text
-          )}
+          {preview.before}
+          {preview.mark && <mark>{preview.mark}</mark>}
+          {preview.after}
         </code>
+      )}
+      {field && preview.expandable && (
+        <button
+          className="plain compare-expand"
+          aria-label={label + " 전체 보기"}
+          onClick={(e) => {
+            e.currentTarget.focus({ preventScroll: true });
+            expand({
+              name: label,
+              value: field.value,
+              initialHit: rawValue(field) === text ? preview.hit : undefined,
+            });
+          }}
+        >
+          <Maximize2 size={12} /> 전체 보기
+        </button>
       )}
       {field && (
         <IconBtn
@@ -105,7 +126,8 @@ export function RowCompare({
     counts.different ? "different" : counts.single ? "single" : "all",
   );
   const [term, setTerm] = useState("");
-  const query = term.toLowerCase().trim();
+  const [expanded, setExpanded] = useState<Expanded>();
+  const query = term.trim();
   const input = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => input.current?.focus(), []);
@@ -148,212 +170,225 @@ export function RowCompare({
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [active, query]);
   return (
-    <Modal
-      title="행 비교"
-      icon={<GitCompareArrows size={17} />}
-      close={close}
-      wide
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
-        if (
-          (e.ctrlKey || e.metaKey) &&
-          e.shiftKey &&
-          e.key.toLowerCase() === "c"
-        ) {
-          e.preventDefault();
-          copyChecked();
-          return;
-        }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
-          e.preventDefault();
-          input.current?.focus();
-          input.current?.select();
-        } else if (e.key === "Escape" && term) {
-          e.preventDefault();
-          setTerm("");
-          input.current?.focus();
-        }
-      }}
-    >
-      <section className="row-compare">
-        <div className="compare-tools">
-          <label className="compare-search">
-            <Search size={14} />
-            <input
-              ref={input}
-              aria-label="비교할 필드명 또는 값 찾기"
-              placeholder="필드명 또는 값 찾기"
-              value={term}
-              onKeyDown={(e) => {
-                if (
-                  e.key !== "Enter" ||
-                  !query ||
-                  visible.length !== 1 ||
-                  e.nativeEvent.isComposing ||
-                  e.metaKey ||
-                  e.altKey ||
-                  e.ctrlKey ||
-                  e.shiftKey
-                )
-                  return;
-                e.preventDefault();
-                if (!e.repeat) toggle([visible[0].name], !selected.length);
-              }}
-              onChange={(e) => {
-                setTerm(e.target.value);
-                if (!query) setNarrow("all");
-              }}
-            />
-            {term && (
-              <IconBtn
-                title="검색 지우기"
-                onClick={() => {
-                  setTerm("");
-                  input.current?.focus();
+    <>
+      <Modal
+        title="행 비교"
+        icon={<GitCompareArrows size={17} />}
+        close={close}
+        wide
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (
+            (e.ctrlKey || e.metaKey) &&
+            e.shiftKey &&
+            e.key.toLowerCase() === "c"
+          ) {
+            e.preventDefault();
+            copyChecked();
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+            e.preventDefault();
+            input.current?.focus();
+            input.current?.select();
+          } else if (e.key === "Escape" && term) {
+            e.preventDefault();
+            setTerm("");
+            input.current?.focus();
+          }
+        }}
+      >
+        <section className="row-compare">
+          <div className="compare-tools">
+            <label className="compare-search">
+              <Search size={14} />
+              <input
+                ref={input}
+                aria-label="비교할 필드명 또는 값 찾기"
+                placeholder="필드명 또는 값 찾기"
+                value={term}
+                onKeyDown={(e) => {
+                  if (
+                    e.key !== "Enter" ||
+                    !query ||
+                    visible.length !== 1 ||
+                    e.nativeEvent.isComposing ||
+                    e.metaKey ||
+                    e.altKey ||
+                    e.ctrlKey ||
+                    e.shiftKey
+                  )
+                    return;
+                  e.preventDefault();
+                  if (!e.repeat) toggle([visible[0].name], !selected.length);
                 }}
-              >
-                <X />
-              </IconBtn>
+                onChange={(e) => {
+                  setTerm(e.target.value);
+                  if (!query) setNarrow("all");
+                }}
+              />
+              {term && (
+                <IconBtn
+                  title="검색 지우기"
+                  onClick={() => {
+                    setTerm("");
+                    input.current?.focus();
+                  }}
+                >
+                  <X />
+                </IconBtn>
+              )}
+            </label>
+            <span className="spacer" />
+            {query ? (
+              <span role="status">
+                {visible.length}개 일치
+                {visible.length === 1 && (
+                  <>
+                    {" "}
+                    · {shortcut("↵")} {selected.length ? "선택 해제" : "선택"}
+                  </>
+                )}
+              </span>
+            ) : active === "different" && fields.some((f) => f.paths) ? (
+              <span role="status">변경 경로 {visible.length}곳</span>
+            ) : !counts.different && !counts.single ? (
+              <span role="status">모든 필드가 같습니다</span>
+            ) : (
+              counts.single === counts.all && (
+                <span role="status">이름이 같은 필드가 없습니다</span>
+              )
             )}
-          </label>
-          <span className="spacer" />
-          {query ? (
-            <span role="status">
-              {visible.length}개 일치
-              {visible.length === 1 && (
-                <>
-                  {" "}
-                  · {shortcut("↵")} {selected.length ? "선택 해제" : "선택"}
-                </>
-              )}
-            </span>
-          ) : active === "different" && fields.some((f) => f.paths) ? (
-            <span role="status">변경 경로 {visible.length}곳</span>
-          ) : !counts.different && !counts.single ? (
-            <span role="status">모든 필드가 같습니다</span>
-          ) : (
-            counts.single === counts.all && (
-              <span role="status">이름이 같은 필드가 없습니다</span>
-            )
-          )}
-          {counts.different || counts.single ? (
-            <div className="segments" role="group" aria-label="표시할 필드">
-              {(["all", "different", "single"] as const).map(
-                (s) =>
-                  counts[s] > 0 && (
-                    <button
-                      key={s}
-                      aria-pressed={s === active}
-                      className={s === active ? "sel" : ""}
-                      onClick={() => (query ? setNarrow(s) : setScope(s))}
-                    >
-                      {labels[s]} {counts[s]}
-                    </button>
-                  ),
-              )}
-            </div>
-          ) : null}
-        </div>
-        <div className="compare-scroll" tabIndex={0} ref={scroll}>
-          <table aria-label="필드별 비교">
-            <thead>
-              <tr>
-                <th scope="col">
-                  <label className="compare-field">
-                    <input
-                      type="checkbox"
-                      aria-label="표시된 필드 모두 선택"
-                      disabled={!visible.length}
-                      ref={(el) => {
-                        if (el) el.indeterminate = !all && !!selected.length;
-                      }}
-                      checked={all}
-                      onChange={(e) =>
-                        toggle(
-                          visible.map((row) => row.name),
-                          e.target.checked,
-                        )
-                      }
-                    />
-                    필드
-                  </label>
-                </th>
-                <Origin label="기준" row={base} />
-                <Origin label="현재" row={current} />
-              </tr>
-            </thead>
-            <tbody>
-              {!visible.length && (
+            {counts.different || counts.single ? (
+              <div className="segments" role="group" aria-label="표시할 필드">
+                {(["all", "different", "single"] as const).map(
+                  (s) =>
+                    counts[s] > 0 && (
+                      <button
+                        key={s}
+                        aria-pressed={s === active}
+                        className={s === active ? "sel" : ""}
+                        onClick={() => (query ? setNarrow(s) : setScope(s))}
+                      >
+                        {labels[s]} {counts[s]}
+                      </button>
+                    ),
+                )}
+              </div>
+            ) : null}
+          </div>
+          <div className="compare-scroll" tabIndex={0} ref={scroll}>
+            <table aria-label="필드별 비교">
+              <thead>
                 <tr>
-                  <td colSpan={3} className="compare-none">
-                    일치하는 필드가 없습니다.
-                  </td>
-                </tr>
-              )}
-              {visible.map(({ name, left, right, a, b, state, change }) => (
-                <tr key={name} className={state}>
-                  <th scope="row">
+                  <th scope="col">
                     <label className="compare-field">
                       <input
                         type="checkbox"
-                        checked={checked.has(name)}
-                        aria-label={name + " 선택"}
-                        onChange={(e) => toggle([name], e.target.checked)}
+                        aria-label="표시된 필드 모두 선택"
+                        disabled={!visible.length}
+                        ref={(el) => {
+                          if (el) el.indeterminate = !all && !!selected.length;
+                        }}
+                        checked={all}
+                        onChange={(e) =>
+                          toggle(
+                            visible.map((row) => row.name),
+                            e.target.checked,
+                          )
+                        }
                       />
-                      <span>{name}</span>
+                      필드
                     </label>
                   </th>
-                  <Value
-                    field={left}
-                    text={a}
-                    change={change}
-                    label={"기준 " + name}
-                    notify={notify}
-                  />
-                  <Value
-                    field={right}
-                    text={b}
-                    change={change}
-                    label={"현재 " + name}
-                    notify={notify}
-                  />
+                  <Origin label="기준" row={base} />
+                  <Origin label="현재" row={current} />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <footer>
-        {receipt ? (
-          <span role="status" className="compare-time ell">
-            {receipt.text}
-          </span>
-        ) : (
-          <span
-            className="compare-time"
-            title={new Date(base.savedAt).toLocaleString()}
-          >
-            비교 기준 지정 ·{" "}
-            {new Date(base.savedAt).toLocaleTimeString("ko-KR")}
-          </span>
-        )}
-        <span className="spacer" />
-        <button className="plain" onClick={() => replace()}>
-          기준 해제
-        </button>
-        <button onClick={() => replace(current)}>현재 행을 기준으로</button>
-        <button
-          disabled={!selected.length}
-          className="primary"
-          title={shortcut(
-            "표시된 필드 중 선택한 기준값과 현재 값만 복사 (⇧⌘C)",
+              </thead>
+              <tbody>
+                {!visible.length && (
+                  <tr>
+                    <td colSpan={3} className="compare-none">
+                      일치하는 필드가 없습니다.
+                    </td>
+                  </tr>
+                )}
+                {visible.map(({ name, left, right, a, b, state, change }) => (
+                  <tr key={name} className={state}>
+                    <th scope="row">
+                      <label className="compare-field">
+                        <input
+                          type="checkbox"
+                          checked={checked.has(name)}
+                          aria-label={name + " 선택"}
+                          onChange={(e) => toggle([name], e.target.checked)}
+                        />
+                        <span>{name}</span>
+                      </label>
+                    </th>
+                    <Value
+                      field={left}
+                      text={a}
+                      change={change}
+                      query={query}
+                      expand={setExpanded}
+                      label={"기준 " + name}
+                      notify={notify}
+                    />
+                    <Value
+                      field={right}
+                      text={b}
+                      change={change}
+                      query={query}
+                      expand={setExpanded}
+                      label={"현재 " + name}
+                      notify={notify}
+                    />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <footer>
+          {receipt ? (
+            <span role="status" className="compare-time ell">
+              {receipt.text}
+            </span>
+          ) : (
+            <span
+              className="compare-time"
+              title={new Date(base.savedAt).toLocaleString()}
+            >
+              비교 기준 지정 ·{" "}
+              {new Date(base.savedAt).toLocaleTimeString("ko-KR")}
+            </span>
           )}
-          onClick={copyChecked}
-        >
-          <Copy size={14} />
-          선택 {selected.length ? selected.length + "개 " : ""}JSON 복사
-        </button>
-      </footer>
-    </Modal>
+          <span className="spacer" />
+          <button className="plain" onClick={() => replace()}>
+            기준 해제
+          </button>
+          <button onClick={() => replace(current)}>현재 행을 기준으로</button>
+          <button
+            disabled={!selected.length}
+            className="primary"
+            title={shortcut(
+              "표시된 필드 중 선택한 기준값과 현재 값만 복사 (⇧⌘C)",
+            )}
+            onClick={copyChecked}
+          >
+            <Copy size={14} />
+            선택 {selected.length ? selected.length + "개 " : ""}JSON 복사
+          </button>
+        </footer>
+      </Modal>
+      {expanded && (
+        <FullValue
+          {...expanded}
+          initialSearch={term.trim()}
+          close={() => setExpanded(undefined)}
+        />
+      )}
+    </>
   );
 }

@@ -5,6 +5,7 @@ import { formatJson } from "./formatJson";
 import { Highlighted } from "./JsonResult";
 import { jsonMatches, literalSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
+import { useSearchInput } from "./useSearchInput";
 import { IconBtn, Modal } from "./ui";
 
 export function formattedValue(value: unknown) {
@@ -69,7 +70,7 @@ export function FullValue({
     return () => window.clearTimeout(timer);
   }, [receipt]);
   const [index, setIndex] = useState(0);
-  const search = useRef<HTMLInputElement>(null);
+  const search = useSearchInput(term);
   const content = useRef<HTMLPreElement>(null);
   const matches = useMemo(() => jsonMatches([text], term, false), [text, term]);
   const count = matches?.count ?? 0;

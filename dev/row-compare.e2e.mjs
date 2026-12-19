@@ -318,8 +318,21 @@ test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 J
   // The copied receipt is longer than Chromium can compile as one RegExp.
   // Both rows start with the same 36,000 characters.
   const receipt = await page.evaluate(() => window.copied);
+  const pasteReceipt = async (input) => {
+    await expect(input).toBeFocused();
+    await page.keyboard.insertText(receipt);
+    await expect
+      .poll(() =>
+        input.evaluate(
+          (el) =>
+            el.selectionStart === el.value.length &&
+            el.scrollWidth - el.clientWidth - el.scrollLeft <= 1,
+        ),
+      )
+      .toBe(true);
+  };
   await key("ControlOrMeta+f");
-  await page.keyboard.insertText(receipt);
+  await pasteReceipt(full.getByRole("textbox"));
   await expect(full).toContainText("1 / 1");
   await expect(full.locator("mark")).toHaveText(receipt);
   await key("Escape");
@@ -327,7 +340,7 @@ test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 J
   await expect(expand).toBeFocused();
   await expect(dialog.getByRole("textbox")).toHaveValue("B287");
   await key("ControlOrMeta+f");
-  await page.keyboard.insertText(receipt);
+  await pasteReceipt(dialog.getByRole("textbox"));
   await expect(row.locator("td").first().locator("mark")).toHaveCount(0);
   await expect(row.locator("td").last().locator("mark")).toHaveCount(1);
   await key("Escape");
@@ -337,8 +350,7 @@ test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 J
   await key("Enter");
   await key("Enter");
   const inspector = w.locator(".inspector");
-  await expect(inspector.getByRole("textbox")).toBeFocused();
-  await page.keyboard.insertText(receipt);
+  await pasteReceipt(inspector.getByRole("textbox"));
   await expect(inspector.locator("article mark")).toHaveCount(1);
   await key("Enter");
   await expect(grid).toBeFocused();

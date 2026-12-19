@@ -1,5 +1,6 @@
 import { shortcut } from "./platform";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useSearchInput } from "./useSearchInput";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -41,7 +42,7 @@ export function PageFind({
     setPosition({ data, index });
   }
   const [seq, setSeq] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useSearchInput(text);
   const [sensitive, setSensitive] = useState(false);
   const [exact, setExact] = useState(false);
   const [headers, setHeaders] = useState(false);

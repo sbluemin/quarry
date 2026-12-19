@@ -15,6 +15,7 @@ import { columnLabel, copy, display, type GridData } from "./core";
 import { formattedValue, FullValue } from "./FullValue";
 import { literalSearch, type LiteralSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
+import { useSearchInput } from "./useSearchInput";
 import type { Selection } from "./Grid";
 import type { GridLayout } from "./resultLayout";
 import type { RowAction } from "./rowSnapshot";
@@ -99,7 +100,7 @@ export function Inspector({
     if (layout) layout.search = term;
   }, [layout, term]);
   const [expanded, setExpanded] = useState<number>();
-  const input = useRef<HTMLInputElement>(null);
+  const input = useSearchInput(term);
   const filter = useMemo(() => literalSearch(term.trim()), [term]);
   const article = useRef<HTMLElement>(null);
   const highlighted = useRef<HTMLElement>(null);

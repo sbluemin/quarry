@@ -4,6 +4,7 @@ import { columnLabel, copy } from "./core";
 import { FullValue } from "./FullValue";
 import { literalSearch, type LiteralSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
+import { useSearchInput } from "./useSearchInput";
 import { Brand, IconBtn, Modal } from "./ui";
 import {
   compareRows,
@@ -172,7 +173,7 @@ export function RowCompare({
   const [expanded, setExpanded] = useState<Expanded>();
   const query = term.trim();
   const find = useMemo(() => literalSearch(query), [query]);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useSearchInput(term);
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => input.current?.focus(), []);
   // Search both sides, including fields hidden by the initial difference view.

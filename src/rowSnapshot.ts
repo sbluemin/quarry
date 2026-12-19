@@ -24,6 +24,14 @@ export type RowAction = {
   run: () => void;
 };
 
+export function fieldText(field?: ComparedValue) {
+  if (!field) return "필드 없음";
+  const { value } = field;
+  if (value === null) return "NULL";
+  if (value === "") return "빈 문자열";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
 // Results are immutable. Retain just the chosen row, never the page, a
 // component, a profile or a reference to a live query.
 export function captureRow(
@@ -64,6 +72,8 @@ export function compareRows(base: Snapshot, other: Snapshot) {
   return Array.from(names, (name) => {
     const left = base.fields.get(name);
     const right = other.fields.get(name);
-    return { name, left, right, same: !!(left && right && equal(left, right)) };
+    const state =
+      !left || !right ? "single" : equal(left, right) ? "same" : "different";
+    return { name, left, right, state } as const;
   });
 }

@@ -69,3 +69,41 @@ test("행 비교 · 다른 DB의 같은 행, 새로고침과 기준 탭 닫기",
   await expect(pinned).toHaveCount(0);
   await expect(grid.locator(".current-cell")).toHaveText("Q-10012");
 });
+
+test("행 비교 · 서로 다른 주문 필드명은 자동으로 합치지 않고 양쪽 값을 찾는다", async ({
+  page,
+  bridge,
+}) => {
+  const { seen, grid, dialog, open, choose } = await ready(page, bridge);
+  await open("Local MySQL");
+  await cell(grid, "Q-10012").click();
+  await choose("비교 기준으로 지정");
+  await open("Local MongoDB");
+  await cell(grid, "Q-10012").click();
+  const n = seen.length;
+  await choose("기준 행과 비교");
+  const rows = dialog.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "status" }).locator("td")).toHaveText([
+    "paid",
+    "pending",
+  ]);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("total");
+  await expect(rows.locator("td")).toHaveText([
+    "226500",
+    "필드 없음",
+    "필드 없음",
+    "96000",
+  ]);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("Q-10012");
+  await expect(rows.locator("th")).toHaveText(["order_no", "orderNo"]);
+  await page.keyboard.press("Escape");
+  await expect(rows).toHaveCount(2);
+  await button(dialog, "한쪽에만 13").click();
+  await expect(rows).toHaveCount(13);
+  await page.keyboard.press("Escape");
+  await expect(grid).toBeFocused();
+  expect(seen).toHaveLength(n);
+});

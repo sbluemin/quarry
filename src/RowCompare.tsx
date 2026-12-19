@@ -1,7 +1,12 @@
-import { useMemo, useState } from "react";
-import { GitCompareArrows } from "lucide-react";
-import { Brand, Modal } from "./ui";
-import { compareRows, type ComparedValue, type Snapshot } from "./rowSnapshot";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { GitCompareArrows, Search, X } from "lucide-react";
+import { Brand, IconBtn, Modal } from "./ui";
+import {
+  compareRows,
+  fieldText,
+  type ComparedValue,
+  type Snapshot,
+} from "./rowSnapshot";
 import "./row-compare.css";
 
 function Origin({ label, row }: { label: string; row: Snapshot }) {
@@ -13,7 +18,7 @@ function Origin({ label, row }: { label: string; row: Snapshot }) {
         <b className="ell" title={row.connection}>
           {row.connection}
         </b>
-        <span>
+        <span className="origin-number">
           {label} · {row.number.toLocaleString()}행
         </span>
       </div>
@@ -23,18 +28,17 @@ function Origin({ label, row }: { label: string; row: Snapshot }) {
 }
 
 function Value({ field }: { field?: ComparedValue }) {
-  if (!field) return <em>필드 없음</em>;
-  const { value } = field;
-  if (value === null) return <em>NULL</em>;
-  if (value === "") return <em>빈 문자열</em>;
-  const text =
-    typeof value === "object" ? JSON.stringify(value) : String(value);
+  const text = fieldText(field);
+  if (field?.value == null || field.value === "") return <em>{text}</em>;
   return (
     <code className={field.numeric ? "number" : ""} title={field.kind}>
       {text}
     </code>
   );
 }
+
+type Scope = "all" | "different" | "single";
+const labels = { all: "전체", different: "값 다름", single: "한쪽에만" };
 
 export function RowCompare({
   base,
@@ -48,43 +52,106 @@ export function RowCompare({
   close: () => void;
 }) {
   const fields = useMemo(() => compareRows(base, current), [base, current]);
-  const differences = fields.filter((f) => !f.same);
-  const [onlyChanges, setOnlyChanges] = useState(differences.length > 0);
-  const visible = onlyChanges ? differences : fields;
+  const counts = {
+    all: fields.length,
+    different: fields.filter((f) => f.state === "different").length,
+    single: fields.filter((f) => f.state === "single").length,
+  };
+  const [scope, setScope] = useState<Scope>(
+    counts.different ? "different" : counts.single ? "single" : "all",
+  );
+  const [term, setTerm] = useState("");
+  const query = term.toLowerCase().trim();
+  const input = useRef<HTMLInputElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  // Search both sides, including fields hidden by the initial difference view.
+  const [narrow, setNarrow] = useState<Scope>("all");
+  const active = query ? narrow : scope;
+  const visible = fields.filter(
+    ({ name, left, right, state }) =>
+      (active === "all" || state === active) &&
+      (!query ||
+        [name, fieldText(left), fieldText(right)].some((s) =>
+          s.toLowerCase().includes(query),
+        )),
+  );
+  useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [active, query]);
   return (
     <Modal
       title="행 비교"
       icon={<GitCompareArrows size={17} />}
       close={close}
       wide
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+          e.preventDefault();
+          input.current?.focus();
+          input.current?.select();
+        } else if (e.key === "Escape" && term) {
+          e.preventDefault();
+          setTerm("");
+          input.current?.focus();
+        }
+      }}
     >
       <section className="row-compare">
         <div className="compare-tools">
-          <span>
-            {differences.length
-              ? fields.length + "개 필드 중 " + differences.length + "개 다름"
-              : "모든 필드가 같습니다"}
-          </span>
+          <label className="compare-search">
+            <Search size={14} />
+            <input
+              ref={input}
+              aria-label="비교할 필드명 또는 값 찾기"
+              placeholder="필드명 또는 값 찾기"
+              value={term}
+              onChange={(e) => {
+                setTerm(e.target.value);
+                if (!query) setNarrow("all");
+              }}
+            />
+            {term && (
+              <IconBtn
+                title="검색 지우기"
+                onClick={() => {
+                  setTerm("");
+                  input.current?.focus();
+                }}
+              >
+                <X />
+              </IconBtn>
+            )}
+          </label>
           <span className="spacer" />
-          <div className="segments" aria-label="표시할 필드">
-            <button
-              aria-pressed={!onlyChanges}
-              className={!onlyChanges ? "sel" : ""}
-              onClick={() => setOnlyChanges(false)}
-            >
-              전체
-            </button>
-            <button
-              aria-pressed={onlyChanges}
-              className={onlyChanges ? "sel" : ""}
-              disabled={!differences.length}
-              onClick={() => setOnlyChanges(true)}
-            >
-              차이만
-            </button>
-          </div>
+          {query ? (
+            <span role="status">{visible.length}개 일치</span>
+          ) : !counts.different && !counts.single ? (
+            <span role="status">모든 필드가 같습니다</span>
+          ) : (
+            counts.single === counts.all && (
+              <span role="status">이름이 같은 필드가 없습니다</span>
+            )
+          )}
+          {counts.different || counts.single ? (
+            <div className="segments" role="group" aria-label="표시할 필드">
+              {(["all", "different", "single"] as const).map(
+                (s) =>
+                  counts[s] > 0 && (
+                    <button
+                      key={s}
+                      aria-pressed={s === active}
+                      className={s === active ? "sel" : ""}
+                      onClick={() => (query ? setNarrow(s) : setScope(s))}
+                    >
+                      {labels[s]} {counts[s]}
+                    </button>
+                  ),
+              )}
+            </div>
+          ) : null}
         </div>
-        <div className="compare-scroll" tabIndex={0}>
+        <div className="compare-scroll" tabIndex={0} ref={scroll}>
           <table aria-label="필드별 비교">
             <thead>
               <tr>
@@ -94,8 +161,15 @@ export function RowCompare({
               </tr>
             </thead>
             <tbody>
-              {visible.map(({ name, left, right, same }) => (
-                <tr key={name} className={same ? "same" : "changed"}>
+              {!visible.length && (
+                <tr>
+                  <td colSpan={3} className="compare-none">
+                    일치하는 필드가 없습니다.
+                  </td>
+                </tr>
+              )}
+              {visible.map(({ name, left, right, state }) => (
+                <tr key={name} className={state}>
                   <th scope="row">{name}</th>
                   <td>
                     <Value field={left} />

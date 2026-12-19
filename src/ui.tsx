@@ -2,6 +2,7 @@ import {
   useLayoutEffect,
   useRef,
   type ReactNode,
+  type KeyboardEventHandler,
   type ButtonHTMLAttributes,
 } from "react";
 import { AlertCircle, DatabaseZap, LoaderCircle, X } from "lucide-react";
@@ -77,6 +78,7 @@ export function Modal({
   children,
   wide = false,
   locked = false,
+  onKeyDown,
 }: {
   title: string;
   icon?: ReactNode;
@@ -84,6 +86,7 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
   locked?: boolean;
+  onKeyDown?: KeyboardEventHandler<HTMLDialogElement>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -95,6 +98,7 @@ export function Modal({
     <dialog
       ref={ref}
       aria-label={title}
+      onKeyDown={onKeyDown}
       onCancel={(e) => {
         e.preventDefault();
         if (!locked) close();

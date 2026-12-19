@@ -421,6 +421,8 @@ test("행 상세 · 검색 조건 유지, 이전·다음 행 이동 및 긴 필�
   await inspector.getByRole("button", { name: "note 전체 보기" }).click();
   const full = page.getByRole("dialog", { name: "필드 전체 보기" });
   await expect(full.locator("pre")).toHaveText("a".repeat(600) + "끝");
+  await expect(full.locator("mark")).toHaveText("끝");
+  await expect(full.locator("mark")).toBeInViewport();
   await full.getByRole("button", { name: "줄 바꿈" }).click();
   await expect(full.locator("pre")).toHaveCSS("white-space", "pre");
   if (process.env.QUARRY_SNAPSHOTS)
@@ -431,11 +433,27 @@ test("행 상세 · 검색 조건 유지, 이전·다음 행 이동 및 긴 필�
     .toBe("a".repeat(600) + "끝");
   await page.keyboard.press("Escape");
   await expect(full).toBeHidden();
+  await expect(
+    inspector.getByRole("button", { name: "note 전체 보기" }),
+  ).toBeFocused();
   await expect(inspector).toBeVisible();
   await inspector.getByRole("button", { name: "필드 검색 지우기" }).click();
   await inspector.getByRole("button", { name: "payload 전체 보기" }).click();
   await expect(full.locator("pre")).toHaveText(json);
+  await expect(full.locator(".query-name")).toHaveText(['"z"', '"a"']);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("00");
+  const status = full.getByRole("status");
+  await expect(status).toHaveText("1 / 2");
+  await page.keyboard.press("Shift+Enter");
+  await expect(status).toHaveText("2 / 2");
   await full.getByRole("button", { name: "JSON 정렬" }).click();
+  await expect(status).toHaveText("2 / 2");
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("1.2300");
+  await expect(full.locator("mark")).toHaveText("1.2300");
+  await page.keyboard.press("Escape");
+  await expect(full.getByRole("search")).toHaveCount(0);
   await expect(full.locator("pre")).toHaveText(
     '{\n  "z": 9007199254740993,\n  "a": 1.2300\n}',
   );

@@ -407,6 +407,16 @@
   border-radius: var(--radius);
   overflow: auto;
 }
+.full-value .value-find input {
+  flex: 1;
+  font-size: 12px;
+}
+.full-value .value-find > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-inline: 6px;
+}
 
 .chart .bar-chart button.bar-line {
   width: 100%;

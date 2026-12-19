@@ -14,12 +14,14 @@ import { singleRecord } from "./jsonSearch";
 
 // The input is already serialized JSON. Tokenize the original text rather
 // than decoding it again, so escapes, field order and exact numbers survive.
-const Highlighted = memo(function Highlighted({
+export const Highlighted = memo(function Highlighted({
   text,
   hit,
+  json = true,
 }: {
   text: string;
   hit?: TextHit;
+  json?: boolean;
 }) {
   const result: ReactNode[] = [];
   function fragment(from: number, to: number) {
@@ -35,14 +37,17 @@ const Highlighted = memo(function Highlighted({
       </Fragment>
     );
   }
+  if (!json) return fragment(0, text.length);
+  const property = /\s*:/y;
   let start = 0;
   for (const match of text.matchAll(
     /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/g,
   )) {
     const token = match[0];
     const end = match.index + token.length;
+    property.lastIndex = end;
     const kind = token.startsWith('"')
-      ? text[end] === ":"
+      ? property.test(text)
         ? "name"
         : "string"
       : /[a-z]/.test(token[0])

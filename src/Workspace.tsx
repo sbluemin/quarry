@@ -114,11 +114,11 @@ import { Editor, type EditorHandle } from "./Editor";
 import {
   Chart,
   Grid,
-  Inspector,
   ROW_HEIGHT,
   SelectionSummary,
   type Selection,
 } from "./Grid";
+import { Inspector } from "./Inspector";
 import { SaveQuery } from "./SaveQuery";
 import { ConsolePane } from "./ConsolePane";
 
@@ -374,7 +374,15 @@ export function Workspace(props: Props) {
   const [formats, setFormats] = useState<Record<number, string[]>>({});
   const thousands = formats[resultIndex] ?? noFormats;
   const [inspect, setInspect] = useState(false);
-  const openInspector = useCallback(() => setInspect(true), []);
+  const openInspector = useCallback((keyboard = false) => {
+    const search =
+      keyboard &&
+      box.current?.querySelector<HTMLInputElement>(".inspect-search input");
+    if (search) {
+      search.focus();
+      search.select();
+    } else setInspect(true);
+  }, []);
   function closeInspector() {
     setInspect(false);
     setResumeFocus("grid");
@@ -2254,6 +2262,11 @@ export function Workspace(props: Props) {
                     layout={layout?.grid}
                     sel={sel}
                     select={setSel}
+                    jump={(col) => {
+                      setMatch(undefined);
+                      setSel({ row: sel.row, col, reveal: true });
+                      setResumeFocus("grid");
+                    }}
                     data={data}
                     number={pageOffset + sel.row + 1}
                     edit={canEdit ? () => change("update") : undefined}

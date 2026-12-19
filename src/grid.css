@@ -362,8 +362,17 @@
 .inspector article section > div {
   margin-bottom: 3px;
 }
-.inspector article section b {
-  flex-shrink: 1;
+.inspector .field-jump {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 24px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+  gap: 4px;
+  color: var(--muted);
+}
+.inspector .field-jump:is(:hover, :focus-visible) b {
+  color: var(--accent);
 }
 .inspector article section small {
   flex-shrink: 3;

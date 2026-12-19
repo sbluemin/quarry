@@ -339,6 +339,42 @@ test("셀 메뉴 · 마우스로 복사, 행 상세 열기와 필터 적용", as
   await expect(menu).toHaveCount(0);
 });
 
+test("행 상세 · 필드명이나 값으로 찾은 열에 이동해 바로 복사한다", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { work, grid } = await openGrid(page);
+  await grid.getByRole("gridcell", { name: "Q-10012" }).click();
+  await page.keyboard.press("Enter");
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("Enter");
+  const panel = work.locator(".inspector");
+  const search = panel.getByRole("textbox");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("total");
+  await page.keyboard.press("Enter");
+  await expect(grid).toBeFocused();
+  await expect(grid.locator(".current-cell")).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(() => window.copied)).toBe("226500");
+  await page.keyboard.press("ArrowDown");
+  await expect(panel.locator("article pre")).toHaveText("12000");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("id");
+  await page.keyboard.press("Enter");
+  await expect(search).toBeFocused();
+  await expect(grid.locator(".current-cell")).toHaveText("12000");
+  await panel.getByRole("button", { name: "customer_id 셀로 이동" }).click();
+  await expect(grid).toBeFocused();
+  await expect(grid.locator(".current-cell")).toHaveText("25");
+  await expect(grid.locator(".current-cell")).toBeInViewport({ ratio: 0.99 });
+  await search.press("ControlOrMeta+f");
+  await page.keyboard.insertText("Q-10013");
+  await expect(search).toHaveValue("Q-10013");
+  await search.press("Enter");
+  await expect(grid.locator(".current-cell")).toHaveText("Q-10013");
+});
+
 test("행 상세 · 검색 조건 유지, 이전·다음 행 이동 및 긴 필드의 원문 복사", async ({
   page,
 }) => {

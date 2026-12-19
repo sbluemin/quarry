@@ -93,12 +93,51 @@ describe("row comparison", () => {
     const fields = compareRows(snapshot(sql), snapshot(reversed));
     expect(fields.map((f) => f.name)).toEqual([
       "id",
+      "id_3",
       "id_2",
-      "id_2_2",
       "Name",
       "__proto__",
     ]);
     expect(fields.every((f) => f.state === "same")).toBe(true);
+  });
+  it("does not match a generated suffix to a real alias in either result", () => {
+    const sql = (names: string[], values: number[]) =>
+      snapshot(
+        asGrid(
+          {
+            columns: names.map((name) => ({ name, kind: "integer" })),
+            rows: [values],
+            documents: [],
+          },
+          false,
+        ),
+      );
+    const a = sql(["id", "id", "id_2"], [231, 105, 21]);
+    const b = sql(["id", "id_2"], [231, 21]);
+    const c = sql(["id", "id"], [231, 105]);
+    for (const [from, to] of [
+      [a, b],
+      [c, b],
+      [b, c],
+      [a, c],
+      [c, a],
+    ]) {
+      const fields = compareRows(from, to);
+      expect(visibleFields(fields, "different", "")).toEqual([]);
+      const id = fields.find((f) => f.name === "id_2")!;
+      const shipping = fields.find((f) => f.name === "id_3")!;
+      expect(id.left?.value ?? id.right?.value).toBe(21);
+      expect(shipping.left?.value ?? shipping.right?.value).toBe(105);
+    }
+    const literal = sql(
+      ["order.total", "line[1]", "fee", "fee "],
+      [1, 2, 3, 4],
+    );
+    expect(
+      visibleFields(compareRows(literal, literal), "all", "").map(
+        (f) => f.name,
+      ),
+    ).toEqual([...literal.fields.keys()]);
   });
   it("compares exact decimal spellings and disambiguates text, blanks, missing fields and NULL", () => {
     const a = snapshot({
@@ -169,7 +208,55 @@ describe("row comparison", () => {
     };
     expect(
       compareRows(snapshot(data), snapshot(data, 1)).map((x) => x.state),
-    ).toEqual(["different", "same", "different"]);
+    ).toEqual(["format", "same", "different"]);
+  });
+  it("separates representation from monetary differences without coercing text or rounding", () => {
+    const columns = ["gross", "fee", "exact", "text", "zero", "wide"].map(
+      (name) => ({ name, kind: name === "text" ? "varchar" : "numeric" }),
+    );
+    const wide = "1".repeat(500);
+    const data = {
+      columns,
+      rows: [
+        [
+          "1180.00",
+          "0.0400",
+          "9007199254740993.0400",
+          "1180.00",
+          "-0.0",
+          wide + ".10",
+        ],
+        [
+          "1180.0000",
+          "0.0401",
+          "9007199254740993.0401",
+          "1180.0000",
+          0,
+          wide + ".1000",
+        ],
+      ],
+    };
+    const fields = compareRows(snapshot(data), snapshot(data, 1));
+    expect(visibleFields(fields, "different", "").map((f) => f.name)).toEqual([
+      "fee",
+      "exact",
+      "text",
+    ]);
+    const formatting = visibleFields(fields, "format", "");
+    expect(formatting.map((f) => f.name)).toEqual(["gross", "zero", "wide"]);
+    expect(JSON.parse(comparisonJson(formatting))[0]).toEqual({
+      field: "gross",
+      baseline: "1180.00",
+      current: "1180.0000",
+    });
+    expect(
+      comparisonPreview("refunded", { prefix: 0, suffix: 1 }, "paid"),
+    ).toMatchObject({
+      before: "",
+      mark: "",
+      after: "refunded",
+      hit: undefined,
+    });
   });
   it("previews very long values around the first change and keeps the full copy intact", () => {
     const head = "접수 ".repeat(40000),

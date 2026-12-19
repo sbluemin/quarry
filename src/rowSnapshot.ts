@@ -1,5 +1,6 @@
-import { exactNumber, type Engine, type GridData } from "./core";
+import { exactNumber, exportNames, type Engine, type GridData } from "./core";
 import { documentChanges, documentPath } from "./documentChanges";
+import { sameDecimal } from "./grid-summary";
 import { literalPattern } from "./jsonSearch";
 
 export type RowOrigin = {
@@ -10,15 +11,18 @@ export type RowOrigin = {
   title: string;
   number: number;
   column: string;
+  run?: { number: number; completedAt: number };
 };
 
 export type ComparedValue = {
   value: unknown;
   kind: string;
   numeric: boolean;
+  originalName?: string;
 };
 export type Snapshot = RowOrigin & {
   savedAt: number;
+  documentMode?: boolean;
   fields: Map<string, ComparedValue>;
 };
 
@@ -108,13 +112,15 @@ export function comparisonPreview(
   const length = 144;
   const from = startAt(text, Math.min(start - 56, text.length - length));
   const to = endAt(text, from + length);
-  const clipped = Math.min(end, to);
+  // A search highlights its own hits only. The opposite column still
+  // shows context at the difference, without looking like a second hit.
+  const clipped = query && !hit ? start : Math.min(end, to);
   return {
     before: (from ? "…" : "") + text.slice(from, start),
     mark: text.slice(start, clipped),
     after: text.slice(clipped, to) + (to < text.length ? "…" : ""),
     expandable: from > 0 || to < text.length,
-    hit: end > start ? { start, end } : undefined,
+    hit: clipped > start ? { start, end } : undefined,
   };
 }
 
@@ -126,17 +132,23 @@ export function captureRow(
   row: number,
 ): Snapshot {
   const fields = new Map<string, ComparedValue>();
-  data.columns.forEach(({ name, kind }, i) => {
+  data.columns.forEach(({ name, kind, originalName }, i) => {
     const value = data.rows[row][i];
     // A sparse document has no field here. Its neighbours may have one.
     if (value === undefined) return;
     fields.set(name, {
       value,
       kind,
+      originalName,
       numeric: exactNumber(value, data.documentMode ? undefined : kind),
     });
   });
-  return { ...origin, savedAt: Date.now(), fields };
+  return {
+    ...origin,
+    savedAt: Date.now(),
+    documentMode: data.documentMode,
+    fields,
+  };
 }
 
 function equal(left: ComparedValue, right: ComparedValue) {
@@ -151,16 +163,27 @@ function equal(left: ComparedValue, right: ComparedValue) {
   return false;
 }
 
-function pair(name: string, left?: ComparedValue, right?: ComparedValue) {
+function pair(
+  name: string,
+  left?: ComparedValue,
+  right?: ComparedValue,
+  occurrence?: number,
+) {
   const state =
-    !left || !right ? "single" : equal(left, right) ? "same" : "different";
+    !left || !right
+      ? "single"
+      : equal(left, right)
+        ? "same"
+        : left.numeric && right.numeric && sameDecimal(left.value, right.value)
+          ? "format"
+          : "different";
   const a = compareText(left, right),
     b = compareText(right, left);
   const change =
     state === "different" && left?.value != null && right?.value != null
       ? changedPart(a, b)
       : undefined;
-  return { name, left, right, a, b, change, state } as const;
+  return { name, left, right, a, b, change, state, occurrence } as const;
 }
 
 function atPath(
@@ -198,23 +221,54 @@ function changedPaths(name: string, a: unknown, b: unknown) {
   );
 }
 
+// A single grid's generated id_2 may be a real alias in the other query.
+// Pair by returned name and occurrence first. Allocate display names over
+// the union only after matching. No stored row or query is changed.
 export function compareRows(base: Snapshot, other: Snapshot) {
-  // asGrid already assigned unique names to duplicate SQL result columns.
-  // Use the same names as the table and JSON export, independent of order.
-  const names = new Set([...base.fields.keys(), ...other.fields.keys()]);
-  return Array.from(names, (name) => {
-    const left = base.fields.get(name);
-    const right = other.fields.get(name);
-    const field = pair(name, left, right);
+  type Slot = {
+    name: string;
+    ordinal: number;
+    left?: ComparedValue;
+    right?: ComparedValue;
+  };
+  const slots: Slot[] = [];
+  const groups = new Map<string, Slot[]>();
+  function align(snapshot: Snapshot, side: "left" | "right") {
+    const repeats = new Map<string, number>();
+    for (const [displayName, value] of snapshot.fields) {
+      const name = value.originalName ?? displayName;
+      const group = groups.get(name) ?? [];
+      let ordinal = 0;
+      if (value.originalName !== undefined) {
+        ordinal = (repeats.get(name) ?? 0) + 1;
+        repeats.set(name, ordinal);
+      }
+      if (!group[ordinal]) {
+        group[ordinal] = { name, ordinal };
+        slots.push(group[ordinal]);
+        groups.set(name, group);
+      }
+      group[ordinal][side] = value;
+    }
+  }
+  align(base, "left");
+  align(other, "right");
+  const names = exportNames(slots);
+  return slots.map(({ left, right, ordinal }, i) => {
+    const name = names[i];
+    const field = pair(name, left, right, ordinal ? ordinal + 1 : undefined);
     const paths =
       field.state === "different"
         ? changedPaths(name, left?.value, right?.value)
         : undefined;
-    return { ...field, paths };
+    // Only a document can have both a literal dotted key and a nested path.
+    const literalPath =
+      (base.documentMode || other.documentMode) && /[.\[\]]/.test(name);
+    return { ...field, paths, literalPath };
   });
 }
 
-export type ComparisonScope = "all" | "different" | "single";
+export type ComparisonScope = "all" | "different" | "single" | "format";
 
 // Use the result values, not screen formatting or placeholders. JSON omits
 // missing sides while preserving actual nulls and exact decimal strings.
@@ -249,7 +303,7 @@ export function visibleFields(
     }
     if (matches(field))
       visible.push(
-        /[.\[\]]/.test(field.name)
+        field.literalPath
           ? { ...field, name: documentPath([field.name]) }
           : field,
       );

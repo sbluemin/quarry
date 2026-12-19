@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Copy, GitCompareArrows, Maximize2, Search, X } from "lucide-react";
-import { copy } from "./core";
+import { columnLabel, copy } from "./core";
 import { FullValue } from "./FullValue";
 import { shortcut } from "./platform";
 import { Brand, IconBtn, Modal } from "./ui";
@@ -17,10 +17,29 @@ import {
 } from "./rowSnapshot";
 import "./row-compare.css";
 
-function Origin({ label, row }: { label: string; row: Snapshot }) {
+function Origin({
+  label,
+  row,
+  showRun,
+}: {
+  label: string;
+  row: Snapshot;
+  showRun: boolean;
+}) {
   const path = [row.database, row.title].filter(Boolean).join(" › ");
+  const run =
+    showRun && row.run
+      ? "실행 " +
+        row.run.number +
+        " · " +
+        new Date(row.run.completedAt).toLocaleTimeString("ko-KR", {
+          hour12: false,
+        })
+      : "";
   const identity =
-    row.column + " = " + compareText(row.fields.get(row.column)).slice(0, 220);
+    columnLabel(row.column) +
+    " = " +
+    compareText(row.fields.get(row.column)).slice(0, 220);
   return (
     <th scope="col">
       <div className="compare-origin">
@@ -32,7 +51,10 @@ function Origin({ label, row }: { label: string; row: Snapshot }) {
           {label} · {row.number.toLocaleString()}행
         </span>
       </div>
-      <small title={path}>{path}</small>
+      <small title={[path, run].filter(Boolean).join(" · ")}>
+        {path}
+        {run && " · " + run}
+      </small>
       <code className="compare-identity ell" title={identity}>
         {identity}
       </code>
@@ -103,7 +125,12 @@ function Value({
   );
 }
 
-const labels = { all: "전체", different: "값 다름", single: "한쪽에만" };
+const labels = {
+  all: "전체",
+  different: "값 다름",
+  single: "한쪽에만",
+  format: "표기만 다름",
+};
 
 export function RowCompare({
   base,
@@ -117,13 +144,25 @@ export function RowCompare({
   close: () => void;
 }) {
   const fields = useMemo(() => compareRows(base, current), [base, current]);
-  const counts = {
-    all: fields.length,
-    different: fields.filter((f) => f.state === "different").length,
-    single: fields.filter((f) => f.state === "single").length,
-  };
+  const showRun =
+    base.tab === current.tab && base.run?.number !== current.run?.number;
+  const counts = useMemo(
+    () => ({
+      all: fields.length,
+      different: fields.filter((f) => f.state === "different").length,
+      single: fields.filter((f) => f.state === "single").length,
+      format: fields.filter((f) => f.state === "format").length,
+    }),
+    [fields],
+  );
   const [scope, setScope] = useState<ComparisonScope>(
-    counts.different ? "different" : counts.single ? "single" : "all",
+    counts.different
+      ? "different"
+      : counts.single
+        ? "single"
+        : counts.format
+          ? "format"
+          : "all",
   );
   const [term, setTerm] = useState("");
   const [expanded, setExpanded] = useState<Expanded>();
@@ -141,9 +180,22 @@ export function RowCompare({
   const [receipt, setReceipt] = useState<{ text: string }>();
   const notify = (text: string) => setReceipt({ text });
   const [checked, setChecked] = useState(() => new Set<string>());
-  const selected = visible.filter((row) => checked.has(row.name));
+  const [cleared, setCleared] = useState(0);
+  const selected = useMemo(
+    () => visible.filter((row) => checked.has(row.name)),
+    [visible, checked],
+  );
   const all = selected.length > 0 && selected.length === visible.length;
+  // A filtered child path (customer.city) must never expand back into
+  // the whole parent document when the search is cleared.
+  useLayoutEffect(() => {
+    if (selected.length === checked.size) return;
+    setCleared((count) => count + checked.size - selected.length);
+    setChecked(new Set(selected.map((row) => row.name)));
+  }, [selected, checked]);
   function toggle(names: string[], include: boolean) {
+    setCleared(0);
+    setReceipt(undefined);
     setChecked((previous) => {
       const next = new Set(previous);
       for (const name of names) {
@@ -168,6 +220,7 @@ export function RowCompare({
   }, [receipt]);
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
+    setReceipt(undefined);
   }, [active, query]);
   return (
     <>
@@ -252,16 +305,16 @@ export function RowCompare({
               </span>
             ) : active === "different" && fields.some((f) => f.paths) ? (
               <span role="status">변경 경로 {visible.length}곳</span>
-            ) : !counts.different && !counts.single ? (
+            ) : !counts.different && !counts.single && !counts.format ? (
               <span role="status">모든 필드가 같습니다</span>
             ) : (
               counts.single === counts.all && (
                 <span role="status">이름이 같은 필드가 없습니다</span>
               )
             )}
-            {counts.different || counts.single ? (
+            {counts.different || counts.single || counts.format ? (
               <div className="segments" role="group" aria-label="표시할 필드">
-                {(["all", "different", "single"] as const).map(
+                {(["all", "different", "single", "format"] as const).map(
                   (s) =>
                     counts[s] > 0 && (
                       <button
@@ -277,7 +330,31 @@ export function RowCompare({
               </div>
             ) : null}
           </div>
-          <div className="compare-scroll" tabIndex={0} ref={scroll}>
+          <div
+            className="compare-scroll"
+            tabIndex={0}
+            ref={scroll}
+            onFocus={(event) => {
+              // Native Tab scrolling can leave a focused control under sticky
+              // headers. Reveal the row and its label before Enter copies it.
+              const row = event.target.closest("tbody tr");
+              if (!row) return;
+              const area = event.currentTarget;
+              const head = area.querySelector("thead th")!;
+              const top = head.getBoundingClientRect().bottom;
+              const bottom =
+                area.getBoundingClientRect().top + area.clientHeight;
+              const rect = row.getBoundingClientRect();
+              const target =
+                rect.height <= bottom - top
+                  ? rect
+                  : event.target.getBoundingClientRect();
+              if (target.top < top)
+                area.scrollTop -= Math.ceil(top - target.top);
+              else if (target.bottom > bottom)
+                area.scrollTop += Math.ceil(target.bottom - bottom);
+            }}
+          >
             <table aria-label="필드별 비교">
               <thead>
                 <tr>
@@ -301,8 +378,8 @@ export function RowCompare({
                       필드
                     </label>
                   </th>
-                  <Origin label="기준" row={base} />
-                  <Origin label="현재" row={current} />
+                  <Origin label="기준" row={base} showRun={showRun} />
+                  <Origin label="현재" row={current} showRun={showRun} />
                 </tr>
               </thead>
               <tbody>
@@ -313,39 +390,61 @@ export function RowCompare({
                     </td>
                   </tr>
                 )}
-                {visible.map(({ name, left, right, a, b, state, change }) => (
-                  <tr key={name} className={state}>
-                    <th scope="row">
-                      <label className="compare-field">
-                        <input
-                          type="checkbox"
-                          checked={checked.has(name)}
-                          aria-label={name + " 선택"}
-                          onChange={(e) => toggle([name], e.target.checked)}
-                        />
-                        <span>{name}</span>
-                      </label>
-                    </th>
-                    <Value
-                      field={left}
-                      text={a}
-                      change={change}
-                      query={query}
-                      expand={setExpanded}
-                      label={"기준 " + name}
-                      notify={notify}
-                    />
-                    <Value
-                      field={right}
-                      text={b}
-                      change={change}
-                      query={query}
-                      expand={setExpanded}
-                      label={"현재 " + name}
-                      notify={notify}
-                    />
-                  </tr>
-                ))}
+                {visible.map(
+                  ({ name, left, right, a, b, state, change, occurrence }) => (
+                    <tr key={name} className={state}>
+                      <th scope="row">
+                        <label className="compare-field">
+                          <input
+                            type="checkbox"
+                            checked={checked.has(name)}
+                            aria-label={columnLabel(name) + " 선택"}
+                            onChange={(e) => toggle([name], e.target.checked)}
+                          />
+                          <span>
+                            {columnLabel(name)}
+                            {state === "format" && active !== "format" && (
+                              <small className="source-label">
+                                표기만 다름
+                              </small>
+                            )}
+                            {occurrence && (
+                              <small
+                                className="source-label"
+                                title="이름이 같은 열은 결과에 나온 순서로 비교합니다"
+                              >
+                                {columnLabel(
+                                  left?.originalName ??
+                                    right?.originalName ??
+                                    name,
+                                )}{" "}
+                                · {occurrence}번째
+                              </small>
+                            )}
+                          </span>
+                        </label>
+                      </th>
+                      <Value
+                        field={left}
+                        text={a}
+                        change={change}
+                        query={query}
+                        expand={setExpanded}
+                        label={"기준 " + columnLabel(name)}
+                        notify={notify}
+                      />
+                      <Value
+                        field={right}
+                        text={b}
+                        change={change}
+                        query={query}
+                        expand={setExpanded}
+                        label={"현재 " + columnLabel(name)}
+                        notify={notify}
+                      />
+                    </tr>
+                  ),
+                )}
               </tbody>
             </table>
           </div>
@@ -354,6 +453,10 @@ export function RowCompare({
           {receipt ? (
             <span role="status" className="compare-time ell">
               {receipt.text}
+            </span>
+          ) : cleared ? (
+            <span role="status" className="compare-time ell">
+              숨겨진 필드 {cleared}개 선택 해제
             </span>
           ) : (
             <span

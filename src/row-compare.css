@@ -98,6 +98,11 @@ dialog:has(.row-compare) h2 {
   gap: 9px;
   cursor: pointer;
 }
+.compare-field .source-label {
+  display: block;
+  font-weight: 400;
+  font-size: 11px;
+}
 .compare-field input {
   flex: none;
   margin: 0;

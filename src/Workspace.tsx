@@ -413,7 +413,9 @@ export function Workspace(props: Props) {
   const [group, setGroup] = useState<ChartModel["bars"][number]>();
   const [find, setFind] = useState(false);
   const [searchMatch, setMatch] = useState<Selection & { seq: number }>();
-  const [lastRun, setLastRun] = useState<QuerySnapshot>();
+  const [lastRun, setLastRun] = useState<
+    QuerySnapshot & { completedAt: number }
+  >();
   const [liveSource, moveResult] = useRunLocation(lastRun, text);
   const [revealSource, setRevealSource] = useState(false);
   useLayoutEffect(() => {
@@ -564,6 +566,10 @@ export function Workspace(props: Props) {
                   ? [object.schema, object.name].filter(Boolean).join(".")
                   : t.title + " · 결과 " + (resultIndex + 1),
                 number: pageOffset + sel.row + 1,
+                run:
+                  !object && lastRun
+                    ? { number: outputId, completedAt: lastRun.completedAt }
+                    : undefined,
                 column: data.columns[sel.col].name,
               },
               data,
@@ -1128,7 +1134,11 @@ export function Workspace(props: Props) {
         resultViews.current.clear();
         if (snapshot.query !== lastRun?.query) setFormats({});
         setResultIndex(keepChart ? resultIndex : 0);
-        setLastRun({ ...snapshot, confirmed: request.confirmed });
+        setLastRun({
+          ...snapshot,
+          confirmed: request.confirmed,
+          completedAt: Date.now(),
+        });
         record({
           ms: result.elapsedMs,
           result: resultLabel(result),
@@ -1314,7 +1324,10 @@ export function Workspace(props: Props) {
         if (priorPage && error) restoreFilter();
         else if (find) closeFind();
         else if (inspect && view === "grid" && sel) {
-          if ((e.target as HTMLElement).closest(".inspector, .grid")) {
+          if (
+            e.target === document.body ||
+            (e.target as HTMLElement).closest(".inspector, .grid")
+          ) {
             e.preventDefault();
             closeInspector();
           } else setInspect(false);

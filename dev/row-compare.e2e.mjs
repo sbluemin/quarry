@@ -1,4 +1,4 @@
-import { test, expect } from "./ui-fixture.mjs";
+import { buttonTab, test, expect } from "./ui-fixture.mjs";
 
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const cell = (root, name) =>
@@ -186,6 +186,10 @@ test("행 비교 · MongoDB에서 선택한 경로만 JSON으로 복사하고 �
   await expect(button(dialog, "선택 1개 JSON 복사")).toBeEnabled();
   await page.keyboard.press("ControlOrMeta+Shift+c");
   await expect.poll(clipboard).toEqual(values.slice(1));
+  await page.keyboard.press("Escape");
+  await expect(dialog.locator("tbody input:checked")).toHaveCount(1);
+  await page.keyboard.press("ControlOrMeta+Shift+c");
+  await expect.poll(clipboard).toEqual(values.slice(1));
   await page.keyboard.type("none");
   await expect(
     dialog.getByRole("button", { name: /JSON 복사/ }),
@@ -255,6 +259,8 @@ test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 J
   await expect(row.locator("td mark")).toHaveText(["A186", "B287"]);
   expect((await row.textContent()).length).toBeLessThan(400);
   await page.keyboard.type("B287");
+  await expect(row.locator("td mark")).toHaveText(["B287"]);
+  await expect(row.locator("td").first()).toContainText("A186");
   await key("Enter");
   await key("ControlOrMeta+Shift+c");
   const text = (code) => "접수 ".repeat(12000) + code + " 정상".repeat(2000);
@@ -280,6 +286,146 @@ test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 J
   await expect(button(dialog, "선택 1개 JSON 복사")).toBeEnabled();
   await key("Escape");
   await expect(grid).toBeFocused();
+  expect(seen).toHaveLength(n);
+});
+
+test("행 비교 · 역방향 키보드 탐색 중 복사할 값과 도구가 고정 제목 아래에 보인다", async ({
+  page,
+  bridge,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { grid, dialog, w, open, seen } = await ready(page, bridge);
+  await open("Local PostgreSQL", "public.orders");
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard.insertText(`SELECT order_no,status,total_krw,
+    repeat('배송지 / ',200)||order_no||repeat(' 배송중',70) AS delivery_history,
+    note, ordered_at,customer_id,customer,
+    json_build_object('주문번호',order_no,'상태',status,'메모',note,
+      '세부',json_build_object('채널',channel,'요금',total_krw)) AS receipt,channel,id
+    FROM public.orders WHERE id IN (98,248) ORDER BY id`);
+  await editor.press("ControlOrMeta+Enter");
+  const key = (s) => page.keyboard.press(s);
+  await cell(grid, "Q-10098").click();
+  await key("Shift+Enter");
+  await cell(grid, "Q-10248").click();
+  const n = seen.length;
+  await key("Shift+Enter");
+  await button(dialog, "전체 11").click();
+  await dialog.getByLabel("ordered_at 선택").focus();
+  for (let i = 0; i < 4; i++) await key("Shift+" + buttonTab(browserName));
+  const current = button(dialog, "현재 delivery_history 복사");
+  await expect(current).toBeFocused();
+  const header = await dialog.locator("thead th").first().boundingBox();
+  const area = await dialog.locator(".compare-scroll").boundingBox();
+  const box = await current.boundingBox();
+  expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+  expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height);
+  await key("Enter");
+  await expect
+    .poll(() => page.evaluate(() => window.copied))
+    .toBe("배송지 / ".repeat(200) + "Q-10248" + " 배송중".repeat(70));
+  await key("Escape");
+  await key("Enter");
+  const panel = w.locator(".inspector");
+  const search = panel.getByRole("textbox");
+  await search.fill("요금");
+  await expect(button(panel, "receipt 전체 보기")).toBeInViewport({ ratio: 1 });
+  await expect(panel.locator("mark")).toBeInViewport({ ratio: 1 });
+  await search.fill("order_no");
+  await button(panel, "order_no 복사").click();
+  await key("Escape");
+  await expect(grid).toBeFocused();
+  await key("ArrowUp");
+  await expect(grid.locator(".current-cell")).toHaveText("Q-10098");
+  expect(seen).toHaveLength(n);
+});
+
+test("행 비교 · JOIN을 없애도 배송 ID와 실제 id_2, 금액의 표시 자릿수가 섞이지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const { w, grid, dialog, open, seen } = await ready(page, bridge);
+  await open("Local PostgreSQL", "public.orders");
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  const command = async (sql, amount) => {
+    await editor.press("ControlOrMeta+a");
+    await page.keyboard.insertText(sql);
+    await editor.press("ControlOrMeta+Enter");
+    await expect(cell(grid, amount)).toBeVisible();
+    await cell(grid, "Q-10231").click();
+    await page.keyboard.press("Shift+Enter");
+  };
+  await command(
+    `SELECT o.order_no, o.id, s.id, o.customer_id AS id_2,
+      (o.total_krw/100.0)::numeric(30,2) AS amount, 7 AS fee, 8 AS "fee "
+      FROM public.orders o JOIN public.shipments s ON s.order_id=o.id
+      WHERE o.order_no='Q-10231'`,
+    "478.00",
+  );
+  await command(
+    `SELECT o.order_no, o.id, o.customer_id AS id_2,
+      (o.total_krw/100.0)::numeric(30,4) AS amount, 9 AS fee, 10 AS "fee "
+      FROM public.orders o WHERE o.order_no='Q-10231'`,
+    "478.0000",
+  );
+  const n = seen.length;
+  await expect(dialog.locator("thead")).toContainText("실행 1");
+  await expect(dialog.locator("thead")).toContainText("실행 2");
+  await expect(dialog.locator("tbody th")).toHaveText(["fee", '"fee "']);
+  await button(dialog, "표기만 다름 1").click();
+  await expect(dialog.locator("tbody td")).toHaveText(["478.00", "478.0000"]);
+  await button(dialog, "전체 7").click();
+  await dialog.getByLabel("표시된 필드 모두 선택").check();
+  await button(dialog, "선택 7개 JSON 복사").click();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(window.copied)))
+    .toEqual([
+      { field: "order_no", baseline: "Q-10231", current: "Q-10231" },
+      { field: "id", baseline: 231, current: 231 },
+      { field: "id_3", baseline: 105 },
+      { field: "id_2", baseline: 21, current: 21 },
+      { field: "amount", baseline: "478.00", current: "478.0000" },
+      { field: "fee", baseline: 7, current: 9 },
+      { field: "fee ", baseline: 8, current: 10 },
+    ]);
+  expect(seen).toHaveLength(n);
+});
+
+test("행 비교 · 고객 도시를 선택한 후 검색을 지워도 고객 전체가 다시 선택되지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const { grid, dialog, open, seen } = await ready(page, bridge);
+  const key = (text) => page.keyboard.press(text);
+  await open("Local MongoDB");
+  await cell(grid, "Q-10009").click();
+  await key("Shift+Enter");
+  await cell(grid, "Q-10011").click();
+  const n = seen.length;
+  await key("Shift+Enter");
+  await dialog.getByRole("button", { name: /^전체 \d/ }).click();
+  const parent = dialog.getByRole("checkbox", {
+    name: "customer 선택",
+    exact: true,
+  });
+  await parent.check();
+  await key("ControlOrMeta+f");
+  await page.keyboard.type("city");
+  await expect(dialog).toContainText("숨겨진 필드 1개 선택 해제");
+  await key("Enter");
+  await key("ControlOrMeta+Shift+c");
+  const city = [{ field: "customer.city", baseline: "부산", current: "서울" }];
+  const clipboard = () => page.evaluate(() => JSON.parse(window.copied));
+  await expect.poll(clipboard).toEqual(city);
+  await button(dialog, "검색 지우기").click();
+  await expect(parent).not.toBeChecked();
+  await expect(button(dialog, "선택 JSON 복사")).toBeDisabled();
+  await key("ControlOrMeta+Shift+c");
+  expect(await clipboard()).toEqual(city);
   expect(seen).toHaveLength(n);
 });
 

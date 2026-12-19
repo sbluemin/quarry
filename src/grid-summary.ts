@@ -73,6 +73,29 @@ function decimal(value: unknown, numericColumn: boolean) {
   return { units: BigInt(sign + whole + fraction), scale };
 }
 
+// Compare numeric result values at the same scale. Fixed-scale SQL strings
+// can be wider than the bounded arithmetic used by the selection summary.
+export function sameDecimal(a: unknown, b: unknown) {
+  const left = decimal(a, true);
+  const right = decimal(b, true);
+  if (!left || !right) {
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    const trimScale = (s: string) => {
+      const point = s.indexOf(".");
+      if (point < 0) return s;
+      let end = s.length;
+      while (end > point + 1 && s[end - 1] === "0") end--;
+      return s.slice(0, end === point + 1 ? point : end);
+    };
+    return trimScale(a) === trimScale(b);
+  }
+  const scale = Math.max(left.scale, right.scale);
+  return (
+    left.units * 10n ** BigInt(scale - left.scale) ===
+    right.units * 10n ** BigInt(scale - right.scale)
+  );
+}
+
 function fixed(value: bigint, scale: number) {
   const digits = (value < 0n ? -value : value)
     .toString()

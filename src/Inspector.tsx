@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { copy, display, type GridData } from "./core";
+import { columnLabel, copy, display, type GridData } from "./core";
 import { formattedValue, FullValue } from "./FullValue";
 import { literalPattern } from "./jsonSearch";
 import { shortcut } from "./platform";
@@ -25,20 +25,23 @@ import { IconBtn } from "./ui";
 function previewFor(value: unknown, filter?: RegExp) {
   const raw = display(value);
   const prettyText = raw.length <= 240 ? formattedValue(value) : undefined;
-  const text =
-    prettyText && (!filter || filter.test(prettyText)) ? prettyText : raw;
+  // Keep the field title and a hit near the end of a nested receipt together
+  // even when the console leaves very little height for the inspector.
+  const text = prettyText && !filter ? prettyText : raw;
   const hit = filter?.exec(text);
   const match = hit?.index ?? -1;
   const length = hit?.[0].length ?? 0;
-  let from = text.length <= 240 ? 0 : Math.max(0, match - 80);
+  const context = match < 0 ? 240 : 108;
+  let from = text.length <= context ? 0 : Math.max(0, match - 32);
+  if (match >= 0) from = Math.max(from, text.lastIndexOf("\n", match - 1) + 1);
   let snippet = text
-    .slice(from, from + 240)
+    .slice(from, from + context)
     .split("\n", 8)
     .join("\n");
   if (match >= from + snippet.length) {
     from = match;
     snippet = text
-      .slice(from, from + 240)
+      .slice(from, from + context)
       .split("\n", 8)
       .join("\n");
   }
@@ -101,6 +104,7 @@ export function Inspector({
     () => (term.trim() ? literalPattern(term.trim()) : undefined),
     [term],
   );
+  const article = useRef<HTMLElement>(null);
   const highlighted = useRef<HTMLElement>(null);
   const fields = useMemo(
     () =>
@@ -114,6 +118,7 @@ export function Inspector({
   );
   const target = filter && fields.length === 1 ? fields[0].i : undefined;
   useLayoutEffect(() => {
+    if (filter && article.current) article.current.scrollTop = 0;
     const field = highlighted.current;
     if (!field) return;
     const area = field.parentElement!;
@@ -226,10 +231,11 @@ export function Inspector({
           </IconBtn>
         )}
       </label>
-      <article>
+      <article ref={article}>
         {!fields.length && <p>일치하는 필드가 없습니다.</p>}
         {fields.map(({ c, i, value }) => {
           const preview = previewFor(value, filter);
+          const label = columnLabel(c.name);
           return (
             <section
               key={i}
@@ -239,20 +245,20 @@ export function Inspector({
               <div>
                 <button
                   className="plain field-jump"
-                  aria-label={c.name + " 셀로 이동"}
+                  aria-label={label + " 셀로 이동"}
                   title={
-                    c.name + " 셀로 이동" + (target === i ? " (Enter)" : "")
+                    label + " 셀로 이동" + (target === i ? " (Enter)" : "")
                   }
                   onClick={() => jump(i)}
                 >
-                  <b className="ell">{c.name}</b>
+                  <b className="ell">{label}</b>
                   {target === i && <CornerDownLeft size={12} />}
                 </button>
                 <small title={c.kind}>{c.kind}</small>
                 <span className="spacer" />
                 {preview.expandable && (
                   <IconBtn
-                    title={c.name + " 전체 보기"}
+                    title={label + " 전체 보기"}
                     onClick={(e) => {
                       e.currentTarget.focus({ preventScroll: true });
                       setExpanded(i);
@@ -262,8 +268,11 @@ export function Inspector({
                   </IconBtn>
                 )}
                 <IconBtn
-                  title={c.name + " 복사"}
-                  onClick={() => copy(display(value), notify)}
+                  title={label + " 복사"}
+                  onClick={(e) => {
+                    e.currentTarget.focus({ preventScroll: true });
+                    void copy(display(value), notify);
+                  }}
                 >
                   <Copy />
                 </IconBtn>
@@ -281,7 +290,7 @@ export function Inspector({
       </article>
       {expanded !== undefined && (
         <FullValue
-          name={data.columns[expanded].name}
+          name={columnLabel(data.columns[expanded].name)}
           value={row[expanded]}
           initialSearch={term.trim()}
           close={() => setExpanded(undefined)}

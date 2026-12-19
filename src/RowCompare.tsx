@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Copy, GitCompareArrows, Search, X } from "lucide-react";
 import { copy } from "./core";
+import { shortcut } from "./platform";
 import { Brand, IconBtn, Modal } from "./ui";
 import {
   compareRows,
+  comparisonJson,
   compareText,
   rawValue,
   visibleFields,
@@ -115,6 +117,27 @@ export function RowCompare({
   );
   const [receipt, setReceipt] = useState<{ text: string }>();
   const notify = (text: string) => setReceipt({ text });
+  const [checked, setChecked] = useState(() => new Set<string>());
+  const selected = visible.filter((row) => checked.has(row.name));
+  const all = selected.length > 0 && selected.length === visible.length;
+  function toggle(names: string[], include: boolean) {
+    setChecked((previous) => {
+      const next = new Set(previous);
+      for (const name of names) {
+        if (include) next.add(name);
+        else next.delete(name);
+      }
+      return next;
+    });
+  }
+  function copyChecked() {
+    if (selected.length)
+      void copy(
+        comparisonJson(selected),
+        notify,
+        selected.length + "개 필드 JSON 복사됨",
+      );
+  }
   useEffect(() => {
     if (!receipt) return;
     const id = window.setTimeout(() => setReceipt(undefined), 1800);
@@ -131,6 +154,15 @@ export function RowCompare({
       wide
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
+        if (
+          (e.ctrlKey || e.metaKey) &&
+          e.shiftKey &&
+          e.key.toLowerCase() === "c"
+        ) {
+          e.preventDefault();
+          copyChecked();
+          return;
+        }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
           e.preventDefault();
           input.current?.focus();
@@ -202,7 +234,26 @@ export function RowCompare({
           <table aria-label="필드별 비교">
             <thead>
               <tr>
-                <th scope="col">필드</th>
+                <th scope="col">
+                  <label className="compare-field">
+                    <input
+                      type="checkbox"
+                      aria-label="표시된 필드 모두 선택"
+                      disabled={!visible.length}
+                      ref={(el) => {
+                        if (el) el.indeterminate = !all && !!selected.length;
+                      }}
+                      checked={all}
+                      onChange={(e) =>
+                        toggle(
+                          visible.map((row) => row.name),
+                          e.target.checked,
+                        )
+                      }
+                    />
+                    필드
+                  </label>
+                </th>
                 <Origin label="기준" row={base} />
                 <Origin label="현재" row={current} />
               </tr>
@@ -217,7 +268,17 @@ export function RowCompare({
               )}
               {visible.map(({ name, left, right, a, b, state, change }) => (
                 <tr key={name} className={state}>
-                  <th scope="row">{name}</th>
+                  <th scope="row">
+                    <label className="compare-field">
+                      <input
+                        type="checkbox"
+                        checked={checked.has(name)}
+                        aria-label={name + " 선택"}
+                        onChange={(e) => toggle([name], e.target.checked)}
+                      />
+                      <span>{name}</span>
+                    </label>
+                  </th>
                   <Value
                     field={left}
                     text={a}
@@ -257,6 +318,17 @@ export function RowCompare({
           기준 해제
         </button>
         <button onClick={() => replace(current)}>현재 행을 기준으로</button>
+        <button
+          disabled={!selected.length}
+          className="primary"
+          title={shortcut(
+            "표시된 필드 중 선택한 기준값과 현재 값만 복사 (⇧⌘C)",
+          )}
+          onClick={copyChecked}
+        >
+          <Copy size={14} />
+          선택 {selected.length ? selected.length + "개 " : ""}JSON 복사
+        </button>
       </footer>
     </Modal>
   );

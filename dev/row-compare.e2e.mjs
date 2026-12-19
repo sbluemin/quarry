@@ -5,6 +5,15 @@ const cell = (root, name) =>
   root.getByRole("gridcell", { name, exact: true }).first();
 
 async function ready(page, bridge) {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    }),
+  );
   const seen = [];
   const invoke = bridge.invoke;
   await bridge.invoke("add_demos");
@@ -74,15 +83,6 @@ test("행 비교 · 재실행 전의 값을 고정하고 숫자와 공백을 그
   page,
   bridge,
 }) => {
-  await page.addInitScript(() =>
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: async (text) => {
-          window.copied = text;
-        },
-      },
-    }),
-  );
   const { w, grid, dialog, open, choose } = await ready(page, bridge);
   await open("Local MySQL");
   await button(w, "콘솔 열기").click();
@@ -133,6 +133,64 @@ test("행 비교 · 재실행 전의 값을 고정하고 숫자와 공백을 그
   await page.keyboard.press("Escape");
   await button(page, "비교 기준 해제").click();
   await expect(grid).toBeFocused();
+});
+
+test("행 비교 · MongoDB에서 선택한 경로만 JSON으로 복사하고 검색으로 가린 값은 제외한다", async ({
+  page,
+  bridge,
+}) => {
+  const { seen, w, grid, dialog, open, choose } = await ready(page, bridge);
+  await open("Local MongoDB");
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  async function project(original) {
+    const stage = original ? "old" : "new";
+    const command = {
+      aggregate: "orders",
+      pipeline: [
+        { $match: { orderNo: "Q-10012" } },
+        {
+          $project: {
+            _id: 0,
+            orderNo: 1,
+            items: { $literal: [{ quantity: original ? 2 : 5 }] },
+            contact: { $literal: stage + "@example.com" },
+            payment: { $literal: { tax: original ? 1080 : 2090 } },
+            stage: { $literal: stage },
+          },
+        },
+      ],
+    };
+    await editor.press("ControlOrMeta+a");
+    await page.keyboard.insertText(JSON.stringify(command));
+    await editor.press("ControlOrMeta+Enter");
+    await expect(cell(grid, stage)).toBeVisible();
+    await cell(grid, "Q-10012").click();
+  }
+  await project(true);
+  await choose("비교 기준으로 지정");
+  await project(false);
+  await choose("기준 행과 비교");
+  const n = seen.length;
+  const clipboard = () => page.evaluate(() => JSON.parse(window.copied));
+  const values = [
+    { field: "items[0].quantity", baseline: 2, current: 5 },
+    { field: "payment.tax", baseline: 1080, current: 2090 },
+  ];
+  for (const { field } of values)
+    await dialog.getByRole("checkbox", { name: field + " 선택" }).check();
+  await button(dialog, "선택 2개 JSON 복사").click();
+  await expect.poll(clipboard).toEqual(values);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("tax");
+  await expect(button(dialog, "선택 1개 JSON 복사")).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+Shift+c");
+  await expect.poll(clipboard).toEqual(values.slice(1));
+  await page.keyboard.type("none");
+  await expect(
+    dialog.getByRole("button", { name: /JSON 복사/ }),
+  ).toBeDisabled();
+  expect(seen).toHaveLength(n);
 });
 
 test("행 비교 · 서로 다른 주문 필드명은 자동으로 합치지 않고 양쪽 값을 찾는다", async ({

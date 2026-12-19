@@ -175,6 +175,20 @@ export function compareRows(base: Snapshot, other: Snapshot) {
 }
 
 export type ComparisonScope = "all" | "different" | "single";
+
+// Use the result values, not screen formatting or placeholders. JSON omits
+// missing sides while preserving actual nulls and exact decimal strings.
+export function comparisonJson(rows: ReturnType<typeof pair>[]) {
+  return JSON.stringify(
+    rows.map(({ name, left, right }) => ({
+      field: name,
+      baseline: left?.value,
+      current: right?.value,
+    })),
+    null,
+    2,
+  );
+}
 export function visibleFields(
   fields: ReturnType<typeof compareRows>,
   scope: ComparisonScope,

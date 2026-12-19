@@ -88,9 +88,28 @@ dialog:has(.row-compare) h2 {
   font-weight: 450;
 }
 .row-compare th:first-child {
-  width: 21%;
+  width: 24%;
   padding-left: 18px;
   font-weight: 560;
+}
+.compare-field {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  cursor: pointer;
+}
+.compare-field input {
+  flex: none;
+  margin: 0;
+  width: 13px;
+  height: 13px;
+  align-self: flex-start;
+  margin-top: 3px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.row-compare tbody tr:has(input:checked) {
+  background: var(--soft);
 }
 .row-compare thead th {
   position: sticky;

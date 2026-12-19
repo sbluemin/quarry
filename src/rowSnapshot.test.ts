@@ -4,6 +4,7 @@ import {
   captureRow,
   changedPart,
   compareRows,
+  comparisonJson,
   rawValue,
   visibleFields,
 } from "./rowSnapshot";
@@ -138,6 +139,19 @@ describe("row comparison", () => {
     expect(rawValue(fields[2].left!)).toBe("");
     expect(rawValue(fields[4].left!)).toBe("z ");
     expect(rawValue(fields[3].right!)).toBe("NULL");
+    const selected = JSON.parse(comparisonJson(fields.slice(1)));
+    expect(selected).toEqual([
+      {
+        field: "amount",
+        baseline: "9007199254740992.4300",
+        current: "9007199254740992.4301",
+      },
+      { field: "empty", baseline: "", current: "빈 문자열" },
+      { field: "nullable", baseline: null, current: "NULL" },
+      { field: "gap", baseline: "z ", current: "z" },
+      { field: "old", baseline: null },
+      { field: "new", current: "next" },
+    ]);
   });
   it("compares SQL numbers regardless of transport, never flattens an extended BSON value to plain text", () => {
     const cols = [

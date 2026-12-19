@@ -8,7 +8,7 @@ import {
   compareRows,
   comparisonJson,
   comparisonPreview,
-  compareText,
+  comparisonAnchor,
   rawValue,
   visibleFields,
   type ComparisonScope,
@@ -20,10 +20,12 @@ import "./row-compare.css";
 function Origin({
   label,
   row,
+  anchor,
   showRun,
 }: {
   label: string;
   row: Snapshot;
+  anchor: ReturnType<typeof comparisonAnchor>;
   showRun: boolean;
 }) {
   const path = [row.database, row.title].filter(Boolean).join(" › ");
@@ -36,10 +38,11 @@ function Origin({
           hour12: false,
         })
       : "";
-  const identity =
-    columnLabel(row.column) +
-    " = " +
-    compareText(row.fields.get(row.column)).slice(0, 220);
+  const identity = columnLabel(anchor.name) + " = " + anchor.text.slice(0, 220);
+  const title =
+    anchor.name === row.column
+      ? identity
+      : identity + " · 원본 표의 열 " + columnLabel(row.column);
   return (
     <th scope="col">
       <div className="compare-origin">
@@ -55,7 +58,7 @@ function Origin({
         {path}
         {run && " · " + run}
       </small>
-      <code className="compare-identity ell" title={identity}>
+      <code className="compare-identity ell" title={title}>
         {identity}
       </code>
     </th>
@@ -178,7 +181,10 @@ export function RowCompare({
     [fields, active, query],
   );
   const [receipt, setReceipt] = useState<{ text: string }>();
-  const notify = (text: string) => setReceipt({ text });
+  const notify = (text: string) => {
+    setCleared(0);
+    setReceipt({ text });
+  };
   const [checked, setChecked] = useState(() => new Set<string>());
   const [cleared, setCleared] = useState(0);
   const selected = useMemo(
@@ -193,6 +199,12 @@ export function RowCompare({
     setCleared((count) => count + checked.size - selected.length);
     setChecked(new Set(selected.map((row) => row.name)));
   }, [selected, checked]);
+  function search(next: string) {
+    // A count spans the keystrokes of one search, never previous views.
+    if (!query || !next.trim().startsWith(query)) setCleared(0);
+    if (!query) setNarrow("all");
+    setTerm(next);
+  }
   function toggle(names: string[], include: boolean) {
     setCleared(0);
     setReceipt(undefined);
@@ -246,7 +258,7 @@ export function RowCompare({
             input.current?.select();
           } else if (e.key === "Escape" && term) {
             e.preventDefault();
-            setTerm("");
+            search("");
             input.current?.focus();
           }
         }}
@@ -275,16 +287,13 @@ export function RowCompare({
                   e.preventDefault();
                   if (!e.repeat) toggle([visible[0].name], !selected.length);
                 }}
-                onChange={(e) => {
-                  setTerm(e.target.value);
-                  if (!query) setNarrow("all");
-                }}
+                onChange={(e) => search(e.target.value)}
               />
               {term && (
                 <IconBtn
                   title="검색 지우기"
                   onClick={() => {
-                    setTerm("");
+                    search("");
                     input.current?.focus();
                   }}
                 >
@@ -321,7 +330,11 @@ export function RowCompare({
                         key={s}
                         aria-pressed={s === active}
                         className={s === active ? "sel" : ""}
-                        onClick={() => (query ? setNarrow(s) : setScope(s))}
+                        onClick={() => {
+                          if (s !== active) setCleared(0);
+                          if (query) setNarrow(s);
+                          else setScope(s);
+                        }}
                       >
                         {labels[s]} {counts[s]}
                       </button>
@@ -337,6 +350,9 @@ export function RowCompare({
             onFocus={(event) => {
               // Native Tab scrolling can leave a focused control under sticky
               // headers. Reveal the row and its label before Enter copies it.
+              // Pointer focus happens on mouse-down. Scrolling then can
+              // move the button out from under the pointer before mouse-up.
+              if (!event.target.matches(":focus-visible")) return;
               const row = event.target.closest("tbody tr");
               if (!row) return;
               const area = event.currentTarget;
@@ -378,8 +394,18 @@ export function RowCompare({
                       필드
                     </label>
                   </th>
-                  <Origin label="기준" row={base} showRun={showRun} />
-                  <Origin label="현재" row={current} showRun={showRun} />
+                  <Origin
+                    label="기준"
+                    row={base}
+                    anchor={comparisonAnchor(base, fields, "left")}
+                    showRun={showRun}
+                  />
+                  <Origin
+                    label="현재"
+                    row={current}
+                    anchor={comparisonAnchor(current, fields, "right")}
+                    showRun={showRun}
+                  />
                 </tr>
               </thead>
               <tbody>

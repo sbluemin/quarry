@@ -235,6 +235,42 @@ test("행 비교 · 키보드만으로 기준 지정, 일치 필드 선택과 �
   expect(seen).toHaveLength(n);
 });
 
+test("행 비교 · 새 검색에서는 이전 범위 변경으로 해제한 필드를 세지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  const { w, grid, dialog, open } = await ready(page, bridge);
+  const key = (k) => page.keyboard.press(k);
+  await open("Local MySQL");
+  const filter = w.getByLabel("필터 조건");
+  await filter.fill("id IN (98,248)");
+  await filter.press("Enter");
+  await cell(grid, "Q-10098").click();
+  await key("Shift+Enter");
+  await cell(grid, "Q-10248").click();
+  await key("Shift+Enter");
+  const all = dialog.getByRole("button", { name: /^전체 \d/ });
+  await all.click();
+  for (const name of ["order_no", "customer", "status"])
+    await dialog
+      .getByRole("checkbox", { name: name + " 선택", exact: true })
+      .check();
+  await dialog.getByRole("button", { name: /^값 다름 \d/ }).click();
+  await expect(dialog).toContainText("숨겨진 필드 1개 선택 해제");
+  await key("ControlOrMeta+Shift+c");
+  const clipboard = () =>
+    page.evaluate(() => JSON.parse(window.copied).map((c) => c.field));
+  await expect.poll(clipboard).toEqual(["order_no", "status"]);
+  await all.click();
+  await expect(button(dialog, "선택 2개 JSON 복사")).toBeEnabled();
+  await key("ControlOrMeta+f");
+  await page.keyboard.type("status");
+  await expect(dialog).toContainText("숨겨진 필드 1개 선택 해제");
+  await key("Escape");
+  await key("ControlOrMeta+Shift+c");
+  await expect.poll(clipboard).toEqual(["status"]);
+});
+
 test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 JSON, 포커스 복원", async ({
   page,
   bridge,
@@ -341,6 +377,46 @@ test("행 비교 · 역방향 키보드 탐색 중 복사할 값과 도구가 �
   await key("ArrowUp");
   await expect(grid.locator(".current-cell")).toHaveText("Q-10098");
   expect(seen).toHaveLength(n);
+});
+
+test("행 비교 · 긴 행이 화면 하단에 걸려도 클릭한 복사 버튼과 체크박스가 움직이지 않는다", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { w, grid, dialog, open } = await ready(page, bridge);
+  await open("Local PostgreSQL", "public.orders");
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  await editor.press("ControlOrMeta+a");
+  await page.keyboard
+    .insertText(`SELECT order_no,id,customer,channel,status,customer_id,
+      repeat('상세 배송 요청 ',105) || order_no || repeat(' 결정',400) AS delivery_history, ordered_at,note
+    FROM public.orders WHERE id IN (12,13) ORDER BY id`);
+  await editor.press("ControlOrMeta+Enter");
+  await cell(grid, "Q-10012").click();
+  for (const key of ["Shift+Enter", "ArrowDown", "Shift+Enter"])
+    await page.keyboard.press(key);
+  await button(dialog, "전체 9").click();
+  const copy = button(dialog, "현재 delivery_history 복사");
+  const check = dialog.getByRole("checkbox", { name: "delivery_history 선택" });
+  const area = dialog.locator(".compare-scroll");
+  const edge = await area.boundingBox();
+  const row = await dialog
+    .locator("tbody tr")
+    .filter({ hasText: "delivery_history" })
+    .boundingBox();
+  expect(row.y + row.height).toBeGreaterThan(edge.y + edge.height);
+  for (const target of [copy, check]) {
+    const box = await target.boundingBox();
+    expect(box.y + box.height).toBeLessThan(edge.y + edge.height);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    expect(await area.evaluate((e) => e.scrollTop)).toBe(0);
+  }
+  await expect(check).toBeChecked();
+  await expect
+    .poll(() => page.evaluate(() => window.copied))
+    .toBe("상세 배송 요청 ".repeat(105) + "Q-10013" + " 결정".repeat(400));
 });
 
 test("행 비교 · JOIN을 없애도 배송 ID와 실제 id_2, 금액의 표시 자릿수가 섞이지 않는다", async ({

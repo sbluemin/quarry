@@ -264,8 +264,21 @@ export function compareRows(base: Snapshot, other: Snapshot) {
     // Only a document can have both a literal dotted key and a nested path.
     const literalPath =
       (base.documentMode || other.documentMode) && /[.\[\]]/.test(name);
-    return { ...field, paths, literalPath };
+    return { ...field, paths, name: literalPath ? documentPath([name]) : name };
   });
+}
+
+// A duplicate's display name can change when the other query reserves its
+// suffix. Resolve the selected value from the same pairs used by the body.
+export function comparisonAnchor(
+  row: Snapshot,
+  fields: ReturnType<typeof compareRows>,
+  side: "left" | "right",
+) {
+  const selected = row.fields.get(row.column);
+  const match = selected && fields.find((field) => field[side] === selected);
+  if (!match) return { name: row.column, text: compareText(selected) };
+  return { name: match.name, text: side === "left" ? match.a : match.b };
 }
 
 export type ComparisonScope = "all" | "different" | "single" | "format";
@@ -301,12 +314,7 @@ export function visibleFields(
         continue;
       }
     }
-    if (matches(field))
-      visible.push(
-        field.literalPath
-          ? { ...field, name: documentPath([field.name]) }
-          : field,
-      );
+    if (matches(field)) visible.push(field);
   }
   return visible;
 }

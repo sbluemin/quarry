@@ -4,6 +4,7 @@ import {
   captureRow,
   changedPart,
   compareRows,
+  comparisonAnchor,
   comparisonJson,
   comparisonPreview,
   rawValue,
@@ -129,6 +130,22 @@ describe("row comparison", () => {
       expect(id.left?.value ?? id.right?.value).toBe(21);
       expect(shipping.left?.value ?? shipping.right?.value).toBe(105);
     }
+    const selectedDelivery = { ...c, column: "id_2" };
+    const selectedCustomer = { ...b, column: "id_2" };
+    const joined = compareRows(selectedDelivery, selectedCustomer);
+    expect(comparisonAnchor(selectedDelivery, joined, "left")).toEqual({
+      name: "id_3",
+      text: "105",
+    });
+    expect(comparisonAnchor(selectedCustomer, joined, "right")).toEqual({
+      name: "id_2",
+      text: "21",
+    });
+    const reversed = compareRows(selectedCustomer, selectedDelivery);
+    expect(comparisonAnchor(selectedDelivery, reversed, "right")).toEqual({
+      name: "id_3",
+      text: "105",
+    });
     const literal = sql(
       ["order.total", "line[1]", "fee", "fee "],
       [1, 2, 3, 4],

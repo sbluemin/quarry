@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, Copy, Search, X } from "lucide-react";
 import { copy, display, pretty } from "./core";
 import { formatJson } from "./formatJson";
 import { Highlighted } from "./JsonResult";
-import { jsonMatches, literalPattern } from "./jsonSearch";
+import { jsonMatches, literalSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
 import { IconBtn, Modal } from "./ui";
 
@@ -38,17 +38,12 @@ export function FullValue({
   const formatted = useMemo(() => formattedValue(value), [value]);
   // Only a value match can require the compact form (e.g. '"sku":"A"').
   // A filter on the field name alone keeps structured documents expanded.
-  const initial = useMemo(
-    () => initialSearch && literalPattern(initialSearch),
-    [initialSearch],
-  );
+  const initial = useMemo(() => literalSearch(initialSearch), [initialSearch]);
   const [format, setFormat] = useState(
     () =>
       !initialHit &&
       typeof value === "object" &&
-      (!initial ||
-        !initial.test(raw) ||
-        (!!formatted && initial.test(formatted))),
+      (!initial || !initial(raw) || !!(formatted && initial(formatted))),
   );
   // Wrapping a single huge line can stall Chromium for seconds on each
   // keystroke. Keep its original lines until the user asks to reflow them.
@@ -63,7 +58,7 @@ export function FullValue({
   });
   const text = format && formatted ? formatted : raw;
   const [term, setTerm] = useState(() =>
-    initial && initial.test(text) ? initialSearch : "",
+    initial && initial(text) ? initialSearch : "",
   );
   const [finding, setFinding] = useState(false);
   const [difference, setDifference] = useState(initialHit);

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Copy, GitCompareArrows, Maximize2, Search, X } from "lucide-react";
 import { columnLabel, copy } from "./core";
 import { FullValue } from "./FullValue";
+import { literalSearch, type LiteralSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
 import { Brand, IconBtn, Modal } from "./ui";
 import {
@@ -76,7 +77,7 @@ function Value({
   text,
   change,
   label,
-  query,
+  find,
   expand,
   notify,
 }: {
@@ -84,11 +85,11 @@ function Value({
   text: string;
   change?: { prefix: number; suffix: number };
   label: string;
-  query: string;
+  find?: LiteralSearch;
   expand: (expanded: Expanded) => void;
   notify: (s: string) => void;
 }) {
-  const preview = comparisonPreview(text, change, query);
+  const preview = comparisonPreview(text, change, find);
   return (
     <td>
       {field?.value == null || field.value === "" ? (
@@ -170,6 +171,7 @@ export function RowCompare({
   const [term, setTerm] = useState("");
   const [expanded, setExpanded] = useState<Expanded>();
   const query = term.trim();
+  const find = useMemo(() => literalSearch(query), [query]);
   const input = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => input.current?.focus(), []);
@@ -177,8 +179,8 @@ export function RowCompare({
   const [narrow, setNarrow] = useState<ComparisonScope>("all");
   const active = query ? narrow : scope;
   const visible = useMemo(
-    () => visibleFields(fields, active, query),
-    [fields, active, query],
+    () => visibleFields(fields, active, find),
+    [fields, active, find],
   );
   const [receipt, setReceipt] = useState<{ text: string }>();
   const notify = (text: string) => {
@@ -454,7 +456,7 @@ export function RowCompare({
                         field={left}
                         text={a}
                         change={change}
-                        query={query}
+                        find={find}
                         expand={setExpanded}
                         label={"기준 " + columnLabel(name)}
                         notify={notify}
@@ -463,7 +465,7 @@ export function RowCompare({
                         field={right}
                         text={b}
                         change={change}
-                        query={query}
+                        find={find}
                         expand={setExpanded}
                         label={"현재 " + columnLabel(name)}
                         notify={notify}

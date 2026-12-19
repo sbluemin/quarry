@@ -315,13 +315,42 @@ test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 J
   await expect
     .poll(() => page.evaluate(() => window.copied))
     .toBe(text("B287"));
+  // The copied receipt is longer than Chromium can compile as one RegExp.
+  // Both rows start with the same 36,000 characters.
+  const receipt = await page.evaluate(() => window.copied);
+  await key("ControlOrMeta+f");
+  await page.keyboard.insertText(receipt);
+  await expect(full).toContainText("1 / 1");
+  await expect(full.locator("mark")).toHaveText(receipt);
+  await key("Escape");
   await key("Escape");
   await expect(expand).toBeFocused();
   await expect(dialog.getByRole("textbox")).toHaveValue("B287");
+  await key("ControlOrMeta+f");
+  await page.keyboard.insertText(receipt);
+  await expect(row.locator("td").first().locator("mark")).toHaveCount(0);
+  await expect(row.locator("td").last().locator("mark")).toHaveCount(1);
   await key("Escape");
   await expect(button(dialog, "선택 1개 JSON 복사")).toBeEnabled();
   await key("Escape");
   await expect(grid).toBeFocused();
+  await key("Enter");
+  await key("Enter");
+  const inspector = w.locator(".inspector");
+  await expect(inspector.getByRole("textbox")).toBeFocused();
+  await page.keyboard.insertText(receipt);
+  await expect(inspector.locator("article mark")).toHaveCount(1);
+  await key("Enter");
+  await expect(grid).toBeFocused();
+  await expect(grid.locator(".current-cell")).toHaveAttribute(
+    "data-grid-col",
+    "1",
+  );
+  await page.evaluate(() => {
+    window.copied = "";
+  });
+  await key("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(() => window.copied)).toBe(receipt);
   expect(seen).toHaveLength(n);
 });
 

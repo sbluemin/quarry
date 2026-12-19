@@ -1,7 +1,7 @@
 import { exactNumber, exportNames, type Engine, type GridData } from "./core";
 import { documentChanges, documentPath } from "./documentChanges";
 import { sameDecimal } from "./grid-summary";
-import { literalPattern } from "./jsonSearch";
+import type { LiteralSearch } from "./jsonSearch";
 
 export type RowOrigin = {
   tab: string;
@@ -100,12 +100,12 @@ export function changedPart(left: string, right: string) {
 export function comparisonPreview(
   text: string,
   change: ReturnType<typeof changedPart>,
-  query: string,
+  find?: LiteralSearch,
 ) {
-  const hit = query ? literalPattern(query).exec(text) : null;
-  const start = hit ? startAt(text, hit.index) : (change?.prefix ?? 0);
+  const hit = find?.(text);
+  const start = hit ? startAt(text, hit.start) : (change?.prefix ?? 0);
   const end = hit
-    ? endAt(text, hit.index + hit[0].length)
+    ? endAt(text, hit.end)
     : change
       ? text.length - change.suffix
       : 0;
@@ -114,7 +114,7 @@ export function comparisonPreview(
   const to = endAt(text, from + length);
   // A search highlights its own hits only. The opposite column still
   // shows context at the difference, without looking like a second hit.
-  const clipped = query && !hit ? start : Math.min(end, to);
+  const clipped = find && !hit ? start : Math.min(end, to);
   return {
     before: (from ? "…" : "") + text.slice(from, start),
     mark: text.slice(start, clipped),
@@ -299,15 +299,14 @@ export function comparisonJson(rows: ReturnType<typeof pair>[]) {
 export function visibleFields(
   fields: ReturnType<typeof compareRows>,
   scope: ComparisonScope,
-  query: string,
+  find?: LiteralSearch,
 ) {
-  const search = query && literalPattern(query);
   const matches = ({ name, a, b }: ReturnType<typeof pair>) =>
-    !search || [name, a, b].some((s) => search.test(s));
+    !find || find(name) || find(a) || find(b);
   const visible: ReturnType<typeof pair>[] = [];
   for (const field of fields) {
     if (scope !== "all" && field.state !== scope) continue;
-    if (field.paths && (query || scope === "different")) {
+    if (field.paths && (find || scope === "different")) {
       const hits = field.paths.filter(matches);
       if (hits.length) {
         visible.push(...hits);

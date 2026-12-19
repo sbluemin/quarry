@@ -8,22 +8,61 @@ export function singleRecord(record: string) {
   return record.replace(/^  /gm, "");
 }
 
-export function literalPattern(needle: string, flags = "iu") {
-  return new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
+export type LiteralSearch = (
+  text: string,
+  from?: number,
+) => { start: number; end: number } | undefined;
+
+// Pasting a whole field can exceed the engine's RegExp compilation limit.
+// Keep the same Unicode case folding and source offsets at every length.
+export function literalSearch(
+  needle: string,
+  sensitive = false,
+): LiteralSearch | undefined {
+  if (!needle) return;
+  const chunks =
+    needle.length <= 2048 ? [needle] : needle.match(/[\s\S]{1,2048}/gu)!;
+  const [head, ...rest] = chunks.map(
+    (part) =>
+      new RegExp(
+        part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        sensitive ? "gu" : "giu",
+      ),
+  );
+  return (text, from = 0) => {
+    search: while (from + needle.length <= text.length) {
+      head.lastIndex = from;
+      const first = head.exec(text);
+      if (!first || first.index + needle.length > text.length) return;
+      let end = head.lastIndex;
+      for (const part of rest) {
+        part.lastIndex = end;
+        const next = part.exec(text);
+        if (!next) return;
+        if (next.index !== end) {
+          // No earlier start can have this part in the required position.
+          from = first.index + (next.index - end);
+          if (text.codePointAt(from - 1)! > 0xffff) from++;
+          continue search;
+        }
+        end = part.lastIndex;
+      }
+      return { start: first.index, end };
+    }
+  };
 }
 
 // Store cumulative counts, not a DOM node or a result object per character.
-// RegExp indices refer to the original UTF-16 string even for case folding.
 export function jsonMatches(
   entries: string[],
   needle: string,
   sensitive: boolean,
 ) {
-  if (!needle) return;
-  const re = literalPattern(needle, sensitive ? "gu" : "giu");
+  const find = literalSearch(needle, sensitive);
+  if (!find) return;
   let count = 0;
   const ends = entries.map((entry) => {
-    while (re.exec(entry)) count++;
+    for (let hit = find(entry); hit; hit = find(entry, hit.end)) count++;
     return count;
   });
   return {
@@ -32,11 +71,10 @@ export function jsonMatches(
       if (index < 0 || index >= count) return;
       const row = ends.findIndex((end) => end > index);
       const within = index - (ends[row - 1] ?? 0);
-      re.lastIndex = 0;
-      for (let i = 0; i < within; i++) re.exec(entries[row]);
-      const token = re.exec(entries[row]);
-      if (!token) return;
-      return { row, col: 0, match: { start: token.index, end: re.lastIndex } };
+      let match = find(entries[row]);
+      for (let i = 0; i < within && match; i++)
+        match = find(entries[row], match.end);
+      if (match) return { row, col: 0, match };
     },
   };
 }

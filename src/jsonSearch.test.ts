@@ -29,3 +29,34 @@ test("JSON matches navigate repeated literal terms, keep source offsets and do n
   expect(hits.at(-1)).toBeUndefined();
   expect(hits.at(3)).toBeUndefined();
 });
+
+test("pasted fields match in full across Unicode boundaries and keep original offsets", () => {
+  const prefix = "가".repeat(2047) + "📦";
+  const needle = prefix + "[A.*] ".repeat(9000) + "끝";
+  const partial = needle.slice(0, -1) + "X";
+  const before = "İ😀" + partial;
+  const text = before + needle.toLowerCase() + needle;
+  const hits = jsonMatches([partial, text], needle, false)!;
+  expect(hits.count).toBe(2);
+  expect(hits.at(0)).toEqual({
+    row: 1,
+    col: 0,
+    match: { start: before.length, end: before.length + needle.length },
+  });
+  expect(hits.at(1)?.match.end).toBe(text.length);
+  expect(jsonMatches([text], needle, true)?.at(0)?.match.start).toBe(
+    before.length + needle.length,
+  );
+});
+
+test("a later overlapping start can match, but separated parts cannot", () => {
+  const prefix = "a".repeat(4096);
+  const needle = prefix + "끝";
+  const hits = jsonMatches([prefix + "X끝", "😀a" + needle], needle, false)!;
+  expect(hits.count).toBe(1);
+  expect(hits.at(0)).toEqual({
+    row: 1,
+    col: 0,
+    match: { start: 3, end: 3 + needle.length },
+  });
+});

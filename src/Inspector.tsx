@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { columnLabel, copy, display, type GridData } from "./core";
 import { formattedValue, FullValue } from "./FullValue";
-import { literalPattern } from "./jsonSearch";
+import { literalSearch, type LiteralSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
 import type { Selection } from "./Grid";
 import type { GridLayout } from "./resultLayout";
@@ -22,15 +22,15 @@ import { IconBtn } from "./ui";
 
 // A search hit can be beyond the visible preview. Keep context around the
 // match and only build the full formatted document when the user opens it.
-function previewFor(value: unknown, filter?: RegExp) {
+function previewFor(value: unknown, filter?: LiteralSearch) {
   const raw = display(value);
   const prettyText = raw.length <= 240 ? formattedValue(value) : undefined;
   // Keep the field title and a hit near the end of a nested receipt together
   // even when the console leaves very little height for the inspector.
   const text = prettyText && !filter ? prettyText : raw;
-  const hit = filter?.exec(text);
-  const match = hit?.index ?? -1;
-  const length = hit?.[0].length ?? 0;
+  const hit = filter?.(text);
+  const match = hit?.start ?? -1;
+  const length = hit ? hit.end - hit.start : 0;
   const context = match < 0 ? 240 : 108;
   let from = text.length <= context ? 0 : Math.max(0, match - 32);
   if (match >= 0) from = Math.max(from, text.lastIndexOf("\n", match - 1) + 1);
@@ -100,10 +100,7 @@ export function Inspector({
   }, [layout, term]);
   const [expanded, setExpanded] = useState<number>();
   const input = useRef<HTMLInputElement>(null);
-  const filter = useMemo(
-    () => (term.trim() ? literalPattern(term.trim()) : undefined),
-    [term],
-  );
+  const filter = useMemo(() => literalSearch(term.trim()), [term]);
   const article = useRef<HTMLElement>(null);
   const highlighted = useRef<HTMLElement>(null);
   const fields = useMemo(
@@ -111,8 +108,7 @@ export function Inspector({
       data.columns
         .map((c, i) => ({ c, i, value: row[i] }))
         .filter(
-          ({ c, value }) =>
-            !filter || filter.test(c.name) || filter.test(display(value)),
+          ({ c, value }) => !filter || filter(c.name) || filter(display(value)),
         ),
     [row, data.columns, filter],
   );

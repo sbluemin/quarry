@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { literalSearch } from "./jsonSearch";
 import { asGrid, type GridData } from "./core";
 import {
   captureRow,
@@ -39,7 +40,7 @@ describe("row comparison", () => {
       true,
     );
     const fields = compareRows(snapshot(data), snapshot(data, 1));
-    const changes = visibleFields(fields, "different", "");
+    const changes = visibleFields(fields, "different");
     expect(changes.map((f) => f.name)).toEqual([
       "items[0].quantity",
       '["items[0].quantity"]',
@@ -52,12 +53,10 @@ describe("row comparison", () => {
       undefined,
       null,
     ]);
-    expect(visibleFields(fields, "all", "")[0].left?.value).toEqual(
-      doc(2).items,
-    );
-    expect(visibleFields(fields, "all", "서울").map((f) => f.name)).toEqual([
-      "buyer",
-    ]);
+    expect(visibleFields(fields, "all")[0].left?.value).toEqual(doc(2).items);
+    expect(
+      visibleFields(fields, "all", literalSearch("서울")).map((f) => f.name),
+    ).toEqual(["buyer"]);
   });
   it("keeps a changed length and a large diff whole instead of suggesting an incomplete set of paths", () => {
     const data = asGrid(
@@ -124,7 +123,7 @@ describe("row comparison", () => {
       [c, a],
     ]) {
       const fields = compareRows(from, to);
-      expect(visibleFields(fields, "different", "")).toEqual([]);
+      expect(visibleFields(fields, "different")).toEqual([]);
       const id = fields.find((f) => f.name === "id_2")!;
       const shipping = fields.find((f) => f.name === "id_3")!;
       expect(id.left?.value ?? id.right?.value).toBe(21);
@@ -151,9 +150,7 @@ describe("row comparison", () => {
       [1, 2, 3, 4],
     );
     expect(
-      visibleFields(compareRows(literal, literal), "all", "").map(
-        (f) => f.name,
-      ),
+      visibleFields(compareRows(literal, literal), "all").map((f) => f.name),
     ).toEqual([...literal.fields.keys()]);
   });
   it("compares exact decimal spellings and disambiguates text, blanks, missing fields and NULL", () => {
@@ -254,12 +251,12 @@ describe("row comparison", () => {
       ],
     };
     const fields = compareRows(snapshot(data), snapshot(data, 1));
-    expect(visibleFields(fields, "different", "").map((f) => f.name)).toEqual([
+    expect(visibleFields(fields, "different").map((f) => f.name)).toEqual([
       "fee",
       "exact",
       "text",
     ]);
-    const formatting = visibleFields(fields, "format", "");
+    const formatting = visibleFields(fields, "format");
     expect(formatting.map((f) => f.name)).toEqual(["gross", "zero", "wide"]);
     expect(JSON.parse(comparisonJson(formatting))[0]).toEqual({
       field: "gross",
@@ -267,7 +264,11 @@ describe("row comparison", () => {
       current: "1180.0000",
     });
     expect(
-      comparisonPreview("refunded", { prefix: 0, suffix: 1 }, "paid"),
+      comparisonPreview(
+        "refunded",
+        { prefix: 0, suffix: 1 },
+        literalSearch("paid"),
+      ),
     ).toMatchObject({
       before: "",
       mark: "",
@@ -282,19 +283,24 @@ describe("row comparison", () => {
     const b = head + "B287" + tail;
     const change = changedPart(a, b);
     expect(change).toEqual({ prefix: head.length, suffix: tail.length });
-    const current = comparisonPreview(b, change, "");
+    const current = comparisonPreview(b, change);
     expect(current.mark).toBe("B287");
     expect(current.before.startsWith("…") && current.after.endsWith("…")).toBe(
       true,
     );
     expect(current.before.length + current.after.length).toBeLessThan(150);
-    const end = comparisonPreview(a + "접수끝", change, "접수끝");
+    const end = comparisonPreview(
+      a + "접수끝",
+      change,
+      literalSearch("접수끝"),
+    );
     expect(end.mark).toBe("접수끝");
     expect(end.after).toBe("");
-    expect(comparisonPreview("İ😀[OK]", undefined, "[ok]").mark).toBe("[OK]");
     expect(
-      comparisonPreview("접수".repeat(71) + "👩‍💻".repeat(2), undefined, "")
-        .after,
+      comparisonPreview("İ😀[OK]", undefined, literalSearch("[ok]")).mark,
+    ).toBe("[OK]");
+    expect(
+      comparisonPreview("접수".repeat(71) + "👩‍💻".repeat(2), undefined).after,
     ).toBe("접수".repeat(71) + "👩‍💻…");
   });
   it("does not highlight half a surrogate or a combining mark", () => {

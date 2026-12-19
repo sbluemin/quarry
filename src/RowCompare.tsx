@@ -1,9 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { GitCompareArrows, Search, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Copy, GitCompareArrows, Search, X } from "lucide-react";
+import { copy } from "./core";
 import { Brand, IconBtn, Modal } from "./ui";
 import {
   compareRows,
-  fieldText,
+  compareText,
+  rawValue,
   type ComparedValue,
   type Snapshot,
 } from "./rowSnapshot";
@@ -11,6 +13,8 @@ import "./row-compare.css";
 
 function Origin({ label, row }: { label: string; row: Snapshot }) {
   const path = [row.database, row.title].filter(Boolean).join(" › ");
+  const identity =
+    row.column + " = " + compareText(row.fields.get(row.column)).slice(0, 220);
   return (
     <th scope="col">
       <div className="compare-origin">
@@ -23,17 +27,54 @@ function Origin({ label, row }: { label: string; row: Snapshot }) {
         </span>
       </div>
       <small title={path}>{path}</small>
+      <code className="compare-identity ell" title={identity}>
+        {identity}
+      </code>
     </th>
   );
 }
 
-function Value({ field }: { field?: ComparedValue }) {
-  const text = fieldText(field);
-  if (field?.value == null || field.value === "") return <em>{text}</em>;
+function Value({
+  field,
+  text,
+  change,
+  label,
+  notify,
+}: {
+  field?: ComparedValue;
+  text: string;
+  change?: { prefix: number; suffix: number };
+  label: string;
+  notify: (s: string) => void;
+}) {
+  const start = change?.prefix ?? 0,
+    end = text.length - (change?.suffix ?? 0);
   return (
-    <code className={field.numeric ? "number" : ""} title={field.kind}>
-      {text}
-    </code>
+    <td>
+      {field?.value == null || field.value === "" ? (
+        <em>{text}</em>
+      ) : (
+        <code className={field.numeric ? "number" : ""} title={field.kind}>
+          {change && end > start ? (
+            <>
+              {text.slice(0, start)}
+              <mark>{text.slice(start, end)}</mark>
+              {text.slice(end)}
+            </>
+          ) : (
+            text
+          )}
+        </code>
+      )}
+      {field && (
+        <IconBtn
+          title={label + " 복사"}
+          onClick={() => copy(rawValue(field), notify, label + " 복사됨")}
+        >
+          <Copy />
+        </IconBtn>
+      )}
+    </td>
   );
 }
 
@@ -68,13 +109,17 @@ export function RowCompare({
   const [narrow, setNarrow] = useState<Scope>("all");
   const active = query ? narrow : scope;
   const visible = fields.filter(
-    ({ name, left, right, state }) =>
+    ({ name, a, b, state }) =>
       (active === "all" || state === active) &&
-      (!query ||
-        [name, fieldText(left), fieldText(right)].some((s) =>
-          s.toLowerCase().includes(query),
-        )),
+      (!query || [name, a, b].some((s) => s.toLowerCase().includes(query))),
   );
+  const [receipt, setReceipt] = useState<{ text: string }>();
+  const notify = (text: string) => setReceipt({ text });
+  useEffect(() => {
+    if (!receipt) return;
+    const id = window.setTimeout(() => setReceipt(undefined), 1800);
+    return () => window.clearTimeout(id);
+  }, [receipt]);
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [active, query]);
@@ -168,15 +213,23 @@ export function RowCompare({
                   </td>
                 </tr>
               )}
-              {visible.map(({ name, left, right, state }) => (
+              {visible.map(({ name, left, right, a, b, state, change }) => (
                 <tr key={name} className={state}>
                   <th scope="row">{name}</th>
-                  <td>
-                    <Value field={left} />
-                  </td>
-                  <td>
-                    <Value field={right} />
-                  </td>
+                  <Value
+                    field={left}
+                    text={a}
+                    change={change}
+                    label={"기준 " + name}
+                    notify={notify}
+                  />
+                  <Value
+                    field={right}
+                    text={b}
+                    change={change}
+                    label={"현재 " + name}
+                    notify={notify}
+                  />
                 </tr>
               ))}
             </tbody>
@@ -184,12 +237,19 @@ export function RowCompare({
         </div>
       </section>
       <footer>
-        <span
-          className="compare-time"
-          title={new Date(base.savedAt).toLocaleString()}
-        >
-          비교 기준 지정 · {new Date(base.savedAt).toLocaleTimeString("ko-KR")}
-        </span>
+        {receipt ? (
+          <span role="status" className="compare-time ell">
+            {receipt.text}
+          </span>
+        ) : (
+          <span
+            className="compare-time"
+            title={new Date(base.savedAt).toLocaleString()}
+          >
+            비교 기준 지정 ·{" "}
+            {new Date(base.savedAt).toLocaleTimeString("ko-KR")}
+          </span>
+        )}
         <span className="spacer" />
         <button className="plain" onClick={() => replace()}>
           기준 해제

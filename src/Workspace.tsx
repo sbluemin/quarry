@@ -564,6 +564,7 @@ export function Workspace(props: Props) {
                   ? [object.schema, object.name].filter(Boolean).join(".")
                   : t.title + " · 결과 " + (resultIndex + 1),
                 number: pageOffset + sel.row + 1,
+                column: data.columns[sel.col].name,
               },
               data,
               sel.row,

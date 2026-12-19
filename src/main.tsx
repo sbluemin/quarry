@@ -943,7 +943,16 @@ function App() {
                 baseRow.number +
                 "행 · 비교 기준 해제"
               }
-              onClick={() => setBaseRow(undefined)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                if (e.currentTarget === document.activeElement)
+                  document
+                    .querySelector<HTMLElement>(
+                      ".workspace:not([hidden]) .grid",
+                    )
+                    ?.focus({ preventScroll: true });
+                setBaseRow(undefined);
+              }}
             >
               <GitCompareArrows size={13} />
               <span className="ell">

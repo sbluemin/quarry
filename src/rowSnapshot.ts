@@ -7,6 +7,7 @@ export type RowOrigin = {
   database: string;
   title: string;
   number: number;
+  column: string;
 };
 
 export type ComparedValue = {
@@ -30,6 +31,50 @@ export function fieldText(field?: ComparedValue) {
   if (value === null) return "NULL";
   if (value === "") return "빈 문자열";
   return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+export function rawValue(field: ComparedValue) {
+  return field.value === "" ? "" : fieldText(field);
+}
+
+// Quote ambiguous strings for the screen only. The copy path always uses
+// the unmodified value, including tabs, trailing spaces and decimal scale.
+export function compareText(field?: ComparedValue, opposite?: ComparedValue) {
+  const text = fieldText(field);
+  if (
+    typeof field?.value === "string" &&
+    !field.numeric &&
+    field.value &&
+    (/^(?:null|빈 문자열|필드 없음|true|false)$/i.test(text) ||
+      /^\s|\s$|[\n\r\t]/.test(text) ||
+      (text === fieldText(opposite) &&
+        (opposite?.numeric || typeof opposite?.value !== "string")))
+  )
+    return JSON.stringify(text);
+  return text;
+}
+
+// Highlight just the differing middle, keeping combining marks, emoji
+// and the original UTF-16 spelling together. Skip expensive work on blobs.
+export function changedPart(left: string, right: string) {
+  if (left === right || left.length + right.length > 4096) return;
+  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const a = Array.from(segments.segment(left), (x) => x.segment);
+  const b = Array.from(segments.segment(right), (x) => x.segment);
+  const len = Math.min(a.length, b.length);
+  let first = 0,
+    tail = 0;
+  while (first < len && a[first] === b[first]) first++;
+  while (
+    tail < len - first &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  )
+    tail++;
+  if (!first && !tail) return;
+  return {
+    prefix: a.slice(0, first).join("").length,
+    suffix: tail ? a.slice(-tail).join("").length : 0,
+  };
 }
 
 // Results are immutable. Retain just the chosen row, never the page, a
@@ -74,6 +119,12 @@ export function compareRows(base: Snapshot, other: Snapshot) {
     const right = other.fields.get(name);
     const state =
       !left || !right ? "single" : equal(left, right) ? "same" : "different";
-    return { name, left, right, state } as const;
+    const a = compareText(left, right),
+      b = compareText(right, left);
+    const change =
+      state === "different" && left?.value != null && right?.value != null
+        ? changedPart(a, b)
+        : undefined;
+    return { name, left, right, a, b, change, state } as const;
   });
 }

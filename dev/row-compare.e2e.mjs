@@ -70,6 +70,71 @@ test("행 비교 · 다른 DB의 같은 행, 새로고침과 기준 탭 닫기",
   await expect(grid.locator(".current-cell")).toHaveText("Q-10012");
 });
 
+test("행 비교 · 재실행 전의 값을 고정하고 숫자와 공백을 그대로 복사한다", async ({
+  page,
+  bridge,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    }),
+  );
+  const { w, grid, dialog, open, choose } = await ready(page, bridge);
+  await open("Local MySQL");
+  await button(w, "콘솔 열기").click();
+  const editor = w.getByLabel("쿼리 편집기");
+  async function query(fields, amount) {
+    await editor.press("ControlOrMeta+a");
+    await page.keyboard.insertText(
+      "SELECT order_no, " +
+        fields +
+        ", " +
+        amount +
+        " AS balance FROM orders WHERE id = 12",
+    );
+    await editor.press("ControlOrMeta+Enter");
+    await expect(cell(grid, amount)).toBeVisible();
+    await cell(grid, "Q-10012").click();
+  }
+  await query(
+    "NULL AS note,'a ' AS flag,'12' AS marker",
+    "9007199254740992.4300",
+  );
+  await choose("비교 기준으로 지정");
+  await query(
+    "'NULL' AS note,'a' AS flag,12 AS marker",
+    "9007199254740992.4301",
+  );
+  await choose("기준 행과 비교");
+  await expect(dialog.locator("thead")).toContainText("Q-10012");
+  await expect(dialog.locator("tbody td")).toHaveText([
+    "NULL",
+    '"NULL"',
+    '"a "',
+    "a",
+    '"12"',
+    "12",
+    "9007199254740992.4300",
+    "9007199254740992.4301",
+  ]);
+  await expect(dialog.locator("tbody mark")).toHaveText(["0", "1"]);
+  for (const [label, expected] of [
+    ["기준 flag", "a "],
+    ["기준 balance", "9007199254740992.4300"],
+    ["현재 note", "NULL"],
+  ]) {
+    await button(dialog, label + " 복사").click();
+    await expect.poll(() => page.evaluate(() => window.copied)).toBe(expected);
+  }
+  await page.keyboard.press("Escape");
+  await button(page, "비교 기준 해제").click();
+  await expect(grid).toBeFocused();
+});
+
 test("행 비교 · 서로 다른 주문 필드명은 자동으로 합치지 않고 양쪽 값을 찾는다", async ({
   page,
   bridge,

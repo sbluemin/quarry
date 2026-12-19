@@ -4,8 +4,7 @@ import { columnLabel, copy } from "./core";
 import { FullValue } from "./FullValue";
 import { literalSearch, type LiteralSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
-import { useSearchInput } from "./useSearchInput";
-import { Brand, IconBtn, Modal } from "./ui";
+import { Brand, IconBtn, Modal, ValueSearchInput } from "./ui";
 import {
   compareRows,
   comparisonJson,
@@ -173,7 +172,7 @@ export function RowCompare({
   const [expanded, setExpanded] = useState<Expanded>();
   const query = term.trim();
   const find = useMemo(() => literalSearch(query), [query]);
-  const input = useSearchInput(term);
+  const input = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => input.current?.focus(), []);
   // Search both sides, including fields hidden by the initial difference view.
@@ -270,7 +269,7 @@ export function RowCompare({
           <div className="compare-tools">
             <label className="compare-search">
               <Search size={14} />
-              <input
+              <ValueSearchInput
                 ref={input}
                 aria-label="비교할 필드명 또는 값 찾기"
                 placeholder="필드명 또는 값 찾기"

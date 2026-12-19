@@ -2,6 +2,7 @@ import {
   useLayoutEffect,
   useRef,
   type ReactNode,
+  type ComponentProps,
   type KeyboardEventHandler,
   type ButtonHTMLAttributes,
 } from "react";
@@ -62,6 +63,30 @@ export function IconBtn({
 }
 export function Spinner() {
   return <LoaderCircle className="spin" size={16} />;
+}
+// A pasted value can be a complete document. WebView2 spell checking that
+// much text is expensive, and the data must remain literal.
+export function ValueSearchInput(props: ComponentProps<"input">) {
+  return (
+    <input
+      {...props}
+      className="value-search-input"
+      spellCheck={false}
+      onInput={({ currentTarget: input, nativeEvent }) => {
+        if ((nativeEvent as InputEvent).isComposing) return;
+        // A new hit count can change the available width. Input also fires
+        // when the user replaces a selected query with the same text.
+        requestAnimationFrame(() => {
+          if (
+            input === document.activeElement &&
+            input.value &&
+            input.selectionStart === input.value.length
+          )
+            input.scrollLeft = input.scrollWidth;
+        });
+      }}
+    />
+  );
 }
 export function ErrorBox({ error }: { error: string }) {
   return error ? (

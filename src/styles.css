@@ -94,6 +94,13 @@ input::placeholder {
   color: var(--hint);
   font-family: var(--sans);
 }
+/* Native Hangul metrics avoid clipping the last syllable in Chromium.
+   Explicit word spacing also keeps long mixed-script selections fast in WebKit. */
+.value-search-input {
+  font-family:
+    -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", var(--sans);
+  word-spacing: 0.01em;
+}
 input:focus,
 select:focus {
   outline: 0;

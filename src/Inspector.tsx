@@ -15,11 +15,10 @@ import { columnLabel, copy, display, type GridData } from "./core";
 import { formattedValue, FullValue } from "./FullValue";
 import { literalSearch, type LiteralSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
-import { useSearchInput } from "./useSearchInput";
 import type { Selection } from "./Grid";
 import type { GridLayout } from "./resultLayout";
 import type { RowAction } from "./rowSnapshot";
-import { IconBtn } from "./ui";
+import { IconBtn, ValueSearchInput } from "./ui";
 
 // A search hit can be beyond the visible preview. Keep context around the
 // match and only build the full formatted document when the user opens it.
@@ -100,7 +99,7 @@ export function Inspector({
     if (layout) layout.search = term;
   }, [layout, term]);
   const [expanded, setExpanded] = useState<number>();
-  const input = useSearchInput(term);
+  const input = useRef<HTMLInputElement>(null);
   const filter = useMemo(() => literalSearch(term.trim()), [term]);
   const article = useRef<HTMLElement>(null);
   const highlighted = useRef<HTMLElement>(null);
@@ -192,7 +191,7 @@ export function Inspector({
       </div>
       <label className="inspect-search">
         <Search size={14} />
-        <input
+        <ValueSearchInput
           ref={input}
           type="text"
           aria-label="필드명 또는 값 찾기"

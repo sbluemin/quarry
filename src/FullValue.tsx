@@ -5,8 +5,7 @@ import { formatJson } from "./formatJson";
 import { Highlighted } from "./JsonResult";
 import { jsonMatches, literalSearch } from "./jsonSearch";
 import { shortcut } from "./platform";
-import { useSearchInput } from "./useSearchInput";
-import { IconBtn, Modal } from "./ui";
+import { IconBtn, Modal, ValueSearchInput } from "./ui";
 
 export function formattedValue(value: unknown) {
   if (value && typeof value === "object") return pretty(value);
@@ -70,7 +69,7 @@ export function FullValue({
     return () => window.clearTimeout(timer);
   }, [receipt]);
   const [index, setIndex] = useState(0);
-  const search = useSearchInput(term);
+  const search = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLPreElement>(null);
   const matches = useMemo(() => jsonMatches([text], term, false), [text, term]);
   const count = matches?.count ?? 0;
@@ -168,7 +167,7 @@ export function FullValue({
         </div>
         {finding && (
           <div className="value-find" role="search" aria-label="필드 내용 검색">
-            <input
+            <ValueSearchInput
               ref={search}
               aria-label="값에서 찾기"
               placeholder="값에서 찾기"

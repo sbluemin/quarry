@@ -320,6 +320,7 @@ test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 J
   const receipt = await page.evaluate(() => window.copied);
   const pasteReceipt = async (input) => {
     await expect(input).toBeFocused();
+    await expect(input).toHaveJSProperty("spellcheck", false);
     await page.keyboard.insertText(receipt);
     await expect
       .poll(() =>
@@ -352,6 +353,17 @@ test("행 비교 · 긴 본문의 변경 부분, 원문과 선택한 필드의 J
   const inspector = w.locator(".inspector");
   await pasteReceipt(inspector.getByRole("textbox"));
   await expect(inspector.locator("article mark")).toHaveCount(1);
+  // The full view inherits the query. Replacing it with the same clipboard
+  // text moves the caret without changing the React state.
+  await button(inspector, "payload 전체 보기").click();
+  await key("ControlOrMeta+f");
+  const inherited = full.getByRole("textbox");
+  await expect(inherited).toHaveValue(receipt);
+  await key("ControlOrMeta+a");
+  await pasteReceipt(inherited);
+  await key("Escape");
+  await key("Escape");
+  await inspector.getByRole("textbox").focus();
   await key("Enter");
   await expect(grid).toBeFocused();
   await expect(grid.locator(".current-cell")).toHaveAttribute(

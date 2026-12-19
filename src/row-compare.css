@@ -52,7 +52,6 @@ dialog:has(.row-compare) h2 {
   height: 29px;
   border: 0;
   padding: 0;
-  font: inherit;
 }
 .compare-search .iconbtn {
   height: 22px;

@@ -1,6 +1,5 @@
 import { shortcut } from "./platform";
-import { useSearchInput } from "./useSearchInput";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -12,7 +11,7 @@ import {
 } from "lucide-react";
 import { display, type GridData } from "./core";
 import { grouped, groupedHit, numeric } from "./grid-summary";
-import { IconBtn } from "./ui";
+import { IconBtn, ValueSearchInput } from "./ui";
 import type { Selection } from "./Grid";
 import { jsonMatches } from "./jsonSearch";
 
@@ -42,7 +41,7 @@ export function PageFind({
     setPosition({ data, index });
   }
   const [seq, setSeq] = useState(0);
-  const input = useSearchInput(text);
+  const input = useRef<HTMLInputElement>(null);
   const [sensitive, setSensitive] = useState(false);
   const [exact, setExact] = useState(false);
   const [headers, setHeaders] = useState(false);
@@ -145,7 +144,7 @@ export function PageFind({
   return (
     <div className="page-find" role="search">
       <Search size={15} />
-      <input
+      <ValueSearchInput
         aria-label="현재 페이지에서 찾기"
         ref={input}
         placeholder={
@@ -156,7 +155,6 @@ export function PageFind({
               : "현재 페이지에서 값 찾기"
         }
         value={text}
-        spellCheck={false}
         onChange={(e) => {
           setText(e.target.value);
           setIndex(0);

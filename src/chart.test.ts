@@ -24,8 +24,8 @@ test("selecting only a later duplicate retains the same name everywhere", () => 
   );
   expect(data.columns.map((col) => col.name)).toEqual([
     "id",
+    "id_3",
     "id_2",
-    "id_2_2",
     "amount",
   ]);
   expect(columns.map((col) => col.name)).toEqual([
@@ -35,13 +35,33 @@ test("selecting only a later duplicate retains the same name everywhere", () => 
     "amount",
   ]);
   const area = rangeData(data, { row: 1, col: 1, anchor: { row: 0, col: 1 } });
-  expect(csv(area)).toBe('\ufeff"id_2"\r\n"5"\r\n"5"');
-  expect(records(area)).toEqual([{ id_2: 5 }, { id_2: 5 }]);
+  expect(csv(area)).toBe('\ufeff"id_3"\r\n"5"\r\n"5"');
+  expect(records(area)).toEqual([{ id_3: 5 }, { id_3: 5 }]);
   const settings = { group: 1, metric: 3, ascending: false };
   expect(records(buildChart(data, data.columns, settings).toGrid())).toEqual([
-    { id_2: 5, "amount 합계": 175 },
+    { id_3: 5, "amount 합계": 175 },
   ]);
   expect(remapChart(settings, data.columns, columns.slice(1))).toBeUndefined();
+});
+
+test("edge spaces are visible on screen and kept verbatim in exported keys", () => {
+  const data = {
+    columns: [
+      { name: "fee", kind: "int" },
+      { name: "fee ", kind: "int" },
+    ],
+    rows: [
+      [1, 2],
+      [1, 4],
+    ],
+  };
+  const chart = buildChart(data, data.columns, {
+    group: 0,
+    metric: 1,
+    ascending: false,
+  });
+  expect(chart.measure).toBe('"fee " 합계');
+  expect(records(chart.toGrid())).toEqual([{ fee: 1, "fee  합계": 6 }]);
 });
 
 test("export includes every ranked group, preserves exact totals and does not alter input", () => {

@@ -1,4 +1,10 @@
-import { display, type Column, type Doc, type GridData } from "./core";
+import {
+  columnLabel,
+  display,
+  type Column,
+  type Doc,
+  type GridData,
+} from "./core";
 import { chartTotals } from "./grid-summary";
 import { mongoFields } from "./mongoFields";
 import type { ChartSettings } from "./resultState";
@@ -122,7 +128,7 @@ export function buildChart(
     bars,
     columns,
     group,
-    measure,
+    measure: amount ? columnLabel(columns[metric].name) + " 합계" : measure,
     toGrid,
     rowCount: data.rows.length,
     documentMode: data.documentMode,

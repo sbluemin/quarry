@@ -85,6 +85,20 @@ async fn streamed_export_across_engines() -> Result<()> {
                     fs::read_to_string(&path)?.lines().nth(1),
                     Some("\"-9007199254740993.0300\",\"'-2+1\"")
                 );
+                // A literal id_2 belongs to the customer even when a second
+                // id (here, a shipment) precedes it in the result.
+                let aliases = sql("SELECT 231 AS id, 105 AS id, 21 AS id_2, 17 AS id");
+                save(p, &password, aliases.clone(), "csv", &path, &report).await?;
+                assert_eq!(
+                    fs::read_to_string(&path)?.lines().next(),
+                    Some("\u{feff}\"id\",\"id_3\",\"id_2\",\"id_4\"")
+                );
+                save(p, &password, aliases, "json", &path, &report).await?;
+                let json: Value = serde_json::from_slice(&fs::read(&path)?)?;
+                assert_eq!(
+                    json,
+                    serde_json::json!([{"id":231, "id_3":105, "id_2":21, "id_4":17}])
+                );
                 // 30 x 256, beyond both the 1,000 row UI maximum and a single buffer.
                 let n = save(
                     p,

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import {
   api,
+  columnLabel,
   csv,
   pretty,
   records,
@@ -180,7 +181,7 @@ export function ExportDialog({
                 선택 영역 · {(area.bottom - area.top + 1).toLocaleString()}행 ×{" "}
                 {(area.right - area.left + 1).toLocaleString()}열
                 {area.left === area.right
-                  ? " (" + data.columns[area.left].name + ")"
+                  ? " (" + columnLabel(data.columns[area.left].name) + ")"
                   : ""}
               </option>
             )}
@@ -228,7 +229,7 @@ export function ExportDialog({
                 ? "선택한 행의 모든 열을 저장합니다."
                 : scope === "chart" && chart
                   ? "현재 페이지 전체 그룹 · " +
-                    chart.columns[chart.group].name +
+                    columnLabel(chart.columns[chart.group].name) +
                     "별 " +
                     chart.measure
                   : preview

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ArrowUpRight, Download } from "lucide-react";
 import { Grid, gridHeight, type Selection } from "./Grid";
 import { grouped } from "./grid-summary";
-import type { Doc, GridData, Profile } from "./core";
+import { columnLabel, type Doc, type GridData, type Profile } from "./core";
 import type { ChartModel } from "./chart";
 import { Modal } from "./ui";
 import { ExportDialog } from "./ExportDialog";
@@ -70,7 +70,9 @@ export function ChartRows({
         }
       >
         <div className="group-summary">
-          <span className="ell">{model.columns[model.group].name}</span>
+          <span className="ell">
+            {columnLabel(model.columns[model.group].name)}
+          </span>
           <strong className="ell" title={group.title}>
             {caption}
           </strong>

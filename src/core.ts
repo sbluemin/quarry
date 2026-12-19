@@ -233,15 +233,26 @@ export function asGrid(
     ),
   };
 }
-function exportNames(columns: Column[]) {
-  const keys = new Set<string>();
+// Reserve every literal name before numbering repeats. A generated id_2
+// must never mask an actual id_2 later in the result or on the other side
+// of a comparison. Keep this in sync with export::unique_names in Rust.
+export function exportNames(columns: readonly { name: string }[]) {
+  const reserved = new Set(columns.map((c) => c.name));
+  const next = new Map<string, number>();
   return columns.map(({ name }) => {
-    let key = name,
-      i = 2;
-    while (keys.has(key)) key = name + "_" + i++;
-    keys.add(key);
-    return key;
+    let suffix = next.get(name);
+    if (suffix === undefined) {
+      next.set(name, 2);
+      return name;
+    }
+    while (reserved.has(name + "_" + suffix)) suffix++;
+    next.set(name, suffix + 1);
+    return name + "_" + suffix;
   });
+}
+
+export function columnLabel(name: string) {
+  return !name || /^\s|\s$|[\n\r\t]/.test(name) ? JSON.stringify(name) : name;
 }
 export function records({ columns, rows }: GridData) {
   const names = exportNames(columns);

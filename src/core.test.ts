@@ -31,7 +31,7 @@ describe("result fidelity", () => {
       rows: [[2, 8, 4, 12]],
     };
     const keys = Object.keys(records(joined)[0]);
-    expect(keys).toEqual(["id", "id_2", "id_2_2", "id_3"]);
+    expect(keys).toEqual(["id", "id_3", "id_2", "id_4"]);
     expect(csv(joined).split("\r\n")[0]).toBe(
       "\ufeff" + keys.map((k) => JSON.stringify(k)).join(","),
     );

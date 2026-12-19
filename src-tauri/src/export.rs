@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::Path,
     time::{Duration, Instant},
 };
@@ -133,16 +133,25 @@ fn csv_row<'a>(fields: impl Iterator<Item = &'a Value>, numeric: &[bool]) -> Str
     line
 }
 
+// Match core.ts exportNames. SQL aliases always take precedence over
+// generated suffixes, regardless of which column appears first.
 fn unique_names(names: &mut [String]) {
-    let mut seen = HashSet::new();
+    let reserved: HashSet<_> = names.iter().cloned().collect();
+    let mut next = HashMap::new();
     for name in names {
-        let mut suffix = 2;
-        let mut candidate = name.clone();
-        while !seen.insert(candidate.clone()) {
-            candidate = format!("{name}_{suffix}");
-            suffix += 1;
+        let suffix = next.entry(name.clone()).or_insert(1usize);
+        if *suffix == 1 {
+            *suffix = 2;
+            continue;
         }
-        *name = candidate;
+        loop {
+            let candidate = format!("{name}_{suffix}");
+            *suffix += 1;
+            if !reserved.contains(&candidate) {
+                *name = candidate;
+                break;
+            }
+        }
     }
 }
 
@@ -351,7 +360,7 @@ mod tests {
             if n == 0 {
                 assert_eq!(values, json!([]));
             } else {
-                assert_eq!(values, json!([{"a":1,"a_2":2,"a_2_2":null}]));
+                assert_eq!(values, json!([{"a":1,"a_3":2,"a_2":null}]));
             }
         }
         Ok(())

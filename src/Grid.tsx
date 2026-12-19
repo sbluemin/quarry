@@ -41,6 +41,7 @@ import {
 } from "@tanstack/react-virtual";
 import {
   display,
+  columnLabel,
   copy,
   exactNumber,
   pretty,
@@ -127,7 +128,9 @@ function widthsFor(
   const maxWidth = 340;
   return columns.map((col, i) => {
     ctx.font = "610 12px " + sans;
-    const name = ctx.measureText(col.name.replace(/\d/g, "0")).width;
+    const name = ctx.measureText(
+      columnLabel(col.name).replace(/\d/g, "0"),
+    ).width;
     let width = Math.max(60, name + 41 + (sort === col.name ? 19 : 0));
     const number = numeric(col.kind);
     const format = number && thousands.includes(col.name);
@@ -266,8 +269,11 @@ export function SelectionSummary({
   if (!data.rows[sel.row] || !data.columns[sel.col]) return null;
   if (!sel.anchor)
     return (
-      <span className="ell grid-location" title={data.columns[sel.col].name}>
-        {start + sel.row + 1}행 · {data.columns[sel.col]?.name}
+      <span
+        className="ell grid-location"
+        title={columnLabel(data.columns[sel.col].name)}
+      >
+        {start + sel.row + 1}행 · {columnLabel(data.columns[sel.col].name)}
       </span>
     );
   if (!data.rows[sel.anchor.row] || !data.columns[sel.anchor.col]) return null;
@@ -1157,7 +1163,10 @@ export const Grid = memo(function Grid({
                   .filter(Boolean)
                   .join(" ")}
                 title={
-                  c.name +
+                  columnLabel(c.name) +
+                  (c.originalName !== undefined
+                    ? " · 원래 이름 " + columnLabel(c.originalName)
+                    : "") +
                   " · " +
                   c.kind +
                   (c.primary ? " · PK" : "") +
@@ -1184,7 +1193,7 @@ export const Grid = memo(function Grid({
                       c.primary && i !== fixed - 1 ? "primary-key" : ""
                     }
                   />
-                  <span className="ell">{c.name}</span>
+                  <span className="ell">{columnLabel(c.name)}</span>
                   {sort === c.name &&
                     (desc ? <ArrowDown size={14} /> : <ArrowUp size={14} />)}
                 </button>
@@ -1368,7 +1377,7 @@ export const Grid = memo(function Grid({
                     title={
                       header >= offsets.length
                         ? "고정할 열의 너비를 줄이거나 창을 넓혀주세요"
-                        : columns[header].name + " 열까지 고정"
+                        : columnLabel(columns[header].name) + " 열까지 고정"
                     }
                     onClick={() => freeze(header + 1)}
                   >
@@ -1558,6 +1567,7 @@ export function Chart({
     36,
     Math.max(12, ...amounts.map((n) => n.length + 1)),
   );
+  const groupLabel = columns[group] && columnLabel(columns[group].name);
   const status = /^(status|state)$/i.test(columns[group]?.name);
   const counts = metric === -1;
   return (
@@ -1581,7 +1591,7 @@ export function Chart({
           >
             {columns.map((c, i) => (
               <option key={i} value={i}>
-                {c.name}
+                {columnLabel(c.name)}
               </option>
             ))}
           </select>
@@ -1605,7 +1615,7 @@ export function Chart({
                   i !== group &&
                   !["object", "array"].includes(c.kind) && (
                     <option key={i} value={i}>
-                      {c.name}
+                      {columnLabel(c.name)}
                     </option>
                   ),
               )}
@@ -1624,7 +1634,7 @@ export function Chart({
               (c, i) =>
                 numeric(c.kind) && (
                   <option key={i} value={i}>
-                    {c.name} 합계
+                    {columnLabel(c.name)} 합계
                   </option>
                 ),
             )}
@@ -1649,8 +1659,8 @@ export function Chart({
         style={{ "--amount-width": digits + "ch" } as React.CSSProperties}
       >
         <header>
-          <strong className="ell" title={columns[group]?.name}>
-            {columns[group]?.name}
+          <strong className="ell" title={groupLabel}>
+            {groupLabel}
           </strong>
           <span />
           <strong className="ell" title={measure}>

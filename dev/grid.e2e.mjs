@@ -157,6 +157,9 @@ test("표 너비 · 사각 범위와 행 선택 · 복사 · 행 상세 검색",
   await expect(search).toHaveValue("");
   await search.press("Escape");
   await expect(panel).toHaveCount(0);
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(grid.locator(".current-cell")).toHaveText("김민서");
 
   await work.getByRole("button", { name: "차트", exact: true }).click();
   const chart = work.locator(".chart");
@@ -355,6 +358,10 @@ test("행 상세 · 검색 조건 유지, 이전·다음 행 이동 및 긴 필�
   await prev.click();
   await expect(inspector.locator("article pre")).toHaveText("Q-10001");
   await inspector.getByRole("button", { name: "상세 닫기" }).click();
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => page.evaluate(() => window.copied)).toBe("Q-10002");
   await grid
     .getByRole("gridcell", { name: "Web", exact: true })
     .first()

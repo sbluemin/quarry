@@ -375,6 +375,10 @@ export function Workspace(props: Props) {
   const thousands = formats[resultIndex] ?? noFormats;
   const [inspect, setInspect] = useState(false);
   const openInspector = useCallback(() => setInspect(true), []);
+  function closeInspector() {
+    setInspect(false);
+    setResumeFocus("grid");
+  }
   const toggleThousands = useCallback(
     (name: string) => {
       setFormats((prev) => {
@@ -1270,8 +1274,12 @@ export function Workspace(props: Props) {
       if (e.key === "Escape" && !(e.target as HTMLElement).closest(".filter")) {
         if (priorPage && error) restoreFilter();
         else if (find) closeFind();
-        else if (inspect && view === "grid" && sel) setInspect(false);
-        else if (expanded) {
+        else if (inspect && view === "grid" && sel) {
+          if ((e.target as HTMLElement).closest(".inspector, .grid")) {
+            e.preventDefault();
+            closeInspector();
+          } else setInspect(false);
+        } else if (expanded) {
           e.preventDefault();
           setExpanded(false);
         }
@@ -1590,8 +1598,10 @@ export function Workspace(props: Props) {
             disabled={view !== "grid" || !count}
             className={inspect ? "on" : ""}
             onClick={() => {
+              if (inspect && sel) return closeInspector();
               if (!sel) setSel({ row: 0, col: 0 });
-              setInspect(!inspect);
+              openInspector();
+              setResumeFocus("grid");
             }}
           >
             <PanelRight />
@@ -2259,7 +2269,7 @@ export function Workspace(props: Props) {
                           : "멤버 삭제"
                         : undefined
                     }
-                    close={() => setInspect(false)}
+                    close={closeInspector}
                     notify={notify}
                   />
                 )}

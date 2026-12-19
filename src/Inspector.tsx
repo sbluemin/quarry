@@ -4,6 +4,7 @@ import {
   ChevronUp,
   Copy,
   CornerDownLeft,
+  GitCompareArrows,
   Maximize2,
   Pencil,
   Search,
@@ -17,6 +18,7 @@ import { jsonMatches } from "./jsonSearch";
 import { shortcut } from "./platform";
 import type { Selection } from "./Grid";
 import type { GridLayout } from "./resultLayout";
+import type { RowAction } from "./rowSnapshot";
 import { IconBtn, Modal } from "./ui";
 
 function formattedValue(value: unknown) {
@@ -81,6 +83,7 @@ export function Inspector({
   sel,
   select,
   jump,
+  compare,
   close,
   edit,
   remove,
@@ -93,6 +96,7 @@ export function Inspector({
   sel: Selection;
   select: (s: Selection) => void;
   jump: (col: number) => void;
+  compare?: RowAction;
   close: () => void;
   edit?: () => void;
   remove?: () => void;
@@ -174,6 +178,11 @@ export function Inspector({
           <ChevronDown />
         </IconBtn>
         <span className="spacer" />
+        {compare && (
+          <IconBtn title={compare.label} onClick={compare.run}>
+            <GitCompareArrows />
+          </IconBtn>
+        )}
         {edit && (
           <IconBtn title="행 편집" onClick={edit}>
             <Pencil />

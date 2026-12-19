@@ -12,6 +12,7 @@ import {
 import {
   Table2,
   Filter,
+  GitCompareArrows,
   PanelRight,
   ArrowDown,
   ArrowUpRight,
@@ -51,6 +52,7 @@ import {
   type Column,
 } from "./core";
 import { grouped, numeric, summarize } from "./grid-summary";
+import type { RowAction } from "./rowSnapshot";
 import { suggestedLabel, type ChartModel } from "./chart";
 import { CellMatch, type TextHit } from "./SearchPreview";
 import {
@@ -108,6 +110,7 @@ type Props = {
   searchMatch?: Selection & { seq: number };
   select: (s: Selection) => void;
   inspect: (keyboard?: boolean) => void;
+  compare?: RowAction;
   notify: (s: string) => void;
 };
 // Measure the full page, including rows outside the virtual viewport. Stop
@@ -462,6 +465,7 @@ export const Grid = memo(function Grid({
   desc,
   sortAction,
   inspect,
+  compare,
   notify,
 }: Props) {
   const { columns, rows } = data;
@@ -1490,6 +1494,12 @@ export const Grid = memo(function Grid({
                 <button role="menuitem" onClick={() => inspect()}>
                   <PanelRight size={14} />행 상세 보기
                 </button>
+                {compare && (
+                  <button role="menuitem" onClick={compare.run}>
+                    <GitCompareArrows size={14} />
+                    {compare.label}
+                  </button>
+                )}
                 {edit && (
                   <button role="menuitem" onClick={edit}>
                     <Pencil size={14} />

@@ -1,0 +1,93 @@
+.statusbar .pinned-row {
+  max-width: min(240px, 27%);
+  color: var(--text);
+}
+.statusbar .pinned-row svg {
+  flex: none;
+}
+dialog:has(.row-compare) {
+  width: min(870px, 90vw);
+}
+.row-compare {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.compare-tools,
+.compare-origin {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.compare-tools {
+  padding: 8px 18px;
+  font-size: 12px;
+}
+.compare-scroll {
+  max-height: 56vh;
+  overflow: auto;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.row-compare table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.row-compare :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--faint);
+  font-weight: 450;
+}
+.row-compare th:first-child {
+  width: 21%;
+  padding-left: 18px;
+  font-weight: 560;
+}
+.row-compare thead th {
+  position: sticky;
+  top: 0;
+  background: var(--header);
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.compare-origin b {
+  font-weight: 590;
+}
+.compare-time,
+.compare-origin span,
+.row-compare thead small,
+.row-compare em {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-style: normal;
+}
+.compare-origin span {
+  flex: none;
+  margin-left: auto;
+}
+.row-compare thead small {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.45;
+}
+.row-compare td,
+.row-compare .changed th {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.row-compare .changed {
+  background: color-mix(in srgb, var(--soft) 36%, var(--panel));
+}
+.row-compare tr:last-child :is(td, th[scope="row"]) {
+  border-bottom: 0;
+}
+.row-compare code.number {
+  color: var(--blue);
+}

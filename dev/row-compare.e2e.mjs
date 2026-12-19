@@ -1,0 +1,71 @@
+import { test, expect } from "./ui-fixture.mjs";
+
+const button = (root, name) => root.getByRole("button", { name, exact: true });
+const cell = (root, name) =>
+  root.getByRole("gridcell", { name, exact: true }).first();
+
+async function ready(page, bridge) {
+  const seen = [];
+  const invoke = bridge.invoke;
+  await bridge.invoke("add_demos");
+  bridge.invoke = async (command, args) => {
+    if (command === "run") seen.push(args);
+    return invoke(command, args);
+  };
+  await page.goto("/");
+  const w = page.locator(".workspace:not([hidden])");
+  const grid = w.getByRole("grid");
+  const dialog = page.getByRole("dialog", { name: "행 비교" });
+  async function open(name, table = "orders") {
+    const source = page.locator(".source").filter({ has: button(page, name) });
+    await button(source, name).click();
+    await source.getByTitle(table, { exact: true }).click();
+    await expect(grid.getByRole("gridcell").first()).toBeVisible();
+  }
+  async function choose(action) {
+    await page.keyboard.press("Shift+F10");
+    await w.getByRole("menuitem", { name: action, exact: true }).click();
+  }
+  return { seen, w, grid, dialog, open, choose };
+}
+
+test("행 비교 · 다른 DB의 같은 행, 새로고침과 기준 탭 닫기", async ({
+  page,
+  bridge,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 680 });
+  const { seen, w, grid, dialog, open, choose } = await ready(page, bridge);
+  await open("Local MySQL");
+  await cell(grid, "Q-10012").dblclick();
+  const n = seen.length;
+  await button(w.locator(".inspector"), "비교 기준으로 지정").click();
+  const pinned = button(page, "비교 기준 해제");
+  await expect(pinned).toContainText("Local MySQL");
+  expect(seen).toHaveLength(n);
+  await open("Local PostgreSQL", "public.orders");
+  await cell(grid, "Q-10012").click();
+  const m = seen.length;
+  await choose("기준 행과 비교");
+  await expect(dialog).toContainText("모든 필드가 같습니다");
+  await expect(dialog.locator("thead")).toContainText("Local MySQL");
+  await expect(dialog.locator("thead")).toContainText("Local PostgreSQL");
+  await expect(dialog.locator("tbody tr")).toHaveCount(9);
+  await page.keyboard.press("Escape");
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(grid.locator(".current-cell")).toHaveText("Q-10013");
+  await choose("기준 행과 비교");
+  const row = dialog.getByRole("row").filter({ hasText: "order_no" });
+  await expect(row.locator("td")).toHaveText(["Q-10012", "Q-10013"]);
+  expect(seen).toHaveLength(m);
+  await button(dialog, "현재 행을 기준으로").click();
+  await expect(pinned).toContainText("Local PostgreSQL");
+  await expect(grid).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+r");
+  await expect.poll(() => seen.length).toBeGreaterThan(m);
+  await expect(grid.locator(".current-cell")).toHaveText("Q-10013");
+  await expect(pinned).toContainText("Local PostgreSQL");
+  await page.keyboard.press("ControlOrMeta+w");
+  await expect(pinned).toHaveCount(0);
+  await expect(grid.locator(".current-cell")).toHaveText("Q-10012");
+});

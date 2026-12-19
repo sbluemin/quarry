@@ -119,11 +119,15 @@ import {
   type Selection,
 } from "./Grid";
 import { Inspector } from "./Inspector";
+import { RowCompare } from "./RowCompare";
+import { captureRow, type Snapshot } from "./rowSnapshot";
 import { SaveQuery } from "./SaveQuery";
 import { ConsolePane } from "./ConsolePane";
 
 type Props = {
   t: Tab;
+  baseRow?: Snapshot;
+  setBaseRow: (row?: Snapshot) => void;
   p: Profile;
   active: boolean;
   theme: string;
@@ -544,6 +548,35 @@ export function Workspace(props: Props) {
   const hasKey = isRedis || data.columns.some((c) => c.primary);
   const row = sel && data.rows[sel.row];
   const multiRow = !!sel?.anchor && sel.anchor.row !== sel.row;
+  const [comparing, setComparing] = useState<Snapshot>();
+  const compare =
+    ready && !multiRow && row && sel && !describe
+      ? {
+          label: props.baseRow ? "기준 행과 비교" : "비교 기준으로 지정",
+          run() {
+            const current = captureRow(
+              {
+                tab: t.uid,
+                engine: p.engine,
+                connection: p.name,
+                database: isRedis ? "DB " + t.database : t.database,
+                title: object
+                  ? [object.schema, object.name].filter(Boolean).join(".")
+                  : t.title + " · 결과 " + (resultIndex + 1),
+                number: pageOffset + sel.row + 1,
+              },
+              data,
+              sel.row,
+            );
+            focusGrid();
+            if (props.baseRow) setComparing(current);
+            else {
+              props.setBaseRow(current);
+              notify("다른 행을 우클릭해 ‘기준 행과 비교’를 선택하세요.");
+            }
+          },
+        }
+      : undefined;
   const canEdit =
     view === "grid" &&
     !multiRow &&
@@ -2041,6 +2074,17 @@ export function Workspace(props: Props) {
             </span>
           </form>
         ))}
+      {comparing && props.baseRow && (
+        <RowCompare
+          base={props.baseRow}
+          current={comparing}
+          close={() => setComparing(undefined)}
+          replace={(row) => {
+            props.setBaseRow(row);
+            setComparing(undefined);
+          }}
+        />
+      )}
       {find && (
         <PageFind
           data={data}
@@ -2255,11 +2299,13 @@ export function Workspace(props: Props) {
                   selection={sel}
                   select={setSel}
                   inspect={openInspector}
+                  compare={compare}
                   notify={notify}
                 />
                 {inspect && sel && row && (
                   <Inspector
                     layout={layout?.grid}
+                    compare={compare}
                     sel={sel}
                     select={setSel}
                     jump={(col) => {

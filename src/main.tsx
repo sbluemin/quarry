@@ -8,6 +8,7 @@ import { ConsoleTarget, Switcher, type ConsoleSource } from "./Switcher";
 import { SnippetList } from "./SnippetList";
 import { currentSnapshot } from "./queryHistory";
 import type { TextHit } from "./SearchPreview";
+import type { Snapshot } from "./rowSnapshot";
 import { memberKey } from "./sections";
 import {
   closableTabs,
@@ -32,6 +33,7 @@ import {
 } from "react";
 import {
   Database,
+  GitCompareArrows,
   History,
   Bookmark,
   SquareTerminal,
@@ -130,6 +132,7 @@ function App() {
   const [pageSize, setPageSize] = useState(() => load("pageSize", 100));
   const [autoAssist, setAutoAssist] = useState(() => load("autoAssist", true));
   const [tabs, setTabs] = useState<Tab[]>([]);
+  const [baseRow, setBaseRow] = useState<Snapshot>();
   const [discard, setDiscard] = useState<Tab>();
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
@@ -366,6 +369,8 @@ function App() {
       setClosed((prev) => [...closing, ...prev].slice(0, 10));
     } else setClosed((prev) => prev.filter((item) => !by(item)));
     const remaining = tabs.filter((t) => !by(t));
+    if (baseRow && !remaining.some((t) => t.uid === baseRow.tab))
+      setBaseRow(undefined);
     for (const t of tabs) if (by(t)) drafts.current.delete(t.uid);
     if (tab && by(tab)) {
       const next = remaining[Math.min(remaining.length - 1, tabs.indexOf(tab))];
@@ -829,6 +834,8 @@ function App() {
             return (
               <Workspace
                 key={t.uid}
+                baseRow={baseRow}
+                setBaseRow={setBaseRow}
                 t={t}
                 p={c}
                 active={active === t.uid}
@@ -922,6 +929,29 @@ function App() {
             </>
           )}
           <span className="spacer" />
+          {baseRow && (
+            <button
+              className="plain pinned-row"
+              aria-label="비교 기준 해제"
+              title={
+                baseRow.connection +
+                " › " +
+                baseRow.database +
+                " › " +
+                baseRow.title +
+                " · " +
+                baseRow.number +
+                "행 · 비교 기준 해제"
+              }
+              onClick={() => setBaseRow(undefined)}
+            >
+              <GitCompareArrows size={13} />
+              <span className="ell">
+                기준 · {baseRow.connection} · {baseRow.number}행
+              </span>
+              <X size={12} />
+            </button>
+          )}
           {toast?.copied && (
             <span key={toast.copied} role="status" className="copy-receipt">
               <Check size={13} aria-hidden />

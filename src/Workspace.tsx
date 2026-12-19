@@ -571,10 +571,7 @@ export function Workspace(props: Props) {
             );
             focusGrid();
             if (props.baseRow) setComparing(current);
-            else {
-              props.setBaseRow(current);
-              notify("다른 행을 우클릭해 ‘기준 행과 비교’를 선택하세요.");
-            }
+            else props.setBaseRow(current);
           },
         }
       : undefined;

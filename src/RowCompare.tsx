@@ -108,6 +108,7 @@ export function RowCompare({
   const query = term.toLowerCase().trim();
   const input = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => input.current?.focus(), []);
   // Search both sides, including fields hidden by the initial difference view.
   const [narrow, setNarrow] = useState<ComparisonScope>("all");
   const active = query ? narrow : scope;
@@ -183,6 +184,21 @@ export function RowCompare({
               aria-label="비교할 필드명 또는 값 찾기"
               placeholder="필드명 또는 값 찾기"
               value={term}
+              onKeyDown={(e) => {
+                if (
+                  e.key !== "Enter" ||
+                  !query ||
+                  visible.length !== 1 ||
+                  e.nativeEvent.isComposing ||
+                  e.metaKey ||
+                  e.altKey ||
+                  e.ctrlKey ||
+                  e.shiftKey
+                )
+                  return;
+                e.preventDefault();
+                if (!e.repeat) toggle([visible[0].name], !selected.length);
+              }}
               onChange={(e) => {
                 setTerm(e.target.value);
                 if (!query) setNarrow("all");
@@ -202,7 +218,15 @@ export function RowCompare({
           </label>
           <span className="spacer" />
           {query ? (
-            <span role="status">{visible.length}개 일치</span>
+            <span role="status">
+              {visible.length}개 일치
+              {visible.length === 1 && (
+                <>
+                  {" "}
+                  · {shortcut("↵")} {selected.length ? "선택 해제" : "선택"}
+                </>
+              )}
+            </span>
           ) : active === "different" && fields.some((f) => f.paths) ? (
             <span role="status">변경 경로 {visible.length}곳</span>
           ) : !counts.different && !counts.single ? (

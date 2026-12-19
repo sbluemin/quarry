@@ -941,7 +941,7 @@ function App() {
                 baseRow.title +
                 " · " +
                 baseRow.number +
-                "행 · 비교 기준 해제"
+                shortcut("행\n다른 행에서 ⇧↵로 비교 · 클릭하여 기준 해제")
               }
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
@@ -955,7 +955,7 @@ function App() {
               }}
             >
               <GitCompareArrows size={13} />
-              <span className="ell">
+              <span className="ell" role="status">
                 기준 · {baseRow.connection} · {baseRow.number}행
               </span>
               <X size={12} />
@@ -1374,6 +1374,7 @@ function Guide({ close }: { close: () => void }) {
             "⌘ L": "표 필터 입력",
             "⌥↵": "현재 SQL 문장 실행 · 필터를 새 탭에서 조회",
             F2: "선택한 셀 편집",
+            "⇧↵": "표에서 비교 기준 지정 · 기준 행과 비교",
             "⇧ ⌘ L": "SQL 문장 선택",
             "⇧ ⌘ C": "열 이름 포함 복사",
             "⌘ B": "사이드바",

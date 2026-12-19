@@ -179,7 +179,11 @@ export function Inspector({
         </IconBtn>
         <span className="spacer" />
         {compare && (
-          <IconBtn title={compare.label} onClick={compare.run}>
+          <IconBtn
+            title={shortcut(compare.label + " (표에서 ⇧↵)")}
+            aria-label={compare.label}
+            onClick={compare.run}
+          >
             <GitCompareArrows />
           </IconBtn>
         )}

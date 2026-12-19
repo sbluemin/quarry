@@ -193,6 +193,44 @@ test("행 비교 · MongoDB에서 선택한 경로만 JSON으로 복사하고 �
   expect(seen).toHaveLength(n);
 });
 
+test("행 비교 · 키보드만으로 기준 지정, 일치 필드 선택과 복사, 표 복귀", async ({
+  page,
+  bridge,
+}) => {
+  const { seen, grid, dialog, open } = await ready(page, bridge);
+  const key = (key) => page.keyboard.press(key);
+  await open("Local MariaDB");
+  await cell(grid, "Q-10012").click();
+  await key("Shift+ArrowDown");
+  await key("Shift+Enter");
+  await expect(button(page, "비교 기준 해제")).toHaveCount(0);
+  await key("Escape");
+  await cell(grid, "Q-10012").click();
+  await key("Shift+Enter");
+  await open("Local SQL Server");
+  await cell(grid, "Q-10013").click();
+  const n = seen.length;
+  await key("Shift+Enter");
+  const search = dialog.getByRole("textbox");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("total");
+  await key("Enter");
+  await expect(button(dialog, "선택 1개 JSON 복사")).toBeEnabled();
+  await key("ControlOrMeta+Shift+c");
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(window.copied)))
+    .toEqual([{ field: "total_krw", baseline: 226500, current: 12000 }]);
+  await key("Enter");
+  await expect(dialog.locator("tbody input:checked")).toHaveCount(0);
+  await key("Escape");
+  await expect(search).toHaveValue("");
+  await key("Escape");
+  await expect(grid).toBeFocused();
+  await key("ArrowUp");
+  await expect(grid.locator(".current-cell")).toHaveText("Q-10012");
+  expect(seen).toHaveLength(n);
+});
+
 test("행 비교 · 서로 다른 주문 필드명은 자동으로 합치지 않고 양쪽 값을 찾는다", async ({
   page,
   bridge,

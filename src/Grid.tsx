@@ -983,9 +983,11 @@ export const Grid = memo(function Grid({
       reveal({ row, col });
       return;
     }
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (!e.repeat) inspect(true);
+      if (e.repeat) return;
+      if (e.shiftKey && !mod && !e.altKey) compare?.run();
+      else inspect(true);
       return;
     }
     if (e.shiftKey && e.key === "F10") {
@@ -1495,9 +1497,14 @@ export const Grid = memo(function Grid({
                   <PanelRight size={14} />행 상세 보기
                 </button>
                 {compare && (
-                  <button role="menuitem" onClick={compare.run}>
+                  <button
+                    role="menuitem"
+                    aria-keyshortcuts="Shift+Enter"
+                    onClick={compare.run}
+                  >
                     <GitCompareArrows size={14} />
                     {compare.label}
+                    <kbd aria-hidden="true">{shortcut("⇧↵")}</kbd>
                   </button>
                 )}
                 {edit && (

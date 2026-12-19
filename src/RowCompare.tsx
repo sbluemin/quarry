@@ -6,6 +6,8 @@ import {
   compareRows,
   compareText,
   rawValue,
+  visibleFields,
+  type ComparisonScope,
   type ComparedValue,
   type Snapshot,
 } from "./rowSnapshot";
@@ -78,7 +80,6 @@ function Value({
   );
 }
 
-type Scope = "all" | "different" | "single";
 const labels = { all: "전체", different: "값 다름", single: "한쪽에만" };
 
 export function RowCompare({
@@ -98,7 +99,7 @@ export function RowCompare({
     different: fields.filter((f) => f.state === "different").length,
     single: fields.filter((f) => f.state === "single").length,
   };
-  const [scope, setScope] = useState<Scope>(
+  const [scope, setScope] = useState<ComparisonScope>(
     counts.different ? "different" : counts.single ? "single" : "all",
   );
   const [term, setTerm] = useState("");
@@ -106,12 +107,11 @@ export function RowCompare({
   const input = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   // Search both sides, including fields hidden by the initial difference view.
-  const [narrow, setNarrow] = useState<Scope>("all");
+  const [narrow, setNarrow] = useState<ComparisonScope>("all");
   const active = query ? narrow : scope;
-  const visible = fields.filter(
-    ({ name, a, b, state }) =>
-      (active === "all" || state === active) &&
-      (!query || [name, a, b].some((s) => s.toLowerCase().includes(query))),
+  const visible = useMemo(
+    () => visibleFields(fields, active, query),
+    [fields, active, query],
   );
   const [receipt, setReceipt] = useState<{ text: string }>();
   const notify = (text: string) => setReceipt({ text });
@@ -171,6 +171,8 @@ export function RowCompare({
           <span className="spacer" />
           {query ? (
             <span role="status">{visible.length}개 일치</span>
+          ) : active === "different" && fields.some((f) => f.paths) ? (
+            <span role="status">변경 경로 {visible.length}곳</span>
           ) : !counts.different && !counts.single ? (
             <span role="status">모든 필드가 같습니다</span>
           ) : (

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { asGrid, type GridData } from "./core";
-import { captureRow, changedPart, compareRows, rawValue } from "./rowSnapshot";
+import {
+  captureRow,
+  changedPart,
+  compareRows,
+  rawValue,
+  visibleFields,
+} from "./rowSnapshot";
 
 function snapshot(data: GridData, row = 0) {
   return captureRow(
@@ -18,6 +24,54 @@ function snapshot(data: GridData, row = 0) {
   );
 }
 describe("row comparison", () => {
+  it("locates a changed quantity and keeps dotted keys and extended BSON atomic", () => {
+    const doc = (quantity: number) => ({
+      items: [{ quantity }],
+      "items[0].quantity": quantity + 1,
+      cost: { $numberDecimal: quantity + ".0000" },
+      buyer: { city: "서울", ...(quantity === 2 ? {} : { name: null }) },
+    });
+    const data = asGrid(
+      { columns: [], rows: [], documents: [doc(2), doc(5)] },
+      true,
+    );
+    const fields = compareRows(snapshot(data), snapshot(data, 1));
+    const changes = visibleFields(fields, "different", "");
+    expect(changes.map((f) => f.name)).toEqual([
+      "items[0].quantity",
+      '["items[0].quantity"]',
+      "cost",
+      "buyer.name",
+    ]);
+    expect(changes[0].right?.value).toBe(5);
+    expect(changes[2].left?.value).toEqual({ $numberDecimal: "2.0000" });
+    expect([changes[3].left, changes[3].right?.value]).toEqual([
+      undefined,
+      null,
+    ]);
+    expect(visibleFields(fields, "all", "")[0].left?.value).toEqual(
+      doc(2).items,
+    );
+    expect(visibleFields(fields, "all", "서울").map((f) => f.name)).toEqual([
+      "buyer",
+    ]);
+  });
+  it("keeps a changed length and a large diff whole instead of suggesting an incomplete set of paths", () => {
+    const data = asGrid(
+      {
+        columns: [],
+        rows: [],
+        documents: [
+          { items: [1], prices: Array(201).fill(1) },
+          { items: [2, 1], prices: Array(201).fill(2) },
+        ],
+      },
+      true,
+    );
+    const fields = compareRows(snapshot(data), snapshot(data, 1));
+    expect(fields.every((f) => !f.paths && f.state === "different")).toBe(true);
+    expect(fields[1].right?.value).toEqual(Array(201).fill(2));
+  });
   it("pairs exact result names independently of column order and retains SQL duplicates", () => {
     const sql = asGrid(
       {

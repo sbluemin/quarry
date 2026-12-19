@@ -10,7 +10,7 @@ type Entry = {
   wholeArray?: boolean;
 };
 
-function label(path: Path) {
+export function documentPath(path: Path) {
   // Keep a literal dotted field distinct from a nested path.
   return (
     path
@@ -82,10 +82,15 @@ function aligned(original: unknown[], server: unknown[], draft: unknown[]) {
 
 // Preview positional changes. EJSON wrappers, ambiguous arrays and
 // changes of type remain single values during conflict resolution.
-export function documentChanges(before: Doc, after: Doc, draft?: Doc): Entry[] {
+export function documentChanges(
+  before: Doc,
+  after: Doc,
+  draft?: Doc,
+  limit = Infinity,
+): Entry[] {
   const changes: Entry[] = [];
   function visit(path: Path, a: unknown, b: unknown, mine?: unknown) {
-    if (a === b) return;
+    if (a === b || changes.length >= limit) return;
     if (record(a) && record(b) && (!draft || record(mine))) {
       const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
       const atomic =
@@ -129,7 +134,7 @@ export function documentChanges(before: Doc, after: Doc, draft?: Doc): Entry[] {
       to = pretty(b);
     if (from !== to)
       changes.push({
-        name: label(path),
+        name: documentPath(path),
         path,
         before: from,
         after: to,

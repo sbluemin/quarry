@@ -1,4 +1,5 @@
 import { exactNumber, type Engine, type GridData } from "./core";
+import { documentChanges, documentPath } from "./documentChanges";
 
 export type RowOrigin = {
   tab: string;
@@ -110,6 +111,53 @@ function equal(left: ComparedValue, right: ComparedValue) {
   return false;
 }
 
+function pair(name: string, left?: ComparedValue, right?: ComparedValue) {
+  const state =
+    !left || !right ? "single" : equal(left, right) ? "same" : "different";
+  const a = compareText(left, right),
+    b = compareText(right, left);
+  const change =
+    state === "different" && left?.value != null && right?.value != null
+      ? changedPart(a, b)
+      : undefined;
+  return { name, left, right, a, b, change, state } as const;
+}
+
+function atPath(
+  value: unknown,
+  path: (string | number)[],
+): ComparedValue | undefined {
+  for (const key of path) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key))
+      return;
+    value = (value as Record<string | number, unknown>)[key];
+  }
+  return { value, kind: typeof value, numeric: typeof value === "number" };
+}
+
+// BSON values, order-only changes and arrays of different lengths remain
+// whole. If expansion is too costly, show the complete field, never a
+// partial list of differences.
+const pathLimit = 200;
+function changedPaths(name: string, a: unknown, b: unknown) {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return;
+  const changes = documentChanges(
+    { [name]: a },
+    { [name]: b },
+    undefined,
+    pathLimit + 1,
+  );
+  if (
+    !changes.length ||
+    changes.length > pathLimit ||
+    changes[0].path.length < 2
+  )
+    return;
+  return changes.map(({ name, path }) =>
+    pair(name, atPath(a, path.slice(1)), atPath(b, path.slice(1))),
+  );
+}
+
 export function compareRows(base: Snapshot, other: Snapshot) {
   // asGrid already assigned unique names to duplicate SQL result columns.
   // Use the same names as the table and JSON export, independent of order.
@@ -117,14 +165,39 @@ export function compareRows(base: Snapshot, other: Snapshot) {
   return Array.from(names, (name) => {
     const left = base.fields.get(name);
     const right = other.fields.get(name);
-    const state =
-      !left || !right ? "single" : equal(left, right) ? "same" : "different";
-    const a = compareText(left, right),
-      b = compareText(right, left);
-    const change =
-      state === "different" && left?.value != null && right?.value != null
-        ? changedPart(a, b)
+    const field = pair(name, left, right);
+    const paths =
+      field.state === "different"
+        ? changedPaths(name, left?.value, right?.value)
         : undefined;
-    return { name, left, right, a, b, change, state } as const;
+    return { ...field, paths };
   });
+}
+
+export type ComparisonScope = "all" | "different" | "single";
+export function visibleFields(
+  fields: ReturnType<typeof compareRows>,
+  scope: ComparisonScope,
+  query: string,
+) {
+  const matches = ({ name, a, b }: ReturnType<typeof pair>) =>
+    !query || [name, a, b].some((s) => s.toLowerCase().includes(query));
+  const visible: ReturnType<typeof pair>[] = [];
+  for (const field of fields) {
+    if (scope !== "all" && field.state !== scope) continue;
+    if (field.paths && (query || scope === "different")) {
+      const hits = field.paths.filter(matches);
+      if (hits.length) {
+        visible.push(...hits);
+        continue;
+      }
+    }
+    if (matches(field))
+      visible.push(
+        /[.\[\]]/.test(field.name)
+          ? { ...field, name: documentPath([field.name]) }
+          : field,
+      );
+  }
+  return visible;
 }

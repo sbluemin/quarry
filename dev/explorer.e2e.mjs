@@ -52,6 +52,11 @@ test("탐색기 · 로컬 검색, 방향키 탐색, 접어 둔 소스에서 테�
   await expect(source).toHaveAttribute("aria-expanded", "false");
   await search.fill("mysql orders");
   await expect(options).toHaveCount(1);
+  const before = reads.length;
+  await search.fill(mysql.database + ".orders");
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText("orders");
+  expect(reads).toHaveLength(before);
   if (process.env.QUARRY_SNAPSHOTS)
     await page.screenshot({ path: "/tmp/quarry-explorer.png" });
   await search.press("Enter");

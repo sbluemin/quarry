@@ -138,7 +138,12 @@ function findMatches(
       const section = pin ?? owner;
       if (section) detail += " · " + section;
       const lower = name.toLowerCase();
-      const qualified = object?.schema === "dbo" ? "dbo." + lower : lower;
+      let qualified = object?.schema === "dbo" ? "dbo." + lower : lower;
+      if (object && db && (p.engine === "mysql" || p.engine === "mariadb")) {
+        const prefix = db.toLowerCase() + ".";
+        if (terms.some((term) => term.startsWith(prefix)))
+          qualified = prefix + lower;
+      }
       // A connection name on its own should not list all of its children.
       if (
         db &&

@@ -860,6 +860,14 @@ export const Grid = memo(function Grid({
       ),
     );
   }
+  function selectRows(row: number, anchorRow = row) {
+    // Keep explicit row selection distinct from focus even with one column.
+    select({
+      row,
+      col: 0,
+      anchor: { row: anchorRow, col: columns.length - 1 },
+    });
+  }
   function selectColumn(col: number) {
     scroller.current?.focus({ preventScroll: true });
     // This is an explicit column selection, including on a one-row last
@@ -892,9 +900,12 @@ export const Grid = memo(function Grid({
     const root = scroller.current!;
     const from =
       e.shiftKey && selection ? (selection.anchor ?? selection) : point;
-    const anchor = wholeRow ? { row: from.row, col: columns.length - 1 } : from;
+    function selectTo(next: Point) {
+      if (wholeRow) selectRows(next.row, from.row);
+      else select(extend(next, from));
+    }
     root.focus({ preventScroll: true });
-    select(extend(point, anchor));
+    selectTo(point);
     endDrag.current();
     if (e.pointerType === "touch") return;
     let last = point;
@@ -918,7 +929,7 @@ export const Grid = memo(function Grid({
           col: wholeRow ? 0 : Number(el.dataset.gridCol),
         };
         if (next.row !== last.row || next.col !== last.col) {
-          select(extend(next, anchor));
+          selectTo(next);
           last = next;
         }
       }
@@ -980,7 +991,7 @@ export const Grid = memo(function Grid({
     }
     if (e.key === " " && e.shiftKey) {
       e.preventDefault();
-      select(extend({ row, col: 0 }, { row, col: columns.length - 1 }));
+      selectRows(row);
       return;
     }
     if (e.key === "Escape" && selection.anchor) {
@@ -1045,9 +1056,12 @@ export const Grid = memo(function Grid({
     e.preventDefault();
     next.row = Math.min(rows.length - 1, Math.max(0, next.row));
     next.col = Math.min(columns.length - 1, Math.max(0, next.col));
-    select(
-      extend(next, e.shiftKey ? (selection.anchor ?? selection) : undefined),
-    );
+    // A blocked Shift move must keep an explicit one-cell column selection.
+    if (!e.shiftKey || next.row !== row || next.col !== col) {
+      select(
+        extend(next, e.shiftKey ? (selection.anchor ?? selection) : undefined),
+      );
+    }
     reveal(next);
   }
 
@@ -1232,13 +1246,7 @@ export const Grid = memo(function Grid({
                 role="rowheader"
                 onPointerDown={(e) => begin(e, { row: r, col: 0 }, true)}
                 onClick={(e) => {
-                  if (!e.detail)
-                    select(
-                      extend(
-                        { row: r, col: 0 },
-                        { row: r, col: columns.length - 1 },
-                      ),
-                    );
+                  if (!e.detail) selectRows(r);
                 }}
               >
                 {start + r + 1}

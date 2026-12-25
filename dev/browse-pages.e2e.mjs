@@ -564,6 +564,41 @@ test("Redis 정렬 집합 · 처음부터 점수순, 한 번에 반전하고 현
   );
 });
 
+for (const method of ["Shift+Space", "행 번호 클릭"]) {
+  test(`한 열의 명시적 행 선택 · ${method} 후 해당 주문만 내보낸다`, async ({
+    page,
+    bridge,
+  }) => {
+    const { work } = await openOrders(page, bridge);
+    await button(work, "콘솔 열기").click();
+    const editor = work.getByLabel("쿼리 편집기");
+    await editor.press("ControlOrMeta+a");
+    await page.keyboard.insertText(
+      "SELECT order_no FROM orders WHERE id BETWEEN 254 AND 256 ORDER BY id",
+    );
+    await editor.press("ControlOrMeta+Enter");
+    const grid = work.getByRole("grid");
+    await cell(grid, "Q-10255").click();
+    const dialog = page.getByRole("dialog");
+    async function exportJson() {
+      await button(work, "결과 내보내기").click();
+      await button(dialog, "JSON 저장").click();
+      await expect(dialog).toHaveCount(0);
+      return JSON.parse(bridge.exports.at(-1).data);
+    }
+
+    const orders = ["Q-10254", "Q-10255", "Q-10256"].map((order_no) => ({
+      order_no,
+    }));
+    expect(await exportJson()).toEqual(orders);
+    if (method === "Shift+Space") await grid.press("Shift+Space");
+    else await grid.getByRole("rowheader", { name: "2", exact: true }).click();
+    expect(await exportJson()).toEqual([orders[1]]);
+    await grid.press("Escape");
+    expect(await exportJson()).toEqual(orders);
+  });
+}
+
 test("한 행의 명시적 열 선택은 한 셀만 내보내고 단순 포커스와 구별", async ({
   page,
   bridge,
@@ -582,7 +617,12 @@ test("한 행의 명시적 열 선택은 한 셀만 내보내고 단순 포커�
     .getByRole("columnheader", { name: "order_no", exact: true })
     .click({ button: "right" });
   await page.getByRole("menuitem", { name: "이 열 선택", exact: true }).click();
-  for (const format of ["CSV", "JSON"]) {
+  const grid = work.getByRole("grid");
+  for (const [format, key] of [
+    ["CSV", "Shift+ArrowDown"],
+    ["JSON", "Shift+ArrowUp"],
+  ]) {
+    await grid.press(key);
     await button(work, "내보내기").click();
     await expect(scope).toHaveValue("cells");
     await expect(scope.locator("option:checked")).toHaveText(
@@ -593,6 +633,9 @@ test("한 행의 명시적 열 선택은 한 셀만 내보내고 단순 포커�
   }
   expect(bridge.exports[0].data).toBe('\ufeff"order_no"\r\n"Q-10256"');
   expect(JSON.parse(bridge.exports[1].data)).toEqual([{ order_no: "Q-10256" }]);
+  await grid.press("Escape");
+  await button(work, "내보내기").click();
+  await expect(scope).toHaveValue("page");
 });
 
 test("다른 탭에서 응답을 받아도 이동할 행이 보이고 키보드가 이어짐", async ({

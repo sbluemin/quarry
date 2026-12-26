@@ -1980,6 +1980,7 @@ export function Workspace(props: Props) {
             onKeyDownCapture={(e) => {
               if (
                 e.key !== "Enter" ||
+                (e.target as HTMLElement).closest(".filter-history") ||
                 !e.altKey ||
                 e.metaKey ||
                 e.ctrlKey ||
@@ -2002,6 +2003,18 @@ export function Workspace(props: Props) {
                   item.order === order ? item.pages.at(-1)!.offset : 0
                 }
                 choose={visit}
+                edit={(item) => {
+                  setDraft(item.filter);
+                  setResumeFocus("filter");
+                }}
+                compare={(item) =>
+                  props.openRelated(t, {
+                    filter: item.filter,
+                    sort,
+                    desc,
+                    limit,
+                  })
+                }
               />
             ) : (
               <Filter size={14} />
@@ -2100,7 +2113,7 @@ export function Workspace(props: Props) {
         <PageFind
           data={data}
           thousands={describe ? noFormats : thousands}
-          activeRow={sel?.row ?? 0}
+          selection={sel}
           entries={view === "json" ? json().entries : undefined}
           pending={!!job}
           close={closeFind}

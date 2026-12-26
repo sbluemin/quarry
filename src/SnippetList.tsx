@@ -13,6 +13,8 @@ import { shortcut } from "./platform";
 import { snippetHit, snippetPreview, type TextHit } from "./SearchPreview";
 import { aroundDifference, queryDifferences } from "./queryHistory";
 import { copy, type Profile, type Snippet, type Tab } from "./core";
+import "./snippet-scope.css";
+
 function timestamp(ms: number) {
   const d = new Date(ms);
   return d.toLocaleDateString() === new Date().toLocaleDateString()
@@ -61,6 +63,7 @@ export function SnippetList({
   open: (s: Snippet, hit?: TextHit) => void;
   update: (s: Snippet[], restore?: ReadonlyMap<string, string>) => boolean;
 }) {
+  const [scope, setScope] = useState("전체");
   const [q, setQ] = useState("");
   const [deleting, setDeleting] = useState<Snippet[]>();
   const [undo, setUndo] = useState<{
@@ -71,7 +74,8 @@ export function SnippetList({
   const focusAfterChange = useRef<number | undefined>(undefined);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const searching = !!q.trim();
+  const scoped = scope !== "전체";
+  const searching = scoped || !!q.trim();
   const kind = history ? "실행 기록" : "저장한 쿼리";
   // Saves can replace an existing item. History only appends to the front,
   // so a later execution can safely coexist with an undo in this panel.
@@ -113,6 +117,13 @@ export function SnippetList({
   const filtered = entries.filter((s) => {
     const p = profile(s.id);
     if (!p) return false;
+    if (
+      scoped &&
+      (history
+        ? (s.issue?.status ?? "성공") !== scope
+        : !pending.has(s.bookmarkId))
+    )
+      return false;
     if (!terms[0]) return true;
     const body = [
       s.label,
@@ -167,6 +178,23 @@ export function SnippetList({
         <h2>{history ? "실행 기록" : "저장한 쿼리"}</h2>
         <small className="snippet-count">{filtered.length}</small>
         <span className="spacer" />
+        <select
+          className="snippet-scope"
+          aria-label={history ? "실행 결과" : "저장본 범위"}
+          value={scope}
+          onChange={(e) => setScope(e.target.value)}
+        >
+          <option>전체</option>
+          {history ? (
+            <>
+              <option>성공</option>
+              <option>실패</option>
+              <option>대기 취소</option>
+            </>
+          ) : (
+            <option>수정 중</option>
+          )}
+        </select>
         <IconBtn
           title={searching ? "검색 결과 삭제" : "모두 삭제"}
           disabled={!filtered.length}
@@ -205,13 +233,13 @@ export function SnippetList({
           <div className="snippet-empty">
             {history ? <History size={22} /> : <Bookmark size={22} />}
             <strong>
-              {q
+              {searching
                 ? "검색 결과가 없습니다"
                 : history
                   ? "아직 실행한 쿼리가 없습니다"
                   : "저장한 쿼리가 없습니다"}
             </strong>
-            {!q && (
+            {!searching && (
               <p>
                 {history
                   ? "이 세션에서 실행한 쿼리를 여기서 다시 열 수 있습니다."
@@ -294,6 +322,16 @@ export function SnippetList({
                   )}
                 </span>
               </button>
+              {s.issue?.status === "실패" && (
+                <button
+                  className="plain copy-issue"
+                  title="오류 원문 복사"
+                  aria-label="오류 원문 복사"
+                  onClick={() => copy(s.issue!.message, notify, "오류 복사됨")}
+                >
+                  오류 복사
+                </button>
+              )}
               <IconBtn
                 className="copy-snippet"
                 title="쿼리 복사"
@@ -366,7 +404,9 @@ export function SnippetList({
               <>‘{deleting[0].label}’을 이 기기에서 삭제할까요?</>
             ) : searching ? (
               <>
-                ‘{q.trim()}’ 검색 결과 {deleting.length}개만 삭제할까요?
+                {scoped && scope + " · "}
+                {q.trim() && "‘" + q.trim() + "’ "}검색 결과 {deleting.length}
+                개만 삭제할까요?
               </>
             ) : (
               <>

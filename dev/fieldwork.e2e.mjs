@@ -418,7 +418,7 @@ test("최근 필터에서 성공한 조건만 선택하며 원래의 마지막 �
   await button(w, "이전 조건 복원").click();
   await history.click();
   const menu = w.getByRole("menu", { name: "최근 필터" });
-  await expect(menu.getByRole("menuitem")).toHaveCount(1);
+  await expect(menu.locator(".recent-filter-row")).toHaveCount(1);
   await expect(menu).toContainText("201행부터");
   await page.keyboard.press("Enter");
   await expect(w.locator(".current-cell")).toHaveText("Q-10256");
@@ -428,7 +428,9 @@ test("최근 필터에서 성공한 조건만 선택하며 원래의 마지막 �
   await expect(history).toBeDisabled();
   await page.keyboard.press("Escape");
   await history.click();
-  await expect(menu.getByRole("menuitem")).toHaveText("id = 12");
+  await expect(
+    menu.getByRole("menuitem", { name: "id = 12", exact: true }),
+  ).toHaveText("id = 12");
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(history).toBeFocused();

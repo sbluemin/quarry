@@ -1,0 +1,15 @@
+.jsonview .json-entry {
+  position: relative;
+}
+/* Keep row labels outside the selected and copied JSON text. */
+.jsonview .json-entry::before {
+  content: attr(data-number);
+  position: absolute;
+  right: calc(100% + 1ch);
+  color: var(--muted);
+  user-select: none;
+}
+.jsonview .json-entry[aria-current="true"]::before {
+  color: var(--ink);
+  font-weight: 600;
+}

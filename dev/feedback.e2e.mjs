@@ -656,3 +656,40 @@ test("빠른 비교 조회도 표로 포커스를 넘기고 느린 결과는 탐
   await expect(search).toBeFocused();
   await expect(search).toHaveValue("Maria");
 });
+
+test("최근 조건을 실행 없이 수정하거나 새 탭으로 열어 현재 결과를 유지한다", async ({
+  page,
+  bridge,
+}) => {
+  const calls = await setup(page, bridge);
+  const w = await orders(page);
+  await filter(page, "id = 12");
+  await expect(cell(w, "Q-10012")).toBeVisible();
+  await filter(page, "id = 42");
+  await cell(w, "Q-10042").click();
+  const start = calls.length;
+  await btn(w, "최근 필터").click();
+  await page.keyboard.press("ArrowRight");
+  await expect(menu(page, "id = 12 편집")).toBeFocused();
+  await page.keyboard.press("Enter");
+  const input = w.getByLabel("필터 조건");
+  await expect(input).toBeFocused();
+  await page.keyboard.type("3");
+  await expect(input).toHaveText("id = 123");
+  await expect(cell(w, "Q-10042")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveText("id = 42");
+  expect(calls.slice(start)).toEqual([]);
+  await btn(w, "최근 필터").click();
+  await menu(page, "id = 12 새 탭에서 조회").click();
+  await expect(cell(w, "Q-10012")).toBeVisible();
+  expect(calls.filter((c) => c.action === "browse").at(-1)).toMatchObject({
+    filter: "id = 12",
+    offset: 0,
+    database: "quarry_demo",
+    object: "orders",
+  });
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(w.locator(".current-cell")).toHaveText("Q-10042");
+  await expect(input).toHaveText("id = 42");
+});

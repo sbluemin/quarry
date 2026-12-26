@@ -10,7 +10,9 @@ import { Copy, LocateFixed } from "lucide-react";
 import { copy } from "./core";
 import { useResultScroll, type ResultPosition } from "./resultLayout";
 import type { TextHit } from "./SearchPreview";
+import { shortcut } from "./platform";
 import { singleRecord } from "./jsonSearch";
+import "./json-result.css";
 
 // The input is already serialized JSON. Tokenize the original text rather
 // than decoding it again, so escapes, field order and exact numbers survive.
@@ -90,27 +92,27 @@ export function JsonResult({
   const clicked = useRef<number | null>(null);
   const [visible, setVisible] = useState(() => new Set<number>([row ?? 0]));
   const count = entries.length.toLocaleString();
-  function jump() {
+  function jump(onlyIfHidden = false) {
     const view = root.current;
     const current = view?.querySelector<HTMLElement>('[aria-current="true"]');
     if (!view || !current || !bar.current) return;
-    view.scrollTop +=
-      current.getBoundingClientRect().top -
-      bar.current.getBoundingClientRect().bottom;
+    const mark = current.querySelector("mark");
+    const top = bar.current.getBoundingClientRect().bottom;
+    const height = view.getBoundingClientRect().bottom - top;
+    const rect = (mark ?? current).getBoundingClientRect();
+    if (
+      onlyIfHidden &&
+      (!mark || (rect.top >= top && rect.bottom <= top + height))
+    )
+      return;
+    view.scrollTop += rect.top - top - (mark ? height * 0.35 : 0);
   }
   useLayoutEffect(() => {
     if (row != null && clicked.current !== row) jump();
     clicked.current = null;
   }, [row, entries]);
   useLayoutEffect(() => {
-    const view = root.current;
-    const mark = view?.querySelector("mark");
-    if (!match || !view || !mark || !bar.current) return;
-    const top = bar.current.getBoundingClientRect().bottom;
-    const rect = mark.getBoundingClientRect();
-    const bottom = view.getBoundingClientRect().bottom;
-    if (rect.top < top || rect.bottom > bottom)
-      view.scrollTop += rect.top - top - (bottom - top) * 0.35;
+    if (match) jump(true);
   }, [match]);
   useLayoutEffect(() => {
     // All records remain selectable and searchable. Only render syntax
@@ -142,7 +144,19 @@ export function JsonResult({
         {row != null && (
           <>
             <span aria-hidden="true">·</span>
-            <button className="plain" title="선택한 행으로 이동" onClick={jump}>
+            <button
+              className="plain"
+              title={
+                match?.match
+                  ? "현재 일치 위치로 이동"
+                  : select
+                    ? shortcut(
+                        "선택한 행으로 이동 · 이전·다음 행 선택 (⌥↑ · ⌥↓)",
+                      )
+                    : "선택한 행으로 이동"
+              }
+              onClick={() => jump()}
+            >
               <LocateFixed size={13} />
               {(row + offset + 1).toLocaleString()}행
             </button>
@@ -168,12 +182,44 @@ export function JsonResult({
           현재 페이지 복사
         </button>
       </header>
-      <pre className="query-preview" data-format="json" tabIndex={0}>
+      <pre
+        className="query-preview"
+        data-format="json"
+        tabIndex={0}
+        style={{
+          paddingInlineStart:
+            (offset + entries.length).toLocaleString().length + 3 + "ch",
+        }}
+        aria-keyshortcuts={select ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+        onKeyDown={(e) => {
+          if (
+            !select ||
+            !entries.length ||
+            !e.altKey ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.shiftKey ||
+            e.nativeEvent.isComposing ||
+            (e.key !== "ArrowUp" && e.key !== "ArrowDown")
+          )
+            return;
+          e.preventDefault();
+          const down = e.key === "ArrowDown";
+          const next =
+            row == null
+              ? down
+                ? 0
+                : entries.length - 1
+              : row + (down ? 1 : -1);
+          if (next >= 0 && next < entries.length) select(next);
+        }}
+      >
         {entries.length ? "[\n" : "["}
         {entries.map((record, index) => (
           <span
             key={index}
             data-row={index}
+            data-number={(offset + index + 1).toLocaleString()}
             aria-current={row === index ? "true" : undefined}
             className="json-entry"
             onClick={() => {

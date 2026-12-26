@@ -9,15 +9,17 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { display, type GridData } from "./core";
+import { columnLabel, display, type GridData } from "./core";
 import { grouped, groupedHit, numeric } from "./grid-summary";
 import { IconBtn, ValueSearchInput } from "./ui";
 import type { Selection } from "./Grid";
-import { jsonMatches } from "./jsonSearch";
+import { bounds } from "./resultState";
+import { jsonMatches, literalSearch } from "./jsonSearch";
+import "./page-find.css";
 
 export function PageFind({
   data,
-  activeRow,
+  selection,
   thousands,
   entries,
   pending,
@@ -25,7 +27,7 @@ export function PageFind({
   close,
 }: {
   data: GridData;
-  activeRow: number;
+  selection?: Selection;
   thousands: readonly string[];
   entries?: string[];
   pending: boolean;
@@ -46,67 +48,76 @@ export function PageFind({
   const [exact, setExact] = useState(false);
   const [headers, setHeaders] = useState(false);
   const byColumn = headers && !entries;
-  const query = sensitive ? text : text.toLowerCase();
-  const searching = !!query && !entries && !byColumn;
-  // Cache only while searching this page. Stringifying every nested document
-  // on every keypress makes a large MongoDB page noticeably slower to edit.
+  // Freeze the chosen names before navigation replaces the grid selection.
+  // Document pages may reorder or omit fields. Never widen to unrelated ones.
+  const [scope, setScope] = useState<string[]>();
+  const range = selection && bounds(selection);
+  const scoped = !entries && !byColumn ? scope : undefined;
+  const indices = useMemo(() => {
+    const names = scoped && new Set(scoped);
+    return data.columns.flatMap(({ name }, i) =>
+      !names || names.has(name) ? [i] : [],
+    );
+  }, [data.columns, scoped]);
+  const searching = !!text && !entries && !byColumn;
+  // Only stringify the requested columns, once per page and scope.
   const values = useMemo(() => {
     if (!searching) return [];
-    return data.rows.map((row) =>
-      row.map((value) => {
-        const cell = display(value);
-        return sensitive ? cell : cell.toLowerCase();
-      }),
-    );
-  }, [data, sensitive, searching]);
+    return data.rows.map((row) => indices.map((c) => display(row[c])));
+  }, [data, indices, searching]);
   const formatted = useMemo(() => {
     const visible = new Map<number, string[]>();
     if (values.length && thousands.length)
-      data.columns.forEach((column, c) => {
+      indices.forEach((c, i) => {
+        const column = data.columns[c];
         if (!numeric(column.kind) || !thousands.includes(column.name)) return;
         visible.set(
-          c,
+          i,
           values.map((row, r) =>
             data.documentMode && typeof data.rows[r][c] === "string"
-              ? row[c]
-              : grouped(row[c]),
+              ? row[i]
+              : grouped(row[i]),
           ),
         );
       });
     return visible;
-  }, [values, data, thousands]);
+  }, [values, data, indices, thousands]);
+  // Match on source strings. Lowercasing can change UTF-16 offsets (e.g. İ).
+  const find = useMemo(
+    () => (entries ? undefined : literalSearch(text, sensitive)),
+    [entries, text, sensitive],
+  );
   const matches = useMemo(() => {
     const hits: number[] = [];
-    if (byColumn && query && data.rows.length) {
+    if (!find || !data.rows.length) return hits;
+    const matchesText = (value: string) =>
+      (!exact || value.length === text.length) && !!find(value);
+    if (byColumn) {
       data.columns.forEach(({ name }, col) => {
-        const label = sensitive ? name : name.toLowerCase();
-        if (exact ? label === query : label.includes(query)) hits.push(col);
+        if (matchesText(name)) hits.push(col);
       });
       return hits;
     }
-    // A cell is one match even when both representations contain the term.
-    const withSeparators = query.includes(",") && formatted.size;
+    // Count a cell only once, even when both representations match.
+    const withSeparators = text.includes(",") && formatted.size;
     values.forEach((row, r) =>
-      row.forEach((cell, c) => {
-        const shown = withSeparators ? formatted.get(c)?.[r] : undefined;
-        if (
-          exact
-            ? cell === query || shown === query
-            : cell.includes(query) || shown?.includes(query)
-        )
-          hits.push(r * data.columns.length + c);
+      row.forEach((cell, i) => {
+        const shown = withSeparators ? formatted.get(i)?.[r] : undefined;
+        if (matchesText(cell) || (shown !== undefined && matchesText(shown)))
+          hits.push(r * indices.length + i);
       }),
     );
     return hits;
   }, [
     values,
     formatted,
+    indices,
     data.columns,
     data.rows.length,
-    query,
+    text,
     exact,
     byColumn,
-    sensitive,
+    find,
   ]);
   const documents = useMemo(
     () => entries && jsonMatches(entries, text, sensitive),
@@ -119,21 +130,26 @@ export function PageFind({
   }, []);
   useLayoutEffect(() => {
     if (documents) return onMatch(documents.at(current), !!text);
-    const cell = matches[current],
-      cols = data.columns.length;
+    const cell = matches[current];
     if (cell == null) return onMatch(undefined);
     if (byColumn)
       return onMatch({
-        row: Math.min(activeRow, data.rows.length - 1),
+        row: Math.min(selection?.row ?? 0, data.rows.length - 1),
         col: cell,
       });
-    const row = Math.floor(cell / cols),
-      col = cell % cols;
-    const raw = values[row][col];
+    const row = Math.floor(cell / indices.length);
+    const i = cell % indices.length;
+    const raw = values[row][i];
+    const shown = formatted.get(i)?.[row] ?? raw;
+    const hit = find?.(raw);
     onMatch({
       row,
-      col,
-      match: groupedHit(raw, formatted.get(col)?.[row] ?? raw, query),
+      col: indices[i],
+      match:
+        shown === raw
+          ? hit
+          : (find?.(shown) ??
+            (hit && groupedHit(raw, shown, raw.slice(hit.start, hit.end)))),
     });
   }, [matches, documents, current, seq]);
   function step(by: number) {
@@ -141,6 +157,13 @@ export function PageFind({
     setIndex((current + n + by) % n);
     setSeq((prev) => prev + 1);
   }
+  const scopeLabel =
+    scoped &&
+    (scoped.length === 1
+      ? columnLabel(scoped[0])
+      : columnLabel(scoped[0]) +
+        " … " +
+        columnLabel(scoped[scoped.length - 1]));
   return (
     <div className="page-find" role="search">
       <Search size={15} />
@@ -171,6 +194,39 @@ export function PageFind({
           }
         }}
       />
+      {!entries && !byColumn && (
+        <button
+          className="plain find-columns find-scope"
+          aria-label={scopeLabel ? "선택 열만 · " + scopeLabel : "선택 열만"}
+          aria-pressed={!!scoped}
+          disabled={!scoped && !range}
+          title={
+            scoped
+              ? scoped.map(columnLabel).join(", ") + " · 전체 열로 전환"
+              : "표에서 선택한 열만 현재 페이지의 모든 행에서 찾기"
+          }
+          onClick={() => {
+            setScope(
+              !scoped && range
+                ? data.columns
+                    .slice(range.left, range.right + 1)
+                    .map((c) => c.name)
+                : undefined,
+            );
+            setIndex(0);
+            input.current?.focus();
+          }}
+        >
+          {scoped ? (
+            <>
+              <b className="ell">{scopeLabel}</b>
+              <X size={12} />
+            </>
+          ) : (
+            "선택 열만"
+          )}
+        </button>
+      )}
       {!entries && (
         <button
           className={"plain find-columns" + (byColumn ? " on" : "")}
@@ -216,9 +272,11 @@ export function PageFind({
           "불러오는 중…"
         ) : (
           <>
-            {byColumn
-              ? "전체 " + data.columns.length.toLocaleString() + "열"
-              : "현재 " + data.rows.length.toLocaleString() + "행"}
+            {scoped
+              ? indices.length.toLocaleString() + "열"
+              : byColumn
+                ? "전체 " + data.columns.length.toLocaleString() + "열"
+                : "현재 " + data.rows.length.toLocaleString() + "행"}
             {text &&
               (n
                 ? " · " +

@@ -575,10 +575,27 @@ export const Grid = memo(function Grid({
     setMenu(null);
     scroller.current?.focus({ preventScroll: true });
   }
+  function copyColumn(col: number, headers = false) {
+    if (!rows.length) return;
+    const column = rangeData(data, {
+      row: 0,
+      col,
+      anchor: { row: rows.length - 1, col },
+    });
+    void copy(
+      tsv(column, headers),
+      notify,
+      columnLabel(columns[col].name) +
+        " · " +
+        rows.length.toLocaleString() +
+        "행 복사됨",
+    );
+  }
   function copyShortcut(e: React.KeyboardEvent) {
     if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "c") return false;
     e.preventDefault();
-    copyCells(e.shiftKey);
+    if (header != null) copyColumn(header, e.shiftKey);
+    else copyCells(e.shiftKey);
     if (menu) closeMenu();
     return true;
   }
@@ -1374,6 +1391,16 @@ export const Grid = memo(function Grid({
                 onClick={() => selectColumn(header)}
               >
                 <Columns2 size={14} />이 열 선택
+              </button>
+              <button
+                role="menuitem"
+                disabled={!rows.length}
+                title="현재 페이지에서 이 열만 복사 · Shift를 누르면 열 이름 포함"
+                onClick={(e) => copyColumn(header, e.shiftKey)}
+              >
+                <Copy size={14} />이 열 복사
+                <span className="spacer" />
+                <kbd>{shortcut("⌘ C")}</kbd>
               </button>
               {formatAction}
               {columns.length > 1 &&

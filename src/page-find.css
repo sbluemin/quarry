@@ -1,0 +1,10 @@
+.page-find .find-scope {
+  max-width: min(18vw, 180px);
+  white-space: nowrap;
+}
+.page-find .find-scope b {
+  font-weight: 550;
+}
+.page-find .find-scope svg {
+  flex: none;
+}

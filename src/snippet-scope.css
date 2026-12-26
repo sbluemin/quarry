@@ -1,0 +1,21 @@
+.section-title .snippet-scope {
+  height: 25px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--text);
+}
+.snippet .copy-issue {
+  position: absolute;
+  bottom: 4px;
+  right: 5px;
+  font-size: 11px;
+  height: 22px;
+  padding: 0 4px;
+}
+.snippet:not(:hover, :focus-within) .copy-issue {
+  opacity: 0;
+  pointer-events: none;
+}
+.snippet:is(:hover, :focus-within):has(.copy-issue) .snippet-meta {
+  padding-right: 56px;
+}

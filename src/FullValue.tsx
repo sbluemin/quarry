@@ -1,5 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Copy, Search, X } from "lucide-react";
+import {
+  CaseSensitive,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Search,
+  X,
+} from "lucide-react";
 import { copy, display, pretty } from "./core";
 import { formatJson } from "./formatJson";
 import { Highlighted } from "./JsonResult";
@@ -71,7 +78,11 @@ export function FullValue({
   const [index, setIndex] = useState(0);
   const search = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLPreElement>(null);
-  const matches = useMemo(() => jsonMatches([text], term, false), [text, term]);
+  const [sensitive, setSensitive] = useState(false);
+  const matches = useMemo(
+    () => jsonMatches([text], term, sensitive),
+    [text, term, sensitive],
+  );
   const count = matches?.count ?? 0;
   const position = Math.min(index, Math.max(count - 1, 0));
   const hit = useMemo(
@@ -82,6 +93,20 @@ export function FullValue({
     if (count) setIndex((position + step + count) % count);
   };
   function openSearch() {
+    const selection = window.getSelection();
+    if (
+      selection &&
+      !selection.isCollapsed &&
+      content.current?.contains(selection.anchorNode) &&
+      content.current.contains(selection.focusNode)
+    ) {
+      const selected = selection.toString();
+      // A single-line input would silently strip newlines.
+      if (selected && !/[\r\n]/.test(selected)) {
+        setTerm(selected);
+        setIndex(0);
+      }
+    }
     setDifference(undefined);
     setFinding(true);
     search.current?.focus();
@@ -89,6 +114,7 @@ export function FullValue({
   }
   function closeSearch() {
     setFinding(false);
+    setSensitive(false);
     setTerm("");
     setIndex(0);
     content.current?.focus({ preventScroll: true });
@@ -126,6 +152,11 @@ export function FullValue({
             {name}
           </strong>
           <span className="spacer" />
+          {receipt && (
+            <span className="ell" role="status" title={receipt.text}>
+              {receipt.text}
+            </span>
+          )}
           <IconBtn
             title={shortcut("값에서 찾기 (⌘F)")}
             aria-pressed={finding}
@@ -152,10 +183,16 @@ export function FullValue({
           >
             줄 바꿈
           </button>
-          {receipt && (
-            <span className="ell" role="status" title={receipt.text}>
-              {receipt.text}
-            </span>
+          {format && formatted && formatted !== raw && (
+            <button
+              className="plain"
+              onClick={() =>
+                copy(formatted, (text) => setReceipt({ text }), "정렬본 복사됨")
+              }
+            >
+              <Copy size={14} />
+              정렬본 복사
+            </button>
           )}
           <button
             className="plain"
@@ -183,6 +220,17 @@ export function FullValue({
                 }
               }}
             />
+            <IconBtn
+              title="대소문자 구분"
+              aria-pressed={sensitive}
+              onClick={() => {
+                setSensitive(!sensitive);
+                setIndex(0);
+                search.current?.focus();
+              }}
+            >
+              <CaseSensitive />
+            </IconBtn>
             <span role="status">
               {term && (count ? position + 1 + " / " + count : "일치 없음")}
             </span>

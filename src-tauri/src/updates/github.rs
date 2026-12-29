@@ -165,8 +165,18 @@ pub(super) async fn download(
         .ok_or(Failure::Changed)?;
     let manifest = fetch(&client, &offer.url("latest.json"), MAX_MANIFEST, None).await?;
     let json = serde_json::from_slice(&manifest).map_err(|_| Failure::Invalid)?;
-    let update = app
-        .updater()
+    let builder = app.updater_builder();
+    // Bind NSIS to this installation even if another copy registered last.
+    // NSIS requires the unquoted /D argument last, including for spaces.
+    #[cfg(windows)]
+    let builder = {
+        let exe = std::env::current_exe().map_err(|_| Failure::Install)?;
+        let mut dest = std::ffi::OsString::from("/D=");
+        dest.push(exe.parent().ok_or(Failure::Install)?);
+        builder.installer_arg("/QUARRYMCP").installer_arg(dest)
+    };
+    let update = builder
+        .build()
         .map_err(|_| Failure::Unsupported)?
         .restore_update(json)
         .map_err(|_| Failure::Invalid)?

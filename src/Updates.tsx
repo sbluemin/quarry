@@ -33,7 +33,7 @@ function describe(error: unknown) {
     case "busy":
       return "변경 사항을 저장하고 실행 중인 작업이 끝나면 다시 시도해 주세요.";
     case "inUse":
-      return "다른 Quarry 창이나 실행 중인 Quarry MCP 서버를 닫고 다시 시도해 주세요.";
+      return "이 설치본을 다른 프로세스가 사용 중입니다. 다른 Quarry 창을 닫고 다시 시도해 주세요.";
     case "unsupported":
       return "설치된 Quarry에서 업데이트하거나 GitHub에서 직접 받아 주세요.";
     case "install":
@@ -137,7 +137,7 @@ function summary(
   const title = "Quarry " + offer.version + " 업데이트";
   if (dirty) return [title, "저장하지 않은 변경 사항을 먼저 정리해 주세요."];
   if (busy) return [title, "실행 중인 작업이 끝나면 업데이트할 수 있습니다."];
-  return [title, "현재 " + version + " · " + size];
+  return [title, "현재 " + version + " · " + size + " · 설치 시 이 앱의 MCP 연결이 모두 끊어집니다."];
 }
 
 export function UpdateDialog({

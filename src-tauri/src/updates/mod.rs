@@ -1,5 +1,6 @@
 //! The WebView can request a version, never a download URL, key or installer.
 mod github;
+pub(crate) mod mcp;
 #[cfg(windows)]
 mod windows;
 
@@ -19,7 +20,6 @@ pub(crate) enum Failure {
     Changed,
     Unsupported,
     Busy,
-    #[cfg(windows)]
     InUse,
     Cancelled,
     Install,
@@ -151,15 +151,15 @@ async fn apply(
     let jobs = app.state::<Jobs>();
     idle(&guard, &jobs)?;
     let (update, bytes) = github::download(app, version, &progress).await?;
-    #[cfg(windows)]
-    tauri::async_runtime::spawn_blocking(windows::ensure_unused)
-        .await
-        .map_err(|_| Failure::Install)??;
     idle(&guard, &jobs)?;
     updates.commit()?;
     progress
         .send(Progress::Installing)
         .map_err(|_| Failure::Cancelled)?;
+    let _gate = tauri::async_runtime::spawn_blocking(mcp::disconnect)
+        .await
+        .map_err(|_| Failure::Install)??;
+    idle(&guard, &jobs)?;
     tauri::async_runtime::spawn_blocking(move || update.install(bytes))
         .await
         .map_err(|_| Failure::Install)?

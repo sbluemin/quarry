@@ -38,7 +38,7 @@ try {
     Test-QuarryServer 1
     $original = (Get-FileHash -LiteralPath $App).Hash
 
-    # A client that started between preflight and replacement must survive.
+    # Without the app handoff flag, /UPDATE must still preserve every owner.
     $blocked = Start-QuarryUpdate
     if (!$blocked.WaitForExit(30000)) { throw 'Installer did not time out' }
     if ($blocked.ExitCode -eq 0) { throw 'Installer ignored a running server' }
@@ -56,6 +56,32 @@ try {
     if (!$update.WaitForExit(30000)) { throw 'Update timed out after the previous process exited' }
     if ($update.ExitCode -ne 0) { throw "Update failed with exit code $($update.ExitCode)" }
     Write-Host 'Installer waited for a clean exit and completed the update'
+
+    # Reconnect in the gap after app exit, before the NSIS hook starts.
+    $peers = @()
+    try {
+        foreach ($i in 1..3) {
+            $peer = [Diagnostics.Process]::Start($server.StartInfo)
+            $peers += $peer
+            $peer.StandardInput.WriteLine('{"jsonrpc":"2.0","id":4,"method":"ping"}')
+            $reply = $peer.StandardOutput.ReadLineAsync()
+            if (!$reply.Wait(10000) -or ($reply.Result | ConvertFrom-Json).id -ne 4) {
+                throw 'Reconnect did not establish an MCP session'
+            }
+        }
+        $handoff = Start-Process $Installer -ArgumentList "/S /UPDATE /QUARRYMCP /D=$dest" -PassThru
+        foreach ($peer in $peers) {
+            if (!$peer.WaitForExit(15000) -or $peer.ExitCode -ne 0) { throw 'MCP did not exit cooperatively' }
+        }
+        if (!$handoff.WaitForExit(30000) -or $handoff.ExitCode -ne 0) { throw 'MCP handoff failed' }
+        if (Test-Path -LiteralPath "$App.quarry-update") { throw 'Stale update signal' }
+        Write-Host 'NSIS drained three reconnected MCP servers and completed installation'
+    } finally {
+        foreach ($peer in $peers) {
+            if (!$peer.HasExited) { $peer.StandardInput.Close() }
+            $peer.Dispose()
+        }
+    }
 } finally {
     if ($started -and !$server.HasExited) { $server.StandardInput.Close() }
     $server.Dispose()

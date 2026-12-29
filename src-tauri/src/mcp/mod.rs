@@ -15,6 +15,7 @@ use std::{path::PathBuf, sync::Arc};
 use tokio::sync::Semaphore;
 
 pub fn run() -> Result<()> {
+    crate::updates::mcp::watch()?;
     // Windows resolves roaming AppData via a known folder, independently of HOME.
     // Give tests a separate profile directory without redirecting OS credentials.
     let mut args = std::env::args_os().skip(2);

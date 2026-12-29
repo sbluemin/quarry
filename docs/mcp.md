@@ -2,6 +2,8 @@
 
 [연결 가이드](guide.ko.md#mcp로-ai-도구-연결하기) · [다크](mcp-dark.png) · [라이트](mcp-light.png)
 
+앱에서 업데이트를 설치하면 v0.8.1부터 해당 설치본의 모든 MCP 세션이 종료됩니다. 진행 중인 명령을 먼저 마치세요. 클라이언트 앱은 계속 실행됩니다. 업데이트 후 자동으로 연결되지 않으면 해당 서버를 다시 연결하세요.
+
 ## 동작 방식
 
 Quarry는 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)의 로컬 [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) 서버입니다. AI 도구가 앱 실행 파일에 `--mcp` 인수를 전달합니다. 별도 서비스 등록이나 포트 설정은 필요 없습니다. 최신 클라이언트는 `server/discover` 또는 버전 정보가 포함된 요청으로 시작합니다. `initialize`를 사용하는 2025-11-25 등 기존 클라이언트도 지원합니다.

@@ -54,8 +54,9 @@ pub(super) fn ensure_unused() -> Result<()> {
     {
         return Err(Failure::Install);
     }
-    // Room for this process plus the OS translation service. Any additional
-    // owner (including an MCP client) blocks the passive installer.
+    // Room for this process plus the OS translation service. The caller retries
+    // in fresh sessions while cooperative MCP servers release this image.
+    // Never force-close an owner that remains after the deadline.
     let mut owners = [RM_PROCESS_INFO::default(); 2];
     let (mut needed, mut count, mut reasons) = (0, owners.len() as u32, 0);
     // SAFETY: count is the number of initialized records in owners.

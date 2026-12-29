@@ -83,6 +83,7 @@ test("자동 확인은 아이콘만 표시하고 동의 후에만 다운로드�
   await badge.click();
   const modal = dialog(page);
   await expect(modal).toContainText("15.2 MB");
+  await expect(modal).toContainText("설치 시 이 앱의 MCP 연결이 모두 끊어집니다");
   await expect(install(page)).toBeEnabled();
   await modal.getByRole("checkbox").uncheck();
   await button(modal, "GitHub 릴리스").click();
@@ -136,6 +137,7 @@ test("취소, 변경된 릴리스, 잘못된 서명, 설치 도중의 닫기 동
   await button(modal, "다운로드 취소").click();
   await expect(install(page)).toBeEnabled();
   for (const [reason, hint] of [
+    ["inUse", "다른 Quarry 창"],
     ["changed", "최신 릴리스가 변경"],
     ["invalid", "파일을 검증할 수 없어"],
   ]) {
@@ -159,7 +161,7 @@ test("취소, 변경된 릴리스, 잘못된 서명, 설치 도중의 닫기 동
   }
   const requests = await page.evaluate(() => window.qaUpdate.requests);
   expect(requests).toEqual(
-    Array(4).fill({ version: offer.version, keys: ["progress", "version"] }),
+    Array(5).fill({ version: offer.version, keys: ["progress", "version"] }),
   );
   await page.evaluate(() => window.qaUpdate.fail("install"));
   await expect(modal).toContainText("설치 폴더");

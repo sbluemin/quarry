@@ -104,6 +104,9 @@ export interface Output {
   elapsedMs: number;
 }
 export type Target = { id: string; database: string; object?: DbObject };
+export const objectKey = (t: Target) =>
+  JSON.stringify([t.id, t.database, t.object?.schema, t.object?.name]);
+
 export type BrowseSettings = {
   filter: string;
   sort?: string;

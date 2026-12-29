@@ -17,7 +17,7 @@
   color: var(--muted);
 }
 .result-tabs button[aria-selected="true"] {
-  background: var(--soft);
+  background: var(--cell-selection);
   color: var(--ink);
   font-weight: 600;
 }
@@ -72,4 +72,17 @@
 }
 .result-foot .stale {
   flex: none;
+}
+
+.result-body + .result-foot {
+  background: var(--header);
+  border-top-color: var(--line);
+}
+.result-foot .grid-location,
+.result-foot .range-trigger {
+  color: var(--active-ink);
+  font-weight: 550;
+}
+.result-foot .range-trigger {
+  background: var(--soft);
 }

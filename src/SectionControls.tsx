@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TreeMenu, type MenuAnchor } from "./TreeMenu";
+import { shortcut } from "./platform";
 import {
   ArrowDown,
   ArrowUp,
@@ -42,18 +43,18 @@ export function TreeLabel({
   title = name,
 }: {
   name: string;
-  title?: string;
+  title?: string | null;
 }) {
   const chars = Array.from(name);
   if (chars.length <= 12)
     return (
-      <span className="ell" title={title}>
+      <span className="ell" title={title ?? undefined}>
         {name}
       </span>
     );
   const tail = 7;
   return (
-    <span className="ell section-label" title={title}>
+    <span className="ell section-label" title={title ?? undefined}>
       <span>{chars.slice(0, chars.length - tail).join("")}</span>
       <span>{chars.slice(chars.length - tail).join("")}</span>
     </span>
@@ -211,6 +212,7 @@ export function SectionControls({
                 onClick={() => openConsole(connection, item.database)}
               >
                 <SquareTerminal /> 콘솔 열기
+                <kbd aria-hidden="true">{shortcut("⌥↵")}</kbd>
               </button>
               {!item.database && (
                 <button role="menuitem" onClick={() => configure(connection)}>

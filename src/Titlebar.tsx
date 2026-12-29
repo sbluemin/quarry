@@ -9,6 +9,7 @@ import { useTabStrip, scrollTabs } from "./useTabStrip";
 import { platform, shortcut } from "./platform";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  ArrowLeftRight,
   ChevronDown,
   Copy,
   Minus,
@@ -27,10 +28,75 @@ import {
   shortCondition,
 } from "./tabActions";
 import logo from "./logo.svg";
-import { redis, type Profile, type Tab } from "./core";
+import type { Profile, Tab } from "./core";
 import { TreeLabel } from "./SectionControls";
 import { TabIcon } from "./Switcher";
 import { IconBtn, Spinner } from "./ui";
+
+// Remember only open IDs. A reorder, pin or filter update must not change
+// the return destination or bring back an older version of the tab.
+function usePreviousTab(tabs: Tab[], active: string, select: (t: Tab) => void) {
+  const [recent, setRecent] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    const open = new Set(tabs.map((t) => t.uid));
+    setRecent((ids) => {
+      if (ids[0] === active && ids.length === open.size) return ids;
+      return active
+        ? [active, ...ids.filter((id) => id !== active && open.has(id))]
+        : [];
+    });
+  }, [active, tabs]);
+  const previous = tabs.find((t) => t.uid === recent[1]);
+  useEffect(() => {
+    if (!previous) return;
+    const jump = (e: KeyboardEvent) => {
+      if (
+        e.key !== "0" ||
+        !(e.metaKey || e.ctrlKey) ||
+        e.altKey ||
+        e.shiftKey ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        document.querySelector('dialog[open], [role="menu"]')
+      )
+        return;
+      e.preventDefault();
+      if (!e.repeat) select(previous);
+    };
+    window.addEventListener("keydown", jump);
+    return () => window.removeEventListener("keydown", jump);
+  }, [previous, select]);
+  return previous;
+}
+
+// Move focus without changing the workspace until Enter or Space. Otherwise
+// the restored editor or grid would consume the next arrow key.
+function navigateTabs(e: React.KeyboardEvent<HTMLDivElement>) {
+  if (
+    e.defaultPrevented ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    !["ArrowLeft", "ArrowRight", "Home", "End", "Escape"].includes(e.key)
+  )
+    return;
+  const strip = e.currentTarget;
+  const tab = (e.target as HTMLElement).closest(".tab");
+  if (!tab) return;
+  e.preventDefault();
+  const next =
+    e.key === "Escape"
+      ? strip.querySelector(".active")
+      : e.key === "Home"
+        ? strip.firstElementChild
+        : e.key === "End"
+          ? strip.lastElementChild
+          : e.key === "ArrowLeft"
+            ? (tab.previousElementSibling ?? strip.lastElementChild)
+            : (tab.nextElementSibling ?? strip.firstElementChild);
+  next?.querySelector("button")?.focus({ preventScroll: true });
+}
 
 function WindowControls() {
   const [maximized, setMaximized] = useState(false);
@@ -88,6 +154,7 @@ export function Titlebar({
   openSwitcher: () => void;
 }) {
   const strip = useTabStrip(tabs, active, ".tab.active");
+  const previous = usePreviousTab(tabs, active, select);
   const [overflow, setOverflow] = useState({ hidden: 0, unsaved: 0 });
   useLayoutEffect(() => {
     const node = strip.current!;
@@ -219,18 +286,25 @@ export function Titlebar({
       actions.move(t, state.position);
     }
   }
-  function isKeyTab(t: Tab) {
-    const p = profile(t.id);
-    return !!(t.object && p && redis(p.engine));
+  function tabTitle(t: Tab) {
+    return [
+      profile(t.id)?.name,
+      t.database,
+      t.object?.schema,
+      t.title,
+      t.browse?.filter,
+    ]
+      .filter(Boolean)
+      .join(" / ");
   }
+  const mixed = tabs.some((t) => t.id !== tabs[0].id);
   function tabContext(t: Tab) {
     const peers = tabs.filter((o) => o.uid !== t.uid && o.title === t.title);
-    if (!peers.length) return null;
     const connection = profile(t.id);
     const name = connection?.name;
-    const otherSources = peers.filter((o) => o.id !== t.id);
-    const sameName = otherSources.some((o) => profile(o.id)?.name === name);
-    const otherDbs = peers.some(
+    const sameName =
+      mixed && tabs.some((o) => o.id !== t.id && profile(o.id)?.name === name);
+    const otherDbs = tabs.some(
       (o) => o.id === t.id && o.database !== t.database,
     );
     const otherSchemas = peers.some(
@@ -242,29 +316,28 @@ export function Titlebar({
     // Comparisons can span both conditions and sources. Keep both visible
     // when "all / paid" is repeated in two connections.
     const source = [
-      otherSources.length ? name : "",
+      mixed ? name : "",
       sameName && connection ? connection.host + ":" + connection.port : "",
       otherDbs ? t.database : "",
       otherSchemas ? t.object?.schema : "",
     ]
       .filter(Boolean)
       .join(" · ");
+    if (!peers.length && !source) return null;
     const filtered =
-      t.object && (t.browse?.filter || peers.some((o) => o.browse?.filter));
+      peers.length > 0 &&
+      t.object &&
+      (t.browse?.filter || peers.some((o) => o.browse?.filter));
     const valueOnly = !!source && !!filtered && sameFilterColumn(t, peers);
     const condition =
       comparisonLabel(t, tabs, valueOnly) ??
       (filtered ? shortCondition(t.browse?.filter ?? "", valueOnly) : "");
+    if (!source && !condition) return null;
     return (
       <small className="tab-context ell">
-        {source &&
-          (connection && redis(connection.engine) ? (
-            <TreeLabel name={source} />
-          ) : (
-            <span className="ell">{source}</span>
-          ))}
+        {source && <TreeLabel name={source} title={tabTitle(t)} />}
         {source && condition && " · "}
-        {condition && <span className="ell">{condition}</span>}
+        {condition && <TreeLabel name={condition} title={tabTitle(t)} />}
       </small>
     );
   }
@@ -274,6 +347,19 @@ export function Titlebar({
         <img src={logo} alt="" draggable={false} width="23" height="23" />
         <strong>Quarry</strong>
         <span className="spacer" />
+        {previous && (
+          <IconBtn
+            title={
+              shortcut("직전 탭으로 전환 (⌘0)") + "\n" + tabTitle(previous)
+            }
+            aria-label="직전 탭으로 전환"
+            aria-description={tabTitle(previous)}
+            aria-keyshortcuts="Meta+0 Control+0"
+            onClick={() => select(previous)}
+          >
+            <ArrowLeftRight />
+          </IconBtn>
+        )}
         <IconBtn
           title={shortcut("사이드바 표시 전환 (⌘B)")}
           onClick={toggleSidebar}
@@ -286,6 +372,13 @@ export function Titlebar({
         ref={strip}
         data-tauri-drag-region="false"
         onWheel={scrollTabs}
+        onKeyDown={navigateTabs}
+        onFocus={(e) => {
+          if (e.target.matches(":focus-visible"))
+            e.target
+              .closest(".tab")
+              ?.scrollIntoView({ inline: "nearest", block: "nearest" });
+        }}
       >
         {tabs.map((t) => (
           <div
@@ -296,9 +389,7 @@ export function Titlebar({
               } as React.CSSProperties
             }
             key={t.uid}
-            title={[profile(t.id)?.name, t.database, t.title, t.browse?.filter]
-              .filter(Boolean)
-              .join(" / ")}
+            title={tabTitle(t)}
             onContextMenu={(e) => {
               e.preventDefault();
               showMenu(
@@ -317,6 +408,7 @@ export function Titlebar({
               aria-description={[
                 profile(t.id)?.name,
                 t.database,
+                t.object?.schema,
                 t.browse?.filter,
               ]
                 .filter(Boolean)
@@ -347,11 +439,7 @@ export function Titlebar({
             >
               <span className="tab-label">
                 <TabIcon t={t} p={profile(t.id)} />
-                {isKeyTab(t) ? (
-                  <TreeLabel name={t.title} />
-                ) : (
-                  <span className="ell">{t.title}</span>
-                )}
+                <TreeLabel name={t.title} title={tabTitle(t)} />
                 {tabContext(t)}
                 {busy[t.uid] && <Spinner />}
                 {dirty[t.uid] && (
@@ -396,7 +484,7 @@ export function Titlebar({
       <button
         className="plain switch-trigger"
         title={
-          shortcut("탭, 쿼리 및 작업 찾기 (⌘P)") +
+          shortcut("탭, 객체, 쿼리 및 작업 찾기 (⌘P)") +
           (overflowText ? " · " + overflowText : "")
         }
         aria-description={overflowText || undefined}

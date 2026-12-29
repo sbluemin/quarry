@@ -60,6 +60,7 @@ import {
   uid,
   api,
   defaultQuery,
+  objectKey,
   initialProfile,
   load,
   save,
@@ -83,6 +84,7 @@ import { EditDialog } from "./EditDialog";
 import "./themes.css";
 import "./styles.css";
 import "./workbench.css";
+import "./switcher.css";
 import "./shell.css";
 import "./motion.css";
 
@@ -102,8 +104,6 @@ const openDialog =
     show(true);
   };
 
-const objectKey = (t: Target) =>
-  JSON.stringify([t.id, t.database, t.object?.schema, t.object?.name]);
 const tabFor = (t: Target): Tab => ({
   id: t.id,
   database: t.database,
@@ -118,7 +118,11 @@ function App() {
   const updates = useUpdates(ready);
   const [error, setError] = useState("");
   const [panel, setPanel] = useState<Panel>("tree");
-  const [treeSearchRequest, requestTreeSearch] = useState(0);
+  const [treeSearch, requestTreeSearch] = useState<{
+    seq: number;
+    text?: string;
+  }>({ seq: 0 });
+  const [lookupTab, setLookupTab] = useState<string>();
   const [collapsed, setCollapsed] = useState(false);
   const [width, setWidth] = useState(() => load("sidewidth", 272));
   const [theme, setTheme] = useState<"light" | "dark">(() =>
@@ -255,6 +259,9 @@ function App() {
     select(item);
     return item.uid;
   }
+  function browseObject(target: Target) {
+    setLookupTab(open(target));
+  }
   function openConsole(
     target: Target | undefined = focus ?? tab,
     query?: string,
@@ -331,10 +338,10 @@ function App() {
     }
     openConsole(s, s.query, s.limit, { snippet: s, hit });
   }
-  function searchTree() {
+  function searchTree(text?: string) {
     setPanel("tree");
     setCollapsed(false);
-    requestTreeSearch((n) => n + 1);
+    requestTreeSearch(({ seq }) => ({ seq: seq + 1, text }));
   }
   function reopen() {
     const [item, ...rest] = closed;
@@ -743,7 +750,8 @@ function App() {
       <aside className="sidebar" inert={collapsed}>
         <div className="side-inner" hidden={panel !== "tree"}>
           <Explorer
-            searchRequest={treeSearchRequest}
+            searchRequest={treeSearch.seq}
+            searchText={treeSearch.text}
             profiles={profiles}
             groups={groups}
             notify={notify}
@@ -817,7 +825,7 @@ function App() {
               demo={demo}
               prepareDemo={openDialog(setDemoGuide)}
               help={openDialog(setHelp)}
-              browse={searchTree}
+              browse={() => searchTree()}
             />
           )
         )}
@@ -839,6 +847,7 @@ function App() {
                 t={t}
                 p={c}
                 active={active === t.uid}
+                focusOnLoad={lookupTab === t.uid}
                 queryHit={queryJump?.uid === t.uid ? queryJump.hit : undefined}
                 theme={theme}
                 autoAssist={autoAssist}
@@ -851,6 +860,7 @@ function App() {
                 notify={notify}
                 openConsole={openConsole}
                 openRelated={open}
+                browseObject={browseObject}
                 rememberBrowse={(browse) =>
                   setTabs((prev) =>
                     prev.map((item) =>
@@ -1097,6 +1107,11 @@ function App() {
         <Switcher
           tabs={tabs}
           drafts={switching}
+          profiles={profiles}
+          catalog={metadata.catalog}
+          browse={browseObject}
+          console={openConsole}
+          searchTree={searchTree}
           folders={groups.sections}
           active={active}
           dirty={dirty}
@@ -1366,7 +1381,9 @@ function Guide({ close }: { close: () => void }) {
           {Object.entries({
             "⌘ N": "새 연결",
             "⌘ K": "섹션 · 연결 · 객체 찾기",
-            "⌘ P": "탭 · 쿼리 · 작업 찾기",
+            "⌘ P": "탭 · 객체 · 쿼리 · 작업 찾기",
+            "⌘ 0": "직전 탭으로 전환",
+            F8: "편집기에서 오류 위치로 이동",
             "⌘ 1~9": "탭 번호로 전환",
             "⌘ F": "표 · JSON · 편집기 찾기",
             "⌘ G": "표에서 행 번호로 이동",
@@ -1376,7 +1393,7 @@ function Guide({ close }: { close: () => void }) {
             F2: "선택한 셀 편집",
             "⇧↵": "표에서 비교 기준 지정 · 기준 행과 비교",
             "⇧ ⌘ L": "SQL 문장 선택",
-            "⇧ ⌘ C": "열 이름 포함 복사",
+            "⇧ ⌘ C": "열 이름 포함 복사 · 찾기에서 일치 행 복사",
             "⌘ B": "사이드바",
             "⌘ T": "새 콘솔",
             "⇧ ⌘ T": "닫은 탭 다시 열기",
@@ -1395,6 +1412,11 @@ function Guide({ close }: { close: () => void }) {
           ))}
         </div>
         <h3>섹션과 탭</h3>
+        <p>
+          빠른 전환에서 연결명과 객체 이름을 함께 검색하세요. 불러온 객체는
+          Enter로 열고 {shortcut("⌥↵")}로 기본 쿼리를 새 콘솔에 준비합니다.{" "}
+          {shortcut("⌘K")}로 같은 검색어를 탐색기에 넘길 수 있습니다.
+        </p>
         <p>
           데이터 소스에서 섹션을 추가하고 연결을 선택하세요. 자주 쓰는 DB는 ‘DB
           바로가기’에서 여러 섹션에 넣을 수 있습니다. 항목을 끌어 순서를 바꾸고

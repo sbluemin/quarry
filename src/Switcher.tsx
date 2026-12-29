@@ -5,6 +5,7 @@ import {
   Bookmark,
   Pin,
   FileJson2,
+  Eye,
   KeyRound,
   Search,
   SquareTerminal,
@@ -14,18 +15,20 @@ import { Brand, Modal } from "./ui";
 import { currentSnapshot } from "./queryHistory";
 import { snippetHit, snippetPreview, type TextHit } from "./SearchPreview";
 import {
+  objectKey,
   type Profile,
   type ConsoleDraft,
   type Tab,
   type Snippet,
   type Target,
   type Engine,
+  type DbObject,
   redis,
   engines,
   sql,
 } from "./core";
 import { hasMember, type Section } from "./sections";
-import type { Catalog } from "./Explorer";
+import { findMatches, type Catalog } from "./Explorer";
 import { databaseLabel } from "./SectionControls";
 
 export function TabIcon({ t, p }: { t: Tab; p?: Profile }) {
@@ -53,10 +56,16 @@ type Entry = {
   bodyTerms?: string[];
   snapshotOf?: string;
   p?: Profile;
+  prepare?: () => void;
   run: (hit?: TextHit) => void;
 };
 export function Switcher({
   tabs,
+  profiles,
+  catalog,
+  browse,
+  console: prepare,
+  searchTree,
   drafts,
   profile,
   folders,
@@ -69,6 +78,11 @@ export function Switcher({
   close,
 }: {
   tabs: Tab[];
+  profiles: Profile[];
+  catalog: Map<Profile, Catalog>;
+  browse: (target: Target) => void;
+  console: (target: Target) => void;
+  searchTree: (text: string) => void;
   drafts: ReadonlyMap<string, ConsoleDraft>;
   folders: Section[];
   profile: (id: string) => Profile | undefined;
@@ -145,6 +159,7 @@ export function Switcher({
       p: profile(t.id),
       group: "열린 탭",
       shortcut: i < 9 ? "⌘ " + (i + 1) : "",
+      prepare: t.object ? () => prepare(t) : undefined,
       run: (hit?: TextHit) => select(t, hit),
     })),
     ...saved
@@ -211,15 +226,130 @@ export function Switcher({
             ? rank(a) - rank(b)
             : sections.indexOf(a.group) - sections.indexOf(b.group),
         );
+  // Never query a server while typing. Reuse the explorer's search rules,
+  // and keep separate filtered tabs distinct from the normal object tab.
+  let hiddenObjects = 0;
+  if (search) {
+    const shown = new Set(
+      matches.flatMap(({ tab }) =>
+        tab?.object && !tab.independent ? [objectKey(tab)] : [],
+      ),
+    );
+    let visible = 0;
+    const current = tabs.find((t) => t.uid === active);
+    for (const hit of findMatches(
+      profiles,
+      catalog,
+      search,
+      folders,
+      current,
+    )) {
+      if (!hit.object || hit.db === undefined) continue;
+      const { p, db, object } = hit;
+      const target = { id: p.id, database: db, object };
+      if (shown.has(objectKey(target))) continue;
+      if (visible++ >= 100) {
+        hiddenObjects++;
+        continue;
+      }
+      matches.push({
+        title: hit.name,
+        detail: hit.detail,
+        engine: p.engine,
+        endpoint: p.host + ":" + p.port,
+        group: "불러온 객체",
+        prepare: () => prepare(target),
+        run: () => browse(target),
+      });
+    }
+  }
   return (
     <SwitchList
+      searchTree={searchTree}
+      total={search ? matches.length + hiddenObjects : undefined}
       title="빠른 전환"
       searchLabel="탭, 쿼리 및 작업 찾기"
-      placeholder="탭 이름, 연결, 쿼리 본문 또는 작업 검색"
-      empty="일치하는 탭, 쿼리 또는 작업이 없습니다."
+      placeholder="탭, 객체, 쿼리 본문 또는 작업 검색"
+      empty="열린 탭, 저장한 쿼리와 불러온 객체에 일치 항목이 없습니다."
       term={term}
       setTerm={setTerm}
       matches={matches}
+      close={close}
+    />
+  );
+}
+
+// A breadcrumb has a fixed destination, even when another source is
+// selected in the sidebar. Never fall back to a different connection.
+export function DatabaseObjects({
+  tab,
+  profile,
+  objects,
+  browse,
+  prepare,
+  close,
+}: {
+  tab: Tab;
+  profile: Profile;
+  objects: DbObject[];
+  browse: (target: Target) => void;
+  prepare: (target: Target) => void;
+  close: () => void;
+}) {
+  const [term, setTerm] = useState("");
+  const query = term.trim().toLowerCase();
+  const terms = query.split(/\s+/);
+  const database = databaseLabel(profile, tab.database) || "기본 DB";
+  const group = profile.name + "  /  " + database;
+  const key = redis(profile.engine);
+  const collection = profile.engine === "mongodb";
+  const current = objectKey(tab);
+  function rank(object: DbObject) {
+    const name = object.name.toLowerCase();
+    return name === query ? 0 : name.startsWith(query) ? 1 : 2;
+  }
+  const filtered = query
+    ? objects
+        .filter((object) => {
+          const name = [object.schema, object.name]
+            .filter(Boolean)
+            .join(".")
+            .toLowerCase();
+          return terms.every((word) => name.includes(word));
+        })
+        .sort((a, b) => rank(a) - rank(b))
+    : objects;
+  const matches = filtered.slice(0, 100).map((object): Entry => {
+    const target = { id: tab.id, database: tab.database, object };
+    const view = object.kind === "view";
+    return {
+      group,
+      title: object.name,
+      detail: [
+        object.schema,
+        key ? "키" : collection ? "컬렉션" : view ? "뷰" : "테이블",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      icon: key ? KeyRound : collection ? FileJson2 : view ? Eye : Table2,
+      status:
+        objectKey(target) === current && !tab.independent
+          ? "현재 탭"
+          : undefined,
+      run: () => browse(target),
+      prepare: () => prepare(target),
+    };
+  });
+  return (
+    <SwitchList
+      title="현재 DB에서 열기"
+      searchLabel="현재 DB의 객체 검색"
+      placeholder={database + "에서 불러온 객체 검색"}
+      empty="이 DB에서 불러온 객체 중 일치하는 항목이 없습니다."
+      term={term}
+      setTerm={setTerm}
+      matches={matches}
+      total={filtered.length}
       close={close}
     />
   );
@@ -373,6 +503,8 @@ export function ConsoleTarget({
 function SwitchList({
   title,
   searchLabel,
+  searchTree,
+  total,
   highlightTerms,
   placeholder,
   empty,
@@ -384,6 +516,8 @@ function SwitchList({
 }: {
   title: string;
   searchLabel: string;
+  searchTree?: (text: string) => void;
+  total?: number;
   highlightTerms?: string[];
   placeholder: string;
   empty: string;
@@ -415,6 +549,16 @@ function SwitchList({
     );
   }
   const selected = Math.min(index, matches.length - 1);
+  const selectedEntry = matches[selected];
+  function prepare(entry?: Entry) {
+    if (!entry?.prepare) return;
+    close();
+    entry.prepare();
+  }
+  function explore() {
+    close();
+    searchTree?.(term.trim());
+  }
   function run(entry?: Entry) {
     if (!entry) return;
     close();
@@ -431,7 +575,7 @@ function SwitchList({
     <Modal title={title} close={close}>
       <div className="switcher">
         <label>
-          <Search size={17} />
+          <Search size={18} />
           <input
             ref={ref}
             aria-label={searchLabel}
@@ -452,6 +596,16 @@ function SwitchList({
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (
+                searchTree &&
+                (e.metaKey || e.ctrlKey) &&
+                e.key.toLowerCase() === "k"
+              ) {
+                e.preventDefault();
+                e.stopPropagation();
+                explore();
+                return;
+              }
+              if (
                 matches.length &&
                 (e.key === "PageDown" || e.key === "PageUp")
               ) {
@@ -468,7 +622,8 @@ function SwitchList({
               }
               if (e.key === "Enter") {
                 e.preventDefault();
-                run(matches[selected]);
+                if (e.altKey) prepare(selectedEntry);
+                else run(selectedEntry);
               }
               if (
                 (e.key === "ArrowUp" || e.key === "ArrowDown") &&
@@ -484,10 +639,16 @@ function SwitchList({
               }
             }}
           />
+          {(search || total !== undefined) && (
+            <small role="status">
+              {total && total > matches.length ? matches.length + " / " : ""}
+              {total ?? matches.length}개
+            </small>
+          )}
         </label>
         <div role="listbox" id="switcher-list" aria-label="검색 결과">
           {matches.map((a, i) => (
-            <div key={i}>
+            <div key={i} className="switch-item">
               {matches[i - 1]?.group !== a.group && <small>{a.group}</small>}
               <button
                 tabIndex={-1}
@@ -529,18 +690,41 @@ function SwitchList({
                 )}
                 {a.status && <span className="switch-status">{a.status}</span>}
                 {a.shortcut && <kbd>{shortcut(a.shortcut)}</kbd>}
-                {a.bodyTerms && a.query && (
+                {a.query && (a.bodyTerms || a.tab) && (
                   <code className="ell switch-query">
-                    {snippetPreview(a.query, a.bodyTerms)}
+                    {snippetPreview(a.query, a.bodyTerms ?? [])}
                   </code>
                 )}
               </button>
+              {a.prepare && (
+                <button
+                  type="button"
+                  className="iconbtn switch-prepare"
+                  tabIndex={-1}
+                  aria-label={a.title + " · " + a.detail + " 기본 쿼리 열기"}
+                  title={shortcut("기본 쿼리 열기 (⌥↵) · 자동 실행 안 함")}
+                  onClick={() => prepare(a)}
+                >
+                  <SquareTerminal />
+                </button>
+              )}
             </div>
           ))}
           {!matches.length && <p>{empty}</p>}
         </div>
         <footer>
           {footer}
+          {searchTree && search && (
+            <button type="button" className="plain" onClick={explore}>
+              탐색기에서 찾기 <kbd>{shortcut("⌘ K")}</kbd>
+            </button>
+          )}
+          {!footer && <span className="spacer" />}
+          {selectedEntry?.prepare && (
+            <>
+              <kbd>{shortcut("⌥↵")}</kbd>기본 쿼리 열기
+            </>
+          )}
           <kbd>↑ ↓</kbd>이동 <kbd>{shortcut("↵")}</kbd>열기 <kbd>Esc</kbd>닫기
         </footer>
       </div>

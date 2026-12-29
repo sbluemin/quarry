@@ -13,33 +13,112 @@
 .grid .g-row > .g-index {
   z-index: 2;
 }
-.grid .g-head [data-frozen] button {
-  font-weight: 610;
+.grid .g-head [role="columnheader"] {
+  background: var(--raised);
 }
-.grid .g-head .in-range {
+.grid .g-head [role="columnheader"] > button:first-child {
+  font-weight: 580;
+  color: var(--ink);
+}
+.grid .g-head [role="columnheader"]:is(.sorted, .in-range, [data-menu-open]) {
   background: var(--cell-selection);
 }
-.grid .g-head .in-range button {
-  font-weight: 610;
-  color: var(--ink);
+.grid
+  .g-head
+  [role="columnheader"]:is(.sorted, .in-range, [data-menu-open])
+  > button:first-child {
+  font-weight: 650;
+}
+.grid .g-head :is(.in-range, .sorted) button svg:not(.primary-key) {
+  color: var(--accent);
+}
+.grid .g-head [role="columnheader"].sorted > button:first-child {
+  color: var(--active-ink);
+}
+/* Reveal the column actions in the type glyph's slot. The title and
+   resize handle stay put and Shift+F10 still works from the title. */
+.grid .g-head [role="columnheader"] .column-actions {
+  visibility: hidden;
+  position: absolute;
+  top: 4px;
+  left: 3px;
+  height: 23px;
+  width: 23px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+}
+.grid
+  .g-head
+  [role="columnheader"]:is(:hover, [data-menu-open])
+  .column-actions {
+  visibility: visible;
+  background: var(--panel);
+}
+.grid
+  .g-head
+  [role="columnheader"]
+  .column-actions:is(:hover, [aria-expanded="true"]) {
+  background: var(--soft);
+}
+.grid .g-head .column-actions svg {
+  color: var(--accent);
 }
 .grid .body-row > .g-index {
   cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
-.grid .g-row.body-row.picked > div:not(.g-index) {
-  background: color-mix(in srgb, var(--soft) 30%, var(--panel));
+.grid .body-row.picked > .g-index {
+  color: var(--active-ink);
+  font-weight: 550;
 }
-.grid .g-row.body-row.picked > div[aria-selected="true"] {
+.grid .body-row[data-current-row] > .g-index {
+  color: var(--ink);
+  background: var(--cell-selection);
+  font-weight: 650;
+}
+.grid .g-row.body-row.picked:not([data-current-row]) > div:not(.g-index) {
+  background: var(--panel);
+}
+.grid .g-row.body-row.picked[data-current-row] > div:not(.g-index) {
+  background: color-mix(in srgb, var(--soft) 56%, var(--panel));
+}
+.grid
+  .g-row.body-row
+  > div[role="gridcell"][data-found][aria-selected="false"] {
+  background: color-mix(in srgb, var(--chart-orange) 17%, var(--panel));
+}
+.grid .g-row.body-row.picked > div[role="gridcell"][aria-selected="true"] {
   background: var(--selection-fill, var(--cell-selection));
 }
 .grid .current-cell {
   --selection-fill: color-mix(
     in srgb,
-    var(--accent) 18%,
+    var(--accent) 20%,
     var(--cell-selection)
   );
   color: var(--ink);
+  font-weight: 550;
+}
+.grid:focus-visible .current-cell {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.grid .body-row > [role="gridcell"] {
+  border-right-color: color-mix(in srgb, var(--faint) 65%, var(--panel));
+}
+.grid .body-row > [role="gridcell"].number:not(.current-cell) {
+  color: color-mix(in srgb, var(--blue) 68%, var(--ink));
+}
+.grid .body-row > [role="gridcell"] > .pill {
+  font-weight: 570;
+}
+.grid .body-row > [role="gridcell"][data-found] .pill {
+  background: transparent;
+}
+.grid .body-row .current-cell .cell-match mark {
+  background: color-mix(in srgb, var(--chart-orange) 46%, var(--panel));
 }
 .result-body .cell-menu {
   width: 246px;
@@ -55,7 +134,8 @@
 .result-body .cell-menu button:focus-visible {
   background: var(--soft);
   color: var(--ink);
-  outline: none;
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
 }
 .result-body .cell-menu small {
   color: var(--muted);
@@ -287,7 +367,7 @@
 }
 .range-trigger strong {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 600;
 }
 .range-trigger[aria-expanded="true"] {
   background: var(--hover);

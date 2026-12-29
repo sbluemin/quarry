@@ -42,6 +42,59 @@
   --suggest-border: #2a2b2c;
   --suggest-match: var(--text);
 }
+
+/* Keep line numbers, the statement action and the caret visually connected.
+   Only a real selection gets the stronger selection background. */
+.console-pane .quarry-editor {
+  --editor-size: 13px;
+  --editor-line: 20px;
+  --active-line: color-mix(in srgb, var(--focus) 11%, var(--panel));
+  --line-number: var(--hint);
+}
+.console-pane .quarry-editor .cm-editor .cm-gutters.cm-gutters-before {
+  background: var(--bg);
+}
+.console-pane .quarry-editor .cm-editor .cm-activeLineGutter {
+  color: var(--blue);
+  font-weight: 650;
+}
+.console-pane
+  .cm-line:not(.cm-activeLine):has(> .cm-current-statement:only-child) {
+  background: color-mix(in srgb, var(--focus) 5%, var(--panel));
+}
+/* Two statements can occupy the same line. Only shade the active text. */
+.console-pane .cm-current-statement:not(:only-child) {
+  background: color-mix(in srgb, var(--focus) 14%, transparent);
+  border-radius: 2px;
+}
+.console-pane .cm-query-problem {
+  text-decoration: underline wavy var(--red);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+.console-pane .console-actions {
+  padding-block: 5px;
+}
+.console-pane .console-actions .run-statement {
+  height: 28px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.console-pane .console-actions .run-statement:enabled:hover {
+  background: var(--soft);
+}
+.console-pane .run-statement .statement-lines {
+  min-width: 54px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--active-ink);
+}
+.console-pane .statement-lines:empty::before {
+  content: "—";
+  color: var(--muted);
+}
 .quarry-editor .editor-host {
   height: 100%;
 }

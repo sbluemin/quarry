@@ -1,10 +1,184 @@
-.page-find .find-scope {
-  max-width: min(18vw, 180px);
+.workspace .page-find {
+  gap: 4px;
+  padding-inline: 12px 9px;
+  background: var(--header);
   white-space: nowrap;
 }
+.page-find .find-field {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--input);
+  padding-inline: 8px 2px;
+  margin-right: 4px;
+}
+.page-find .find-field:focus-within {
+  border-color: var(--accent);
+}
+.page-find .find-field input {
+  background: transparent;
+  border: 0;
+  padding-inline: 7px;
+  height: 28px;
+}
+.page-find .find-field .iconbtn {
+  width: 25px;
+  height: 24px;
+}
+.page-find .find-scope {
+  max-width: min(16vw, 180px);
+}
 .page-find .find-scope b {
+  font-weight: 580;
+}
+.page-find .find-columns[aria-pressed="true"],
+.page-find .find-field .on {
+  color: var(--active-ink);
+  background: var(--cell-selection);
+  font-weight: 580;
+}
+.page-find [role="status"] {
+  margin-left: 6px;
+  padding-inline: 8px 4px;
+  border-left: 1px solid var(--border);
+}
+.page-find [role="status"] strong {
+  color: var(--ink);
+  font-weight: 630;
+}
+.page-find .no-hit {
+  color: var(--red);
+}
+.page-find .copy-matches {
+  color: var(--active-ink);
+  font-size: 12px;
+  height: 27px;
+  padding-inline: 8px;
+  margin-inline: 2px;
+}
+.page-find .copy-matches:enabled {
+  background: var(--soft);
   font-weight: 550;
 }
-.page-find .find-scope svg {
-  flex: none;
+.page-find .copy-matches:enabled:hover {
+  background: var(--cell-selection);
+}
+.page-find .copy-matches span {
+  min-width: 0;
+}
+@container (max-width: 800px) {
+  .page-find .find-scope {
+    max-width: 120px;
+  }
+  .page-find [role="status"] {
+    margin-left: 0;
+    min-width: 48px;
+  }
+  .page-find [role="status"]:has(strong) .find-extent,
+  .page-find .no-hit .find-extent {
+    display: none;
+  }
+}
+@container (max-width: 665px) {
+  .workspace .page-find {
+    gap: 2px;
+    padding-inline: 6px;
+  }
+  .page-find .find-scope {
+    max-width: 90px;
+  }
+  .page-find .copy-matches span,
+  .page-find .find-field > svg {
+    display: none;
+  }
+  .page-find .find-field {
+    padding-left: 0;
+  }
+  .page-find .copy-matches,
+  .workspace .page-find .find-columns {
+    padding-inline: 5px;
+  }
+}
+dialog:has(.copy-match-summary) > header h2,
+.copy-match-summary,
+.copy-match-actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.copy-match-summary {
+  padding: 12px 18px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.copy-match-summary strong {
+  font-weight: 580;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--chart-orange) 18%, var(--panel));
+  border-radius: var(--radius-sm);
+  padding-inline: 5px;
+}
+.copy-match-columns {
+  overflow: auto;
+  min-height: 0;
+  max-height: 49vh;
+  background: var(--panel);
+}
+.copy-match-head,
+.copy-match-columns label {
+  display: grid;
+  grid-template-columns: 16px 40% minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 18px;
+  align-items: center;
+  min-height: 33px;
+  font-size: 12.5px;
+}
+.copy-match-head {
+  grid-template-columns: calc(40% + 24px) minmax(0, 1fr);
+  background: var(--raised);
+  border-block: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+.copy-match-columns label:not(:first-child) {
+  border-top: 1px solid var(--faint);
+}
+.copy-match-columns label,
+.copy-match-actions label {
+  cursor: pointer;
+}
+.copy-match-columns label:hover {
+  background: var(--hover);
+}
+.copy-match-columns label[data-chosen] {
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 580;
+}
+.copy-match-columns label:has(input:focus-visible) {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+.copy-match-columns input,
+.copy-match-actions input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.copy-match-columns span {
+  overflow-wrap: anywhere;
+}
+.copy-match-columns code {
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+.copy-match-columns em {
+  font: italic 11.5px var(--sans);
 }

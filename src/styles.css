@@ -185,7 +185,7 @@ code {
   color: var(--ink);
 }
 .iconbtn.on {
-  color: var(--accent);
+  color: var(--active-ink);
   background: var(--soft);
 }
 .plain {
@@ -550,8 +550,8 @@ main {
 .segments button.sel:hover {
   background: var(--selected-control);
   border-color: var(--border);
-  color: var(--ink);
-  font-weight: 560;
+  color: var(--active-ink);
+  font-weight: 600;
 }
 .add-row {
   font-size: 12.5px;
@@ -931,7 +931,9 @@ dialog {
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: var(--radius-dialog);
-  box-shadow: 0 8px 32px color-mix(in srgb, var(--shadow) 19%, transparent);
+  box-shadow:
+    0 4px 10px color-mix(in srgb, var(--shadow) 8%, transparent),
+    0 18px 54px color-mix(in srgb, var(--shadow) 20%, transparent);
   width: 520px;
   padding: 0;
   max-height: 91vh;

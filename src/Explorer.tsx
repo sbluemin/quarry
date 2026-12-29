@@ -33,6 +33,7 @@ import {
   Copy,
   FolderOpen,
 } from "lucide-react";
+import { snippetHit } from "./SearchPreview";
 import { TreeMenu, type MenuAnchor } from "./TreeMenu";
 import type { SourceSections } from "./useSections";
 import { memberKey, type Member, type Section } from "./sections";
@@ -79,7 +80,7 @@ type ObjectPopup = MenuAnchor & {
   target: Target & { object: DbObject };
 };
 
-// Search only metadata fetched by the tree during this session. Never open a
+// Search saved names and metadata fetched by the tree this session. Never open a
 // connection on a keystroke, and don't reuse metadata after a profile changes.
 export type Catalog = { databases: string[]; objects: Map<string, DbObject[]> };
 const empty: Catalog = { databases: [], objects: new Map() };
@@ -92,8 +93,10 @@ type Reveal = {
 type Hit = Reveal & {
   name: string;
   detail: string;
+  section?: string;
   rank: number;
 };
+type LoadTarget = { p: Profile; db: string };
 const label = (o: DbObject) =>
   (o.schema && o.schema !== "dbo" ? o.schema + "." : "") + o.name;
 function objectIcon(p: Profile, o: DbObject) {
@@ -102,13 +105,14 @@ function objectIcon(p: Profile, o: DbObject) {
   return p.engine === "mongodb" ? FileJson2 : Table2;
 }
 
-function findMatches(
+export function findMatches(
   profiles: Profile[],
   catalog: Map<Profile, Catalog>,
   query: string,
   sections: Section[],
   active?: Tab,
 ) {
+  query = query.trim().toLowerCase();
   if (!query) return [];
   const hits: Hit[] = [];
   const terms = query.split(/\s+/);
@@ -159,18 +163,21 @@ function findMatches(
       ).toLowerCase();
       if (!terms.every((term) => path.includes(term))) return;
       const rank =
-        lower === query || qualified === query
+        lower === query ||
+        qualified === query ||
+        (object && terms.includes(object.name.toLowerCase()))
           ? 0
           : lower.startsWith(query)
             ? 1
             : lower.includes(query)
               ? 2
               : 3;
-      hits.push({ p, name, detail, db, object, rank });
+      hits.push({ p, name, detail, section, db, object, rank });
     }
     add(p.name, endpoint);
     const info = catalog.get(p) ?? empty;
     for (const db of new Set([
+      ...(p.database ? [p.database] : []),
       ...info.databases,
       ...info.objects.keys(),
       ...(shortcuts.get(p.id) ?? []),
@@ -186,6 +193,79 @@ function findMatches(
     (a, b) =>
       a.rank - b.rank ||
       Number(b.p.id === active?.id) - Number(a.p.id === active?.id),
+  );
+}
+
+// Offer known databases separately from real hits. An object name on its
+// own must never pick the first server on the user's behalf.
+function loadTargets(
+  profiles: Profile[],
+  catalog: Map<Profile, Catalog>,
+  terms: string[],
+) {
+  const choices: LoadTarget[] = [];
+  const sources = profiles.map((p) => ({
+    p,
+    label: [p.name, engines[p.engine][0], p.host + ":" + p.port]
+      .join(" ")
+      .toLowerCase(),
+  }));
+  const qualifiers = terms.filter(
+    (term) =>
+      term.length > 1 && sources.some(({ label }) => label.includes(term)),
+  );
+  for (const { p, label } of sources) {
+    if (!qualifiers.every((term) => label.includes(term))) continue;
+    const info = catalog.get(p);
+    const qualified = p.engine === "mysql" || p.engine === "mariadb";
+    const databases = new Set([p.database, ...(info?.databases ?? [])]);
+    const requested = [...databases].filter((db) => {
+      const name = db.toLowerCase();
+      // "mysql orders" names a connection, not the mysql system database.
+      return (
+        name &&
+        terms.some(
+          (term) =>
+            (term === name && term !== engines[p.engine][0].toLowerCase()) ||
+            (qualified && term.startsWith(name + ".")),
+        )
+      );
+    });
+    if (
+      !requested.length &&
+      p.database &&
+      (qualifiers.length || (terms.length === 1 && !terms[0].includes(".")))
+    )
+      requested.push(p.database);
+    for (const db of requested)
+      if (!info?.objects.has(db)) choices.push({ p, db });
+  }
+  return choices;
+}
+
+function SearchName({ name, terms }: { name: string; terms: string[] }) {
+  const hit = snippetHit(name, terms);
+  if (!hit) return <TreeLabel name={name} />;
+  return (
+    <span className="nav-name">
+      <span className="ell">{name.slice(0, hit.start)}</span>
+      <mark className="ell">{name.slice(hit.start, hit.end)}</mark>
+      <span className="ell" dir="rtl">
+        <bdi dir="ltr">{name.slice(hit.end)}</bdi>
+      </span>
+    </span>
+  );
+}
+
+function consoleKey(e: React.KeyboardEvent) {
+  return (
+    e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey &&
+    e.key === "Enter" &&
+    !e.nativeEvent.isComposing &&
+    e.keyCode !== 229
   );
 }
 
@@ -290,6 +370,7 @@ export function useExplorerCatalog(profiles: Profile[]) {
 export function Explorer(
   props: Actions & {
     searchRequest: number;
+    searchText?: string;
     metadata: ReturnType<typeof useExplorerCatalog>;
     profiles: Profile[];
     add: (section?: string) => void;
@@ -333,7 +414,8 @@ export function Explorer(
   const { catalog, update } = props.metadata;
   const [reveal, setReveal] = useState<Reveal>();
   const [expanded, setExpanded] = useState(new Set<string>());
-  const [cursor, setCursor] = useState(0);
+  const [lookup, setLookup] = useState<LoadTarget & { failed?: boolean }>();
+  const [cursor, setCursor] = useState<number>();
   const input = useRef<HTMLInputElement>(null);
   const tree = useRef<HTMLDivElement>(null);
   const placement = useRef<{ id: string; member?: Member } | null>(null);
@@ -390,13 +472,46 @@ export function Explorer(
     }
   });
   const results = useRef<HTMLDivElement>(null);
-  const query = search.trim().toLowerCase();
-  const matches = useMemo(
-    () => findMatches(props.profiles, catalog, query, sections, props.active),
-    [props.profiles, catalog, query, sections, props.active],
-  );
-  const count = Math.min(100, matches.length);
-  const position = Math.min(cursor, count - 1);
+  const query = search.trim();
+  const checked =
+    lookup && profileMap.get(lookup.p.id) === lookup.p ? lookup : undefined;
+  const matches = useMemo(() => {
+    // A late response from a different source must not replace the DB
+    // explicitly chosen in this search.
+    const hits = findMatches(
+      checked ? [checked.p] : props.profiles,
+      catalog,
+      query,
+      sections,
+      props.active,
+    );
+    return checked ? hits.filter((hit) => hit.db === checked.db) : hits;
+  }, [props.profiles, catalog, query, sections, props.active, checked]);
+  const terms = query.toLowerCase().split(/\s+/);
+  const loading =
+    checked &&
+    !checked.failed &&
+    !catalog.get(checked.p)?.objects.has(checked.db);
+  const targets =
+    query && !matches.length && !checked
+      ? loadTargets(props.profiles, catalog, terms)
+      : [];
+  const options: (Hit | LoadTarget)[] = matches.length ? matches : targets;
+  const total = options.length;
+  const duplicates = useMemo(() => {
+    const seen = new Set<string>(),
+      repeated = new Set<string>();
+    for (const p of props.profiles) {
+      if (seen.has(p.name)) repeated.add(p.name);
+      seen.add(p.name);
+    }
+    return repeated;
+  }, [props.profiles]);
+  const count = Math.min(100, total);
+  const initial =
+    matches.length || (targets.length === 1 && terms.length > 1) ? 0 : -1;
+  const position = Math.min(cursor ?? initial, count - 1);
+  const selected = matches[position];
 
   const expand = useCallback((id: string, open: boolean) => {
     setExpanded((prev) => {
@@ -433,35 +548,58 @@ export function Explorer(
 
   // Wait for the sidebar to be visible, but never select newly typed text
   // in a later frame. A pending jump to an earlier hit is now obsolete.
+  const handled = useRef(0);
   useLayoutEffect(() => {
-    if (!props.searchRequest) return;
+    if (handled.current === props.searchRequest) return;
     setReveal(undefined);
+    if (props.searchText !== undefined) {
+      setLookup(undefined);
+      setCursor(undefined);
+      if (props.searchText !== search) {
+        setSearch(props.searchText);
+        return;
+      }
+    }
+    handled.current = props.searchRequest;
     input.current?.focus();
     input.current?.select();
-  }, [props.searchRequest]);
+  }, [props.searchRequest, props.searchText, search]);
 
   function reset() {
     setSearch("");
-    setCursor(0);
+    setLookup(undefined);
+    setCursor(undefined);
     input.current?.focus();
   }
-  function choose(hit: Reveal, locate = false) {
+  function load(target: LoadTarget) {
+    groups.expand(target.p.id);
+    expand(target.p.id, true);
+    setLookup(target);
+    setCursor(undefined);
+    input.current?.focus();
+  }
+  function choose(hit: Reveal, action: "open" | "locate" | "console" = "open") {
     const target = {
       id: hit.p.id,
-      database: hit.db ?? hit.p.database,
+      database: hit.db ?? sourceTarget(hit.p, props.active).database,
       object: hit.object,
     };
     reset();
     groups.expand(hit.p.id);
     expand(hit.p.id, true);
+    if (action === "console") {
+      setReveal(undefined);
+      props.console(target);
+      return;
+    }
     setReveal(hit);
-    if (hit.object && !locate) props.open(target);
+    if (hit.object && action === "open") props.open(target);
     else props.select(target);
   }
   function locateCurrent() {
     const tab = props.active;
     const p = props.profiles.find((item) => item.id === tab?.id);
-    if (p && tab) choose({ p, db: tab.database, object: tab.object }, true);
+    if (p && tab) choose({ p, db: tab.database, object: tab.object }, "locate");
   }
   function searchKeys(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -483,14 +621,21 @@ export function Explorer(
             visible[0],
         );
       } else input.current?.blur();
-    } else if (e.key === "Enter" && matches[position]) {
+    } else if (e.key === "Enter") {
       e.preventDefault();
-      choose(matches[position]);
+      if (e.repeat) return;
+      if (selected) choose(selected, consoleKey(e) ? "console" : "open");
+      else if (!e.altKey && !e.metaKey && !e.ctrlKey && targets[position])
+        load(targets[position]);
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (count)
         setCursor(
-          (position + (e.key === "ArrowDown" ? 1 : -1) + count) % count,
+          e.key === "ArrowDown"
+            ? (position + 1) % count
+            : position <= 0
+              ? count - 1
+              : position - 1,
         );
       else if (!query) {
         const rows = tree.current?.querySelectorAll<HTMLElement>(navigable);
@@ -549,7 +694,8 @@ export function Explorer(
                     sections.map((s) => ({ ...s, collapsed: true })),
                   );
                 setSearch("");
-                setCursor(0);
+                setCursor(undefined);
+                setLookup(undefined);
                 tree.current?.scrollTo(0, 0);
               }}
             >
@@ -593,7 +739,8 @@ export function Explorer(
           onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => {
             setSearch(e.target.value);
-            setCursor(0);
+            setCursor(undefined);
+            setLookup(undefined);
           }}
           onKeyDown={searchKeys}
         />
@@ -607,58 +754,145 @@ export function Explorer(
       </div>
       <div className="nav-search-pane" hidden={!query}>
         <div className="nav-scope" role="status">
-          연결과 불러온 항목
-          <strong>{matches.length.toLocaleString()}건</strong>
+          {matches.length ? (
+            <>
+              검색 결과 <strong>{matches.length.toLocaleString()}건</strong>
+            </>
+          ) : targets.length && terms.length > 1 ? (
+            <>
+              객체 목록 불러오기 <strong>{targets.length}개 DB</strong>
+            </>
+          ) : loading ? (
+            <>
+              <Spinner /> 목록 불러오는 중…
+            </>
+          ) : checked?.failed ? (
+            "목록을 불러오지 못했습니다"
+          ) : (
+            "검색 결과가 없습니다"
+          )}
         </div>
+        {!!targets.length && terms.length === 1 && (
+          <div className="nav-load-title">DB를 선택해 목록 불러오기</div>
+        )}
         <div
           id="nav-matches"
           ref={results}
           role="listbox"
           aria-label="검색 결과"
         >
-          {matches.slice(0, count).map((hit, i) => {
-            const Icon = hit.object ? objectIcon(hit.p, hit.object) : Database;
+          {options.slice(0, count).map((item, i) => {
+            const { p, db } = item;
+            const loadable = !("name" in item);
+            const name = loadable ? p.name : item.name;
+            const endpoint = p.host + ":" + p.port;
+            const path = loadable
+              ? [databaseLabel(p, item.db), endpoint]
+              : db
+                ? [
+                    p.name,
+                    item.object && databaseLabel(p, db),
+                    duplicates.has(p.name) && endpoint,
+                    item.section,
+                  ].filter((s): s is string => !!s)
+                : [item.detail];
+            const title = [name, ...path].join(" · ");
+            const Icon =
+              loadable && i === position
+                ? CornerDownLeft
+                : !loadable && item.object
+                  ? objectIcon(p, item.object)
+                  : Database;
             return (
               <button
+                key={i}
                 className="nav-hit"
                 role="option"
                 tabIndex={-1}
-                key={i}
                 id={"nav-hit-" + i}
-                title={hit.name + " · " + hit.detail}
+                title={title}
+                aria-label={loadable ? title + " 목록 불러오기" : title}
                 aria-selected={i === position}
-                onClick={() => choose(hit)}
+                onClick={(e) =>
+                  loadable
+                    ? load(item)
+                    : choose(item, e.altKey ? "console" : "open")
+                }
               >
-                {hit.db ? (
-                  <Icon size={16} />
-                ) : (
-                  <Brand engine={hit.p.engine} size={17} />
-                )}
+                <Brand engine={p.engine} size={18} />
                 <span>
-                  <b className="ell">{hit.name}</b>
-                  <small className="ell">{hit.detail}</small>
+                  <b>
+                    <SearchName name={name} terms={terms} />
+                  </b>
+                  <small>
+                    {path.map((part, index) => (
+                      <span key={index}>
+                        <TreeLabel name={part} title={null} />
+                      </span>
+                    ))}
+                  </small>
                 </span>
-                {i === position && <CornerDownLeft size={14} />}
+                {db && <Icon size={14} />}
               </button>
             );
           })}
         </div>
         {!count && (
           <div className="nav-empty">
-            <SearchX size={22} />
-            <strong>검색 결과가 없습니다</strong>
-            <small>연결과 DB를 펼쳐 목록을 불러온 뒤 다시 검색하세요.</small>
-            <button onClick={reset}>목록으로 돌아가기</button>
+            {checked ? (
+              <>
+                <strong>{checked.p.name}</strong>
+                <small>{databaseLabel(checked.p, checked.db)}</small>
+                {!loading && (
+                  <button onClick={() => choose(checked, "locate")}>
+                    <LocateFixed size={14} /> DB 위치 보기
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <SearchX size={22} />
+                <small>연결과 DB를 펼쳐 목록을 불러오세요.</small>
+                <button onClick={reset}>목록으로 돌아가기</button>
+              </>
+            )}
           </div>
         )}
-        {matches.length > count && (
+        {total > count && (
           <small className="nav-limit">
             상위 {count}건 표시 · 검색어를 좁혀 보세요.
           </small>
         )}
         <div className="nav-keys">
-          <kbd>↑ ↓</kbd> 이동 <kbd>{shortcut("↵")}</kbd> 열기 <kbd>Esc</kbd>{" "}
-          닫기
+          {!!count && (
+            <span>
+              <kbd>↑ ↓</kbd> 이동
+            </span>
+          )}
+          {selected ? (
+            <>
+              <button className="plain" onClick={() => choose(selected)}>
+                <kbd>{shortcut("↵")}</kbd> 열기
+              </button>
+              <button
+                className="plain"
+                onClick={() => choose(selected, "console")}
+              >
+                <kbd>{shortcut("⌥↵")}</kbd> 콘솔
+              </button>
+            </>
+          ) : (
+            <>
+              {!!count && (
+                <span>
+                  <kbd>{shortcut("↵")}</kbd> 불러오기
+                </span>
+              )}
+              <span>
+                <kbd>Esc</kbd> 닫기
+              </span>
+            </>
+          )}
         </div>
       </div>
       <div
@@ -686,6 +920,20 @@ export function Explorer(
         }}
         onKeyDown={(e) => {
           const node = e.target as HTMLElement;
+          if (consoleKey(e) && node.matches(".node,.section-shortcut")) {
+            const item = sectionItem(node, groups)?.target;
+            if (item && !("members" in item)) {
+              const p = profileMap.get(item.id);
+              if (!p) return;
+              e.preventDefault();
+              props.console(
+                item.database
+                  ? { id: item.id, database: item.database }
+                  : sourceTarget(p, props.active),
+              );
+              return;
+            }
+          }
           if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
             e.preventDefault();
             organize(node);
@@ -776,7 +1024,7 @@ export function Explorer(
                       title={
                         p.name + " · " + databaseLabel(p, db) + " 바로가기"
                       }
-                      onClick={() => choose({ p, db }, true)}
+                      onClick={() => choose({ p, db }, "locate")}
                     >
                       <ArrowUpRight size={13} />
                       <Brand engine={p.engine} size={15} />
@@ -803,6 +1051,7 @@ export function Explorer(
                   showObjectMenu={showObjectMenu}
                   key={JSON.stringify(p)}
                   p={p}
+                  selected={p.id === (props.active?.id ?? props.expand)}
                   section={id}
                   collapsed={collapsed}
                   expanded={!collapsed && expanded.has(p.id)}
@@ -812,7 +1061,21 @@ export function Explorer(
                   }
                   info={catalog.get(p) ?? empty}
                   update={update}
-                  reveal={reveal?.p === p ? reveal : undefined}
+                  reveal={
+                    reveal?.p === p
+                      ? reveal
+                      : loading && checked.p === p
+                        ? checked
+                        : undefined
+                  }
+                  lookupFailed={
+                    loading && checked.p === p
+                      ? () =>
+                          setLookup((prev) =>
+                            prev === checked ? { ...prev, failed: true } : prev,
+                          )
+                      : undefined
+                  }
                 />
               );
             }),
@@ -859,6 +1122,7 @@ export function Explorer(
             onClick={() => props.console(objectMenu.target)}
           >
             <SquareTerminal /> 새 콘솔에서 열기
+            <kbd aria-hidden="true">{shortcut("⌥↵")}</kbd>
           </button>
           <div role="separator" />
           <button
@@ -902,6 +1166,7 @@ type SourceProps = Actions & {
   showObjectMenu: (menu: ObjectPopup) => void;
   section: string;
   collapsed: boolean;
+  selected: boolean;
   p: Profile;
   revision: number;
   revisions: ReadonlyMap<string, number>;
@@ -910,6 +1175,7 @@ type SourceProps = Actions & {
   expanded: boolean;
   toggle: (id: string, open: boolean) => void;
   reveal?: Reveal;
+  lookupFailed?: () => void;
 };
 // A collapsed row keeps its last error, but never across a profile change
 // or a new metadata request.
@@ -952,7 +1218,7 @@ const Source = memo(function Source(props: SourceProps) {
   const [busy, setBusy] = useState(false);
   const [retryIssue, retry] = useState<ConnectionIssue>();
   const [error, report] = useLoadIssue(p, revision);
-  const selected = active?.id === p.id;
+  const selected = props.selected;
   const target = sourceTarget(p, active);
   const current = target.database;
   const loaded = useRef<{ p: Profile; revision: number } | null>(null);
@@ -1199,6 +1465,9 @@ function Branch(
     if (open && visible) get();
     else report(); // An unloaded branch will fetch when it becomes visible.
   }, [props.parentRetry]);
+  useEffect(() => {
+    if (reveal && open && visible && !busy && error) props.lookupFailed?.();
+  }, [reveal, open, visible, busy, error, props.lookupFailed]);
   // Keep expansion and the Redis pattern when an ancestor is collapsed,
   // but avoid rendering the potentially large object list until visible.
   if (!visible) return null;
@@ -1382,7 +1651,10 @@ function Branch(
                   });
                 }}
                 onKeyDown={(e) => {
-                  if (
+                  if (consoleKey(e)) {
+                    e.preventDefault();
+                    props.console({ ...target, object: o });
+                  } else if (
                     (e.metaKey || e.ctrlKey) &&
                     !e.altKey &&
                     !e.shiftKey &&
@@ -1409,7 +1681,11 @@ function Branch(
                 }}
               >
                 <Icon size={14} />
-                <span className="ell">{title}</span>
+                {title.length > 18 ? (
+                  <TreeLabel name={title} title={null} />
+                ) : (
+                  <span className="ell">{title}</span>
+                )}
                 {isRedis && <small>{o.kind}</small>}
               </button>
             );

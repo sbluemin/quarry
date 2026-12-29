@@ -1,3 +1,5 @@
+import { DatabaseObjects } from "./Switcher";
+import { TreeLabel, databaseLabel } from "./SectionControls";
 import { mongoFields } from "./mongoFields";
 import type { ChangeDesc, Text } from "@codemirror/state";
 import type { TextHit } from "./SearchPreview";
@@ -23,6 +25,7 @@ import {
   Braces,
   ChartNoAxesColumn,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleStop,
@@ -139,6 +142,8 @@ type Props = {
   reselectHere: boolean;
   draft: (value?: ConsoleDraft) => void;
   queryHit?: TextHit;
+  focusOnLoad: boolean;
+  browseObject: (target: Target) => void;
   edit: (v: Edit) => void;
   notify: (s: string) => void;
   openConsole: (t: Target, query?: string, limit?: number) => void;
@@ -329,7 +334,9 @@ export function Workspace(props: Props) {
   const [resumeFocus, setResumeFocus] = useState<
     "filter" | "grid" | "emptySelection" | "find" | "json"
   >();
-  const focusAfterLookup = useRef(!!t.independent && !!t.browse);
+  const focusAfterLookup = useRef(
+    props.focusOnLoad || (!!t.independent && !!t.browse),
+  );
   // A new Redis key has its own tab. Empty SQL/MongoDB results have no
   // grid to give focus back to when the insert dialog closes.
   const firstInsert = useRef(props.insertedHere);
@@ -412,7 +419,9 @@ export function Workspace(props: Props) {
   }
   const [group, setGroup] = useState<ChartModel["bars"][number]>();
   const [find, setFind] = useState(false);
-  const [searchMatch, setMatch] = useState<Selection & { seq: number }>();
+  const [searchMatch, setMatch] = useState<
+    Selection & { seq: number; matchedCells?: readonly number[] }
+  >();
   const [lastRun, setLastRun] = useState<
     QuerySnapshot & { completedAt: number }
   >();
@@ -436,6 +445,9 @@ export function Workspace(props: Props) {
     e.currentTarget.focus({ preventScroll: true });
     setPreview(true);
   }
+  const [choosingObject, setChoosingObject] = useState(false);
+  const database = databaseLabel(p, t.database) || "기본 DB";
+  const [statementLines, setStatementLines] = useState<string>();
   const [hasSelection, setHasSelection] = useState(false);
   const [outputId, setOutputId] = useState(0);
   const [reselectOn, setReselectOn] = useState<number>();
@@ -1490,21 +1502,51 @@ export function Workspace(props: Props) {
           title={p.host + ":" + p.port + " · 연결 설정"}
         >
           <Brand engine={p.engine} size={17} />
-          <span className="ell">{p.name}</span>
+          <TreeLabel name={p.name} title={null} />
         </button>
         <ChevronRight size={13} />
-        <Database size={14} />
-        <span className="ell">
-          {t.database ? (isRedis ? "DB " + t.database : t.database) : "기본 DB"}
-        </span>
+        <button
+          className="plain database-path"
+          aria-haspopup="dialog"
+          aria-label={database + "에서 객체 열기"}
+          title={
+            p.name +
+            " · " +
+            database +
+            (props.objects?.length
+              ? " · 이 DB에서 열기"
+              : " · 불러온 객체 없음")
+          }
+          disabled={!props.objects?.length}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            setChoosingObject(true);
+          }}
+        >
+          <Database size={14} />
+          <TreeLabel name={database} title={null} />
+          {!!props.objects?.length && <ChevronDown size={12} />}
+        </button>
+        {choosingObject && (
+          <DatabaseObjects
+            tab={t}
+            profile={p}
+            objects={props.objects ?? []}
+            browse={props.browseObject}
+            prepare={props.openConsole}
+            close={() => setChoosingObject(false)}
+          />
+        )}
         {object?.schema && (
           <>
             <ChevronRight size={13} />
-            {object.schema}
+            <TreeLabel name={object.schema} />
           </>
         )}
         <ChevronRight size={13} />
-        <strong className="ell">{t.title}</strong>
+        <strong className="ell">
+          <TreeLabel name={t.title} />
+        </strong>
         <span className="spacer" />
         <button
           className={"mode-chip plain " + (p.readOnly ? "read-only" : "")}
@@ -1673,7 +1715,7 @@ export function Workspace(props: Props) {
                   <button
                     className="primary"
                     disabled={!text.trim()}
-                    onClick={() => execute(editor.current?.selection() || text)}
+                    onClick={() => editor.current?.run()}
                   >
                     <Play size={13} fill="currentColor" />
                     {hasSelection
@@ -1695,6 +1737,9 @@ export function Workspace(props: Props) {
                   >
                     <ListVideo size={16} />
                     <span>문장 실행</span>
+                    <span className="statement-lines">
+                      {statementLines && `${statementLines}줄`}
+                    </span>
                     <kbd>{shortcut("⌥↵")}</kbd>
                   </button>
                 )}
@@ -1783,9 +1828,16 @@ export function Workspace(props: Props) {
                 reportDraft(value, limit);
               }}
               selectionChanged={setHasSelection}
-              onStatementMiss={() =>
+              statementChanged={setStatementLines}
+              failure={
+                error && failedRun && failedPosition
+                  ? { error, query: failedRun.query, from: failedPosition.from }
+                  : undefined
+              }
+              onStatementMiss={(reason) =>
                 notify(
-                  "SQL 문장을 찾지 못했습니다. 실행할 부분을 직접 선택하세요.",
+                  reason ??
+                    "SQL 문장을 찾지 못했습니다. 실행할 부분을 직접 선택하세요.",
                 )
               }
               run={execute}
@@ -2111,13 +2163,14 @@ export function Workspace(props: Props) {
       )}
       {find && (
         <PageFind
+          notify={notify}
           data={data}
           thousands={describe ? noFormats : thousands}
           selection={sel}
           entries={view === "json" ? json().entries : undefined}
           pending={!!job}
           close={closeFind}
-          onMatch={(hit, hasQuery) => {
+          onMatch={(hit, hasQuery, matchedCells) => {
             if (hit)
               setSel(
                 view === "json"
@@ -2132,7 +2185,9 @@ export function Workspace(props: Props) {
             )
               setSel(undefined);
             setMatch((old) =>
-              hit ? { ...hit, seq: (old?.seq ?? 0) + 1 } : undefined,
+              hit
+                ? { ...hit, matchedCells, seq: (old?.seq ?? 0) + 1 }
+                : undefined,
             );
           }}
         />
@@ -2154,13 +2209,16 @@ export function Workspace(props: Props) {
               )
             ) : (
               <button
+                title="오류 위치로 이동 (편집기에서 F8)"
+                aria-label="쿼리 수정"
+                aria-keyshortcuts="F8"
                 onClick={() => {
                   setExpanded(false);
                   setFixRequested(true);
                 }}
               >
                 <PenLine size={13} />
-                쿼리 수정
+                쿼리 수정 <kbd aria-hidden="true">F8</kbd>
               </button>
             )}
             {editingObject && !isRedis && filter && (
@@ -2213,10 +2271,6 @@ export function Workspace(props: Props) {
           <div className="center console-prompt">
             <SquareTerminal size={23} />
             <strong>쿼리를 실행하면 결과가 여기에 표시됩니다.</strong>
-            <span>
-              일부만 실행하려면 해당 영역을 선택한 뒤{" "}
-              <kbd>{shortcut("⌘ ↵")}</kbd>를 누르세요.
-            </span>
           </div>
         ))
       ) : !data.columns.length &&

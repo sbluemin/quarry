@@ -1,6 +1,7 @@
 import {
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -24,8 +25,13 @@ import {
   selectAll,
   standardKeymap,
 } from "@codemirror/commands";
-import { bracketMatching } from "@codemirror/language";
 import {
+  bracketMatching,
+  syntaxTree,
+  syntaxTreeAvailable,
+} from "@codemirror/language";
+import {
+  executableRange,
   sourceLocation,
   statementAtCursor,
   statementRange,
@@ -47,6 +53,7 @@ import {
 import {
   Decoration,
   EditorView,
+  ViewPlugin,
   keymap,
   placeholder,
   type DecorationSet,
@@ -65,6 +72,7 @@ export type EditorHandle = {
   focusError: (error: string, failed?: FailedQuery) => boolean;
   selectAll: () => void;
   selectStatement: () => void;
+  run: () => void;
   runStatement: () => void;
   format: () => Promise<void>;
   focus: () => void;
@@ -76,8 +84,10 @@ type Props = {
   engine: Engine;
   value: string;
   onChange: (text: string, changes: ChangeDesc, doc: Text) => void;
-  onStatementMiss?: () => void;
+  onStatementMiss?: (reason?: string) => void;
   selectionChanged?: (selected: boolean) => void;
+  statementChanged?: (lines: string | undefined) => void;
+  failure?: { error: string; query: string; from: number };
   filter?: {
     columns: Column[];
     hint: string;
@@ -115,6 +125,86 @@ async function formatted(engine: Engine, raw: string) {
 function selection(view: EditorView) {
   const { from, to } = view.state.selection.main;
   return view.state.sliceDoc(from, to);
+}
+
+// Preview only complete parser output. Cursor movement must never force a
+// parse or copy a whole statement. Alt+Enter resolves the range again.
+function statementPreview(show: Props["statementChanged"]) {
+  const mark = Decoration.mark({ class: "cm-current-statement" });
+  return ViewPlugin.define(
+    (view) => {
+      let lines: string | undefined;
+      function preview(state: EditorState) {
+        const tree = syntaxTree(state);
+        const range =
+          tree.length === state.doc.length && syntaxTreeAvailable(state)
+            ? executableRange(state, tree)
+            : undefined;
+        const next =
+          range && sourceLocation(state.doc, range.anchor, range.head).lines;
+        if (next !== lines) {
+          lines = next;
+          show?.(lines);
+        }
+        return range && state.selection.main.empty
+          ? Decoration.set(mark.range(range.anchor, range.head))
+          : Decoration.none;
+      }
+      return {
+        decorations: preview(view.state),
+        update(u) {
+          if (
+            u.docChanged ||
+            u.selectionSet ||
+            syntaxTree(u.startState) !== syntaxTree(u.state)
+          )
+            this.decorations = preview(u.state);
+        },
+      };
+    },
+    {
+      // Wrap the syntax tokens once per line, including nested error marks.
+      provide: (plugin) =>
+        EditorView.outerDecorations.of(
+          (view) => view.plugin(plugin)?.decorations ?? Decoration.none,
+        ),
+    },
+  );
+}
+
+type Problem = ReturnType<typeof errorRange>;
+const markProblem = StateEffect.define<Problem>();
+const problem = StateField.define<Problem>({
+  create: () => undefined,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(markProblem)) return effect.value;
+    }
+    return tr.docChanged ? undefined : value;
+  },
+  provide: (field) =>
+    EditorView.decorations.from(field, (range) =>
+      range?.head && range.head > range.anchor
+        ? Decoration.set(
+            Decoration.mark({ class: "cm-query-problem" }).range(
+              range.anchor,
+              range.head,
+            ),
+          )
+        : Decoration.none,
+    ),
+});
+
+function focusProblem(view: EditorView, range: Problem) {
+  closeCompletion(view);
+  // Typing a fix must never replace an unrelated selection when the original
+  // diagnostic can no longer be mapped to the current document.
+  view.dispatch({
+    selection: range ?? { anchor: view.state.selection.main.head },
+    scrollIntoView: true,
+  });
+  view.focus();
+  return !!range;
 }
 
 // This action only highlights text. A separate, deliberate run always goes
@@ -198,6 +288,8 @@ export function Editor({
   value,
   onChange,
   selectionChanged,
+  statementChanged,
+  failure,
   onStatementMiss,
   filter,
   run,
@@ -227,11 +319,30 @@ export function Editor({
   }
   const cancel = filter?.cancel;
   const callbacks = useRef({ run, onChange, cancel, onStatementMiss });
+  function ambiguousScope(v: EditorView) {
+    // A new, empty primary caret can coexist with visible secondary selections.
+    // Falling back to the document here would run unselected statements.
+    if (filter || documentMode || v.state.selection.ranges.length === 1)
+      return false;
+    callbacks.current.onStatementMiss?.(
+      "커서가 여러 개입니다. 실행할 범위를 하나만 선택하세요.",
+    );
+    return true;
+  }
+  function submit(v: EditorView) {
+    if (v.composing) return false;
+    closeCompletion(v);
+    v.focus();
+    if (ambiguousScope(v)) return true;
+    callbacks.current.run((!filter && selection(v)) || v.state.doc.toString());
+    return true;
+  }
   function runStatement(v: EditorView) {
     if (v.composing) return false;
     closeCompletion(v);
-    const current = statementAtCursor(v.state);
     v.focus();
+    if (ambiguousScope(v)) return true;
+    const current = statementAtCursor(v.state);
     if (current) callbacks.current.run(current.query, current);
     else callbacks.current.onStatementMiss?.();
     return true;
@@ -241,19 +352,31 @@ export function Editor({
   }, [run, onChange, cancel, onStatementMiss]);
 
   useLayoutEffect(() => {
-    function submit(v: EditorView) {
-      if (v.composing) return false;
-      closeCompletion(v);
-      const doc = v.state.doc.toString();
-      callbacks.current.run(filter ? doc : selection(v) || doc);
-      return true;
-    }
     const view = new EditorView({
       parent: host.current!,
       doc: value,
       extensions: [
         focusedHistory,
-        ...(filter || documentMode ? [] : [queryHit]),
+        ...(filter || documentMode
+          ? []
+          : [
+              queryHit,
+              problem,
+              ...(redis(engine) || engine === "mongodb"
+                ? []
+                : [statementPreview(statementChanged)]),
+              Prec.highest(
+                keymap.of([
+                  {
+                    key: "F8",
+                    run: (v) => {
+                      const range = v.state.field(problem);
+                      return !v.composing && !!range && focusProblem(v, range);
+                    },
+                  },
+                ]),
+              ),
+            ]),
         // Tauri assigns a CSP nonce to the initial stylesheet in packaged builds.
         // CodeMirror needs it for the styles it mounts when an editor opens.
         EditorView.cspNonce.of(
@@ -367,7 +490,9 @@ export function Editor({
             setNoMatches(!completionStatus(u.state));
           }
           if (u.selectionSet || u.docChanged)
-            selectionChanged?.(!u.state.selection.main.empty);
+            selectionChanged?.(
+              u.state.selection.ranges.some((range) => !range.empty),
+            );
           if (
             u.docChanged &&
             !u.transactions.some((t) => t.annotation(external))
@@ -419,6 +544,17 @@ export function Editor({
       annotations: external.of(true),
     });
   }, [value]);
+  const problemRange = useMemo(
+    () =>
+      failure &&
+      errorRange(failure.error, { ...failure, source: value }, value),
+    [value, failure?.error, failure?.query, failure?.from],
+  );
+  useLayoutEffect(() => {
+    const view = editor.current;
+    if (!view || (!problemRange && !view.state.field(problem, false))) return;
+    view.dispatch({ effects: markProblem.of(problemRange) });
+  }, [problemRange]);
 
   useImperativeHandle(
     api,
@@ -466,17 +602,9 @@ export function Editor({
       focusError: (error, failed) => {
         const v = editor.current;
         if (!v) return false;
-        closeCompletion(v);
         const range =
           failed && errorRange(error, failed, v.state.doc.toString());
-        // Do not leave an unrelated statement selected if the diagnostic
-        // no longer has a safe target. Typing a fix would replace it.
-        v.dispatch({
-          selection: range ?? { anchor: v.state.selection.main.head },
-          scrollIntoView: true,
-        });
-        v.focus();
-        return !!range;
+        return focusProblem(v, range);
       },
       selectAll: () => {
         const v = editor.current;
@@ -498,6 +626,9 @@ export function Editor({
       },
       assist: () => {
         if (editor.current) showAssist(editor.current);
+      },
+      run: () => {
+        if (editor.current) submit(editor.current);
       },
       runStatement: () => {
         if (editor.current) runStatement(editor.current);
@@ -534,7 +665,12 @@ export function Editor({
   );
 
   return (
-    <div className="quarry-editor" data-theme={theme} data-engine={engine}>
+    <div
+      className="quarry-editor"
+      data-theme={theme}
+      data-engine={engine}
+      data-error-location={problemRange ? true : undefined}
+    >
       <div className="editor-host" ref={host} />
       {noMatches && (
         <span className="assist-empty" role="status">

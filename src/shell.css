@@ -56,7 +56,10 @@
 }
 .rail .iconbtn.on {
   background: var(--rail-active);
-  color: var(--ink);
+  color: var(--active-ink);
+}
+.rail .iconbtn.on svg {
+  stroke-width: 1.85;
 }
 .rail .rule {
   width: 22px;
@@ -76,7 +79,7 @@
   grid-column: 1 / -1;
   min-width: 0;
   --gutter: 14px;
-  box-shadow: inset 0 -1px var(--edge);
+  box-shadow: inset 0 -1px var(--line);
 }
 .shell[data-platform="macos"] .titlebar {
   --gutter: 94px;
@@ -84,15 +87,15 @@
 .titlebar-brand {
   flex: none;
   width: calc(var(--rail-width) + var(--sidebar-size));
-  min-width: calc(var(--gutter) + 138px);
+  min-width: calc(var(--gutter) + 164px);
   height: 100%;
   gap: 7px;
   padding-inline: var(--gutter) 9px;
 }
 .titlebar-brand strong {
-  font-size: 13.5px;
+  font-size: 14px;
   letter-spacing: -0.25px;
-  font-weight: 610;
+  font-weight: 660;
 }
 .titlebar .iconbtn {
   color: var(--muted);
@@ -137,9 +140,10 @@
 }
 .tab {
   flex: none;
-  max-width: 290px;
-  height: calc(100% - 7px);
-  padding: 0 5px 0 0;
+  min-width: 92px;
+  max-width: 268px;
+  height: calc(100% - 5px);
+  padding-right: 5px;
   gap: 2px;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   color: var(--muted);
@@ -148,14 +152,15 @@
   background: var(--list-hover);
   color: var(--text);
 }
-.tab button:first-child {
-  padding: 0 4px 0 12px;
+.tab > button:first-child {
+  padding: 0 3px 0 10px;
   min-width: 0;
-  flex-shrink: 1;
-  max-width: 250px;
+  flex: auto;
+  max-width: 240px;
   justify-content: flex-start;
+  text-align: left;
   font-size: 12.5px;
-  font-weight: 440;
+  font-weight: 480;
   color: inherit;
   height: 100%;
 }
@@ -167,55 +172,41 @@
   max-width: calc(100% - var(--title-inset, 0px));
   translate: var(--title-inset, 0px) 0;
 }
-.tab-label:has(.tab-context) > span.ell {
-  flex-shrink: 0;
-  max-width: min(112px, calc(100% - 39px));
-}
-/* Repeated keys need both their suffix and the connection. Keep the
-   connection below the key, without expanding the title bar. */
-.tab:has(.tab-label > .section-label + .tab-context) button:first-child {
-  max-width: 139px;
-  padding-inline: 9px 3px;
-}
-.tab-label:has(> .section-label + .tab-context) {
+/* The second line disambiguates tabs without growing the native title bar. */
+.tab-label:has(.tab-context) {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
-  column-gap: 6px;
+  grid-template-columns: 15px minmax(0, 1fr);
+  grid-template-rows: 16px 14px;
+  grid-auto-flow: column;
   row-gap: 0;
-  line-height: 15px;
+  line-height: 16px;
 }
-.tab-label:has(> .section-label + .tab-context) > svg:first-child {
-  grid-row: 1/3;
-}
-.tab-label:has(> .section-label + .tab-context) > .tab-context {
-  grid-area: 2/2/3/4;
-  font-size: 10.5px;
-  line-height: 13px;
-}
-.tab .tab-label:has(.tab-context) > span.section-label {
-  max-width: 100%;
+.tab-label:has(.tab-context) > :is(svg, .dot) {
+  grid-row: 1 / -1;
 }
 .tab[data-sliver] .tab-label > :is(span, small) {
   visibility: hidden;
-}
-.titlebar:has(.tab-context .section-label) .switch-trigger {
-  max-width: 128px;
 }
 .tab button:first-child:enabled:hover {
   background: transparent;
 }
 .tab .tab-context {
+  grid-area: 2 / 2;
   display: flex;
   align-items: center;
   gap: 3px;
-  font-weight: 410;
+  font-weight: 450;
+  line-height: 14px;
   font-size: 11px;
-  max-width: 172px;
   color: var(--muted);
 }
 .tab-context > span:first-child:not(:only-child) {
   flex: none;
-  max-width: 96px;
+  max-width: 104px;
+}
+.tab-context > span + span {
+  color: var(--text);
+  font-weight: 540;
 }
 .tab .dot,
 .switch-trigger .dot {
@@ -224,11 +215,14 @@
   height: 7px;
 }
 .tab.active {
-  background: var(--panel);
+  background: var(--list-selected);
   color: var(--ink);
 }
 .tab.active button:first-child {
-  font-weight: 600;
+  font-weight: 650;
+}
+.tab.active :is(.tab-context, .iconbtn) {
+  color: var(--text);
 }
 .tab-label > svg:first-child {
   color: color-mix(
@@ -265,8 +259,8 @@
   color: var(--ink);
   background: var(--list-hover);
 }
-.titlebar:has(.tab-context > span + span) .switch-trigger {
-  max-width: 184px;
+.titlebar:has(.tab-context) .switch-trigger {
+  max-width: 166px;
 }
 .switch-trigger kbd {
   margin-left: auto;

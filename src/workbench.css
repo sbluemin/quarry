@@ -49,8 +49,7 @@ main {
 .switch-trigger kbd,
 .nav-search kbd,
 .filter kbd,
-.switcher kbd,
-.console-prompt kbd {
+.switcher kbd {
   flex: none;
   font: 500 10.5px var(--sans);
   letter-spacing: 0.1px;
@@ -65,13 +64,19 @@ main {
   height: 36px;
   padding-inline: 13px;
   gap: 6px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.worktop > .lucide-chevron-right {
+  color: var(--hint);
+  width: 12px;
 }
 .worktop .crumb {
   padding-inline: 6px;
   margin-left: -6px;
   color: var(--text);
-  font-size: 12px;
-  font-weight: 510;
+  font-size: 12.5px;
+  font-weight: 560;
 }
 .worktop > .ell,
 .worktop > .crumb {
@@ -80,12 +85,12 @@ main {
 }
 .worktop strong.ell {
   max-width: 36%;
-  font-weight: 540;
+  font-weight: 640;
+  color: var(--ink);
 }
 .worktop .mode-chip {
-  height: 23px;
+  height: 24px;
   font-size: 11.5px;
-  border: 1px solid var(--line);
   gap: 5px;
   color: var(--muted);
 }
@@ -97,17 +102,18 @@ main {
 .worktop .copy-console {
   gap: 6px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--text);
 }
 .open-sql {
-  font-weight: 560;
-  height: 28px;
+  font-weight: 600;
+  height: 26px;
   gap: 6px;
-  color: var(--accent);
-  padding-inline: 8px;
+  color: var(--active-ink);
+  padding-inline: 9px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .worktop > .open-sql:hover {
-  background: color-mix(in srgb, var(--focus) 10%, transparent);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 .toolrow,
 .console-actions {
@@ -117,13 +123,14 @@ main {
 .toolrow {
   /* Keep the same baseline when schema mode hides the 31px insert button. */
   min-height: 42px;
-  padding-block: 3px 8px;
+  padding-block: 5px 6px;
+  gap: 4px;
 }
 .toolrow .segments {
   background: transparent;
   border: none;
   padding: 0;
-  gap: 5px;
+  gap: 3px;
 }
 .toolrow .segments button {
   flex: none;
@@ -137,8 +144,8 @@ main {
   border-radius: var(--radius);
 }
 .toolrow .segments button.sel {
-  color: var(--ink);
-  font-weight: 590;
+  color: var(--active-ink);
+  font-weight: 630;
   background: var(--list-selected);
 }
 .toolrow .segments button:not(.sel):hover {
@@ -147,7 +154,7 @@ main {
 }
 .toolrow .add-row {
   color: var(--text);
-  font-weight: 520;
+  font-weight: 550;
 }
 .toolrow .delete-entry {
   width: auto;
@@ -694,136 +701,6 @@ main {
   width: 20px;
   height: 20px;
 }
-.switcher {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.switcher > label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 36px 0 9px;
-  height: 34px;
-  margin: 7px 7px 0;
-  flex: none;
-  color: var(--muted);
-  background: var(--input);
-  border: 1px solid var(--focus);
-  border-radius: var(--radius);
-}
-.switcher input {
-  background: transparent;
-  border: none;
-  flex: 1;
-  height: 30px;
-  color: var(--text);
-  padding: 0;
-}
-.switcher [role="listbox"] {
-  padding: 6px 9px 10px;
-  min-height: 90px;
-  max-height: clamp(220px, 48vh, 398px);
-  overflow: auto;
-  scroll-padding: 8px;
-}
-.switcher small {
-  display: block;
-  padding: 9px 10px 5px;
-  font-weight: 510;
-}
-.switcher [role="option"] {
-  border: none;
-  font-size: 12px;
-  justify-content: flex-start;
-  display: flex;
-  width: 100%;
-  gap: 9px;
-  text-align: left;
-  height: 32px;
-  padding: 0 10px;
-  background: transparent;
-  color: var(--muted);
-}
-.switcher [role="option"] strong {
-  flex: none;
-  max-width: 56%;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 520;
-}
-.switcher [role="option"]:has(.switch-query) {
-  flex-wrap: wrap;
-  height: auto;
-  row-gap: 4px;
-  padding-block: 8px;
-}
-.switcher [role="option"]:has(.switch-query) > span.ell {
-  flex: 1 1 0;
-}
-.switch-query {
-  flex: 0 0 100%;
-  padding-left: 24px;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--muted);
-}
-.switcher .switch-endpoint {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-}
-.switcher .switch-endpoint + .switch-status {
-  margin-left: 0;
-}
-.switcher .switch-status {
-  margin-left: auto;
-  flex: none;
-  white-space: nowrap;
-  color: var(--text);
-  font-size: 11.5px;
-}
-.switcher .switch-status + kbd {
-  margin-left: 0;
-}
-.switcher kbd {
-  margin-left: auto;
-  background: var(--bg);
-}
-.switcher [role="option"][aria-selected="true"] {
-  background: var(--soft);
-  color: var(--text);
-}
-.switcher [aria-selected="true"] strong {
-  color: var(--ink);
-}
-.switcher mark {
-  color: var(--blue);
-  background: transparent;
-  font-weight: 700;
-}
-.switcher p {
-  text-align: center;
-  padding: 40px;
-  color: var(--muted);
-}
-.switcher footer {
-  gap: 6px;
-  padding-block: 9px;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.switcher footer kbd {
-  margin-left: 8px;
-}
-.switcher footer .segments {
-  padding: 2px;
-  margin-right: 4px;
-}
-.switcher footer .segments button {
-  height: 22px;
-  font-size: 11.5px;
-  padding: 0 6px;
-}
 @container (max-width:789px) {
   .toolrow .segments button {
     padding-inline: 7px;
@@ -871,25 +748,6 @@ main {
   }
 }
 
-dialog:has(.switcher) {
-  margin-top: 43px;
-  width: min(590px, 75vw);
-  border-color: var(--border);
-}
-dialog:has(.switcher)::backdrop {
-  background: transparent;
-  backdrop-filter: none;
-}
-dialog:has(.switcher) > header {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  padding: 0;
-  border: 0;
-}
-dialog:has(.switcher) h2 {
-  display: none;
-}
 .console-actions .select-statement {
   font-size: 12px;
   color: var(--muted);

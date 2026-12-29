@@ -19,6 +19,7 @@ import {
   Check,
   ArrowUp,
   ChevronUp,
+  ChevronDown,
   Columns2,
   List,
   Braces,
@@ -43,7 +44,6 @@ import {
   display,
   columnLabel,
   copy,
-  exactNumber,
   pretty,
   equality,
   records,
@@ -52,6 +52,7 @@ import {
   type GridData,
   type Column,
 } from "./core";
+import { tsv } from "./grid-clipboard";
 import { grouped, numeric, summarize } from "./grid-summary";
 import type { RowAction } from "./rowSnapshot";
 import { suggestedLabel, type ChartModel } from "./chart";
@@ -108,7 +109,7 @@ type Props = {
   desc: boolean;
   sortAction?: (name: string) => (() => void) | undefined;
   selection?: Selection;
-  searchMatch?: Selection & { seq: number };
+  searchMatch?: Selection & { seq: number; matchedCells?: readonly number[] };
   select: (s: Selection) => void;
   inspect: (keyboard?: boolean) => void;
   compare?: RowAction;
@@ -171,27 +172,17 @@ function extend(point: Point, anchor?: Point): Selection {
   return { ...point, anchor: { row: anchor.row, col: anchor.col } };
 }
 
-// Plain single-cell copies preserve the original text. For rectangular
-// selections quote embedded delimiters and guard spreadsheet formula prefixes.
-function tsv(data: GridData, includeHeader = false) {
-  function field(value: unknown, kind?: string) {
-    let text = display(value);
-    if (!exactNumber(value, kind) && /^(\s*[=+@-]|[\t\r])/.test(text))
-      text = "'" + text;
-    return /["\t\r\n]/.test(text)
-      ? '"' + text.replaceAll('"', '""') + '"'
-      : text;
+// PageFind already has sorted cell offsets. Check only rendered cells without
+// duplicating potentially large search results in a Set on every keystroke.
+function hasMatch(hits: readonly number[], offset: number) {
+  let left = 0,
+    right = hits.length;
+  while (left < right) {
+    const mid = Math.floor((left + right) / 2);
+    if (hits[mid] < offset) left = mid + 1;
+    else right = mid;
   }
-  const lines = data.rows.map((row) =>
-    row
-      .map((v, i) =>
-        field(v, data.documentMode ? undefined : data.columns[i]?.kind),
-      )
-      .join("\t"),
-  );
-  if (includeHeader)
-    lines.unshift(data.columns.map((c) => field(c.name)).join("\t"));
-  return lines.join("\n");
+  return hits[left] === offset;
 }
 
 const tones: Record<string, string> = {
@@ -530,6 +521,10 @@ export const Grid = memo(function Grid({
       ? referenceLinks(engine, foreignKeys, data, selection)
       : [];
   const header = menu?.header;
+  function openColumnMenu(el: HTMLElement, i: number) {
+    const rect = el.getBoundingClientRect();
+    showMenu(rect.left, rect.bottom, i, rect);
+  }
   const formatColumn = columns[header ?? selection?.col ?? -1];
   const formatAction = formatColumn &&
     numeric(formatColumn.kind) &&
@@ -829,7 +824,15 @@ export const Grid = memo(function Grid({
   // destination. Switching tabs by itself must preserve manual scrolling.
   const deferred = useRef<Point | undefined>(undefined);
   useLayoutEffect(() => {
-    const point = searchMatch ?? (selection?.reveal ? selection : undefined);
+    // After leaving the find field, the user can navigate the grid while the
+    // search stays open. A previous hit must never scroll the new cell away.
+    const point =
+      selection?.reveal ||
+      (selection &&
+        selection.row === searchMatch?.row &&
+        selection.col === searchMatch.col)
+        ? selection
+        : undefined;
     deferred.current = point;
     if (point && scroller.current?.clientWidth) {
       reveal(point);
@@ -1162,11 +1165,13 @@ export const Grid = memo(function Grid({
               <div
                 key={i}
                 role="columnheader"
+                aria-label={columnLabel(c.name)}
+                data-menu-open={header === i || undefined}
                 style={sticky[i]}
                 data-frozen={i < fixed || undefined}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  showMenu(e.clientX, e.clientY, i);
+                  openColumnMenu(e.currentTarget, i);
                 }}
                 onKeyDown={(e) => {
                   if (
@@ -1174,8 +1179,7 @@ export const Grid = memo(function Grid({
                     (e.shiftKey && e.key === "F10")
                   ) {
                     e.preventDefault();
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    showMenu(rect.left, rect.bottom, i);
+                    openColumnMenu(e.currentTarget, i);
                   }
                 }}
                 aria-sort={
@@ -1202,7 +1206,7 @@ export const Grid = memo(function Grid({
                   c.kind +
                   (c.primary ? " · PK" : "") +
                   (i < fixed ? " · 고정됨" : "") +
-                  " · 우클릭으로 열 작업" +
+                  " · 열 작업 (Shift+F10)" +
                   (rows.length
                     ? onSort
                       ? " · Shift+클릭으로 열 선택"
@@ -1212,6 +1216,7 @@ export const Grid = memo(function Grid({
               >
                 <button
                   style={{ paddingInline: "var(--edge-" + i + ", 8px)" }}
+                  aria-keyshortcuts="Shift+F10"
                   disabled={!onSort && !rows.length}
                   onClick={(e) => {
                     if (rows.length && (e.shiftKey || !onSort)) selectColumn(i);
@@ -1227,6 +1232,21 @@ export const Grid = memo(function Grid({
                   <span className="ell">{columnLabel(c.name)}</span>
                   {sort === c.name &&
                     (desc ? <ArrowDown size={14} /> : <ArrowUp size={14} />)}
+                </button>
+                <button
+                  type="button"
+                  className="column-actions"
+                  aria-label={columnLabel(c.name) + " 열 작업"}
+                  title="열 작업 (Shift+F10)"
+                  aria-expanded={header === i}
+                  aria-haspopup="menu"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    if (e.shiftKey && rows.length) selectColumn(i);
+                    else openColumnMenu(e.currentTarget.parentElement!, i);
+                  }}
+                >
+                  <ChevronDown size={14} />
                 </button>
                 <div
                   className="resize-col"
@@ -1252,6 +1272,7 @@ export const Grid = memo(function Grid({
           return (
             <div
               aria-rowindex={r + 2}
+              data-current-row={active || undefined}
               className={"g-row body-row " + (selectedRow ? "picked" : "")}
               role="row"
               key={vi.key.toString()}
@@ -1278,6 +1299,14 @@ export const Grid = memo(function Grid({
                     role="gridcell"
                     id={id + "-" + r + "-" + i}
                     aria-selected={inRange}
+                    data-found={
+                      (searchMatch?.matchedCells &&
+                        hasMatch(
+                          searchMatch.matchedCells,
+                          r * columns.length + i,
+                        )) ||
+                      undefined
+                    }
                     data-grid-row={r}
                     data-grid-col={i}
                     aria-colindex={i + 2}
@@ -1329,7 +1358,10 @@ export const Grid = memo(function Grid({
                       format={numeric(c.kind) && thousands.includes(c.name)}
                       documentMode={data.documentMode}
                       match={
-                        searchMatch?.row === r && searchMatch.col === i
+                        active &&
+                        selection?.col === i &&
+                        searchMatch?.row === r &&
+                        searchMatch.col === i
                           ? searchMatch.match
                           : undefined
                       }

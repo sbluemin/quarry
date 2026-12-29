@@ -4,31 +4,57 @@
 }
 .query-error summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   cursor: pointer;
+  font-weight: 550;
+}
+.query-error summary code {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.query-error summary:focus-visible {
+  border-radius: var(--radius-sm);
+  outline-offset: 2px;
 }
 .query-error summary::-webkit-details-marker {
   display: none;
 }
 .query-error .error-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   flex: none;
   margin-left: auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 11.5px;
+}
+.query-error .error-toggle svg {
+  margin-top: 0;
 }
 .query-error summary:hover .error-toggle {
   color: var(--ink);
 }
-.query-error .error-toggle::after {
-  content: " 보기";
-}
-.query-error details[open] .error-toggle::after {
-  content: " 접기";
+.query-error details[open] .error-toggle svg {
+  transform: rotate(180deg);
 }
 .query-error details > div {
   margin-top: 6px;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
+}
+.workerror button[aria-keyshortcuts="F8"] kbd {
+  margin-left: 2px;
+}
+.console-pane:not(:has([data-error-location]))
+  ~ .workerror
+  button[aria-keyshortcuts="F8"]
+  kbd {
+  display: none;
+}
+@container (max-width: 580px) {
+  .workerror button[aria-keyshortcuts="F8"] kbd {
+    display: none;
+  }
 }

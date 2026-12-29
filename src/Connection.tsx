@@ -1,6 +1,6 @@
 import { connectionIssue } from "./connection-error";
 import { credentialStore } from "./platform";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   Check,
   CircleCheck,
@@ -111,6 +111,7 @@ export function Connection({
   removed,
 }: Props) {
   const form = useRef<HTMLFormElement>(null);
+  const name = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(initial);
   const [engineStop, setEngineStop] = useState(initial.engine);
   const [section, setSection] = useState(sectionId);
@@ -153,6 +154,11 @@ export function Connection({
     );
   // null keeps the existing Keychain entry. An explicit empty string removes it.
   const secret = demo ? null : clear ? "" : password || null;
+
+  useLayoutEffect(() => {
+    name.current?.focus();
+    name.current?.select();
+  }, []);
 
   function update(values: Partial<Profile>) {
     setDraft({ ...draft, ...values });
@@ -299,41 +305,44 @@ export function Connection({
         >
           <section className="modalbody">
             <fieldset disabled={!!busy}>
-              <div
-                className="engines"
-                role="group"
-                aria-label="데이터베이스 엔진"
-                onKeyDown={(event) => moveChoice(event)}
-                onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget))
-                    setEngineStop(draft.engine);
-                }}
-              >
-                {(Object.keys(engines) as Engine[]).map((engine) => (
-                  <button
-                    type="button"
-                    key={engine}
-                    disabled={demo}
-                    aria-pressed={draft.engine === engine}
-                    tabIndex={engineStop === engine ? 0 : -1}
-                    onFocus={() => setEngineStop(engine)}
-                    onClick={(event) => {
-                      event.currentTarget.focus({ preventScroll: true });
-                      choose(engine);
-                    }}
-                  >
-                    <Brand engine={engine} size={20} />
-                    {engines[engine][0]}
-                    {draft.engine === engine && (
-                      <Check className="active-engine" size={13} />
-                    )}
-                  </button>
-                ))}
-              </div>
-              {demo && (
-                <div className="hint">
-                  <LockKeyhole size={14} />
-                  로컬 데모의 서버 주소와 인증 설정은 고정됩니다.
+              {demo ? (
+                <div className="demo-engine">
+                  <Brand engine={draft.engine} size={20} />
+                  <strong>{engines[draft.engine][0]}</strong>
+                  <span className="spacer" />
+                  <LockKeyhole size={13} />
+                  로컬 데모 · 주소와 인증 설정 고정
+                </div>
+              ) : (
+                <div
+                  className="engines"
+                  role="group"
+                  aria-label="데이터베이스 엔진"
+                  onKeyDown={(event) => moveChoice(event)}
+                  onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget))
+                      setEngineStop(draft.engine);
+                  }}
+                >
+                  {(Object.keys(engines) as Engine[]).map((engine) => (
+                    <button
+                      type="button"
+                      key={engine}
+                      aria-pressed={draft.engine === engine}
+                      tabIndex={engineStop === engine ? 0 : -1}
+                      onFocus={() => setEngineStop(engine)}
+                      onClick={(event) => {
+                        event.currentTarget.focus({ preventScroll: true });
+                        choose(engine);
+                      }}
+                    >
+                      <Brand engine={engine} size={20} />
+                      {engines[engine][0]}
+                      {draft.engine === engine && (
+                        <Check className="active-engine" size={13} />
+                      )}
+                    </button>
+                  ))}
                 </div>
               )}
               <div className="name-row">
@@ -341,6 +350,7 @@ export function Connection({
                   연결 이름
                   <input
                     {...field("name")}
+                    ref={name}
                     value={draft.name}
                     placeholder={defaultName}
                     maxLength={80}
@@ -545,7 +555,7 @@ export function Connection({
                     ? `저장하면 이 연결의 비밀번호를 ${credentialStore}에서 삭제합니다.`
                     : changed && !password
                       ? "접속 대상이 바뀌었습니다. 비밀번호를 다시 입력하거나 ‘비밀번호 없음’을 선택하세요."
-                      : `연결을 저장할 때 비밀번호는 ${credentialStore}에 보관합니다.`}
+                      : `비밀번호를 ${credentialStore}에 저장합니다.`}
                 </div>
               )}
               <div className="options">
@@ -580,16 +590,11 @@ export function Connection({
                   </label>
                 )}
                 <span className="spacer" />
-                <span
-                  className={"access" + (draft.readOnly ? "" : " writable")}
-                >
-                  {draft.readOnly ? (
-                    <LockKeyhole size={13} />
-                  ) : (
-                    <PencilLine size={13} />
-                  )}
-                  {draft.readOnly ? "조회만 허용" : "데이터 변경 허용"}
-                </span>
+                {!draft.readOnly && (
+                  <span className="writable">
+                    <PencilLine size={13} /> 데이터 변경 허용
+                  </span>
+                )}
               </div>
               {!demo && draft.tls && draft.trustCert && (
                 <div className="hint caution">

@@ -7,6 +7,7 @@ pub mod store;
 mod updates;
 
 use anyhow::{Context, Result};
+use mcp::lan::{self, Lan};
 use model::{Engine, Output, Profile, Request};
 use std::{
     collections::HashMap,
@@ -33,6 +34,34 @@ fn locked<T>(s: &Mutex<T>) -> Api<std::sync::MutexGuard<'_, T>> {
 
 fn demo_mode() -> bool {
     std::env::args_os().any(|s| s == "--demo")
+}
+
+#[tauri::command]
+fn lan_networks() -> Api<Vec<lan::Network>> {
+    lan::networks().map_err(error)
+}
+#[tauri::command]
+fn lan_status(lan: State<'_, Lan>) -> Option<lan::Info> {
+    lan.status()
+}
+#[tauri::command]
+fn lan_token(lan: State<'_, Lan>) -> Option<String> {
+    lan.token()
+}
+#[tauri::command]
+async fn lan_start(app: tauri::AppHandle, network: serde_json::Value) -> Api<lan::Info> {
+    app.state::<Lan>()
+        .start(
+            app.path().app_data_dir().map_err(error)?,
+            network,
+            &app.state::<updates::Updates>(),
+        )
+        .map_err(error)
+}
+#[tauri::command]
+async fn lan_stop(lan: State<'_, Lan>) -> Api<()> {
+    lan.stop();
+    Ok(())
 }
 
 #[tauri::command]
@@ -341,6 +370,7 @@ pub fn launch() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Updates::default())
+        .manage(Lan::default())
         .manage(ExitGuard::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -425,6 +455,11 @@ pub fn launch() {
             updates::install_update,
             updates::cancel_update,
             updates::open_release,
+            lan_networks,
+            lan_status,
+            lan_token,
+            lan_start,
+            lan_stop,
             mcp_config,
             set_unsaved,
             startup,
@@ -440,6 +475,9 @@ pub fn launch() {
         .build(tauri::generate_context!())
         .expect("Quarry를 실행하지 못했습니다.")
         .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<Lan>().stop();
+            }
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event
                 && code != Some(tauri::RESTART_EXIT_CODE)
                 && needs_confirmation(app)

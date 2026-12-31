@@ -63,6 +63,7 @@ function startBridge() {
       themes.push(args.theme);
       return null;
     }
+    if (command === "lan_status") return null;
     if (command === "mcp_config")
       return {
         command: "/Applications/Quarry.app/Contents/MacOS/dbtool",

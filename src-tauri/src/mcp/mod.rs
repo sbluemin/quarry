@@ -1,5 +1,6 @@
-//! Local, client-launched MCP. No listener, GUI or second credential store.
+//! Shared tools and permissions for stdio and opt-in LAN connections.
 mod catalog;
+pub(crate) mod lan;
 mod result;
 mod tools;
 mod transport;

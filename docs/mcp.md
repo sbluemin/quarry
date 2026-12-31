@@ -6,11 +6,39 @@
 
 ## 동작 방식
 
-Quarry는 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)의 로컬 [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) 서버입니다. AI 도구가 앱 실행 파일에 `--mcp` 인수를 전달합니다. 별도 서비스 등록이나 포트 설정은 필요 없습니다. 최신 클라이언트는 `server/discover` 또는 버전 정보가 포함된 요청으로 시작합니다. `initialize`를 사용하는 2025-11-25 등 기존 클라이언트도 지원합니다.
+기본 연결은 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)의 로컬 [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) 서버입니다. AI 도구가 앱 실행 파일에 `--mcp` 인수를 전달합니다. 별도 서비스 등록이나 포트 설정은 필요 없습니다. 최신 클라이언트는 `server/discover` 또는 버전 정보가 포함된 요청으로 시작합니다. `initialize`를 사용하는 2025-11-25 등 기존 클라이언트도 지원합니다.
 
 - 클라이언트 설정에는 실행 경로와 인수만 들어갑니다. 비밀번호는 앱과 같은 macOS 키체인 또는 Windows 자격 증명 관리자에서 읽습니다. 연결을 수정하거나 삭제하면 다음 호출부터 반영됩니다.
 - 서버를 등록하면 저장된 연결이 모두 대상입니다. 반환 데이터는 마스킹하지 않습니다. AI 도구의 승인 설정과 전송 대상, DB 계정 권한을 확인하세요. 읽기 전용 연결에서는 `execute`가 차단됩니다. SQL 함수 등의 부작용은 DB 자체 권한으로 통제하세요.
 - 모델에 전달되는 고정 도구 목록과 서버 정보는 1시간 동안 비공개 캐시가 가능합니다. DB 결과와 연결 목록은 요청마다 읽습니다. 실행 간 DB 세션, 트랜잭션, 임시 테이블은 유지되지 않습니다.
+
+## 같은 네트워크의 다른 기기
+
+1. **MCP 연결 가이드 → 다른 기기**에서 상대 기기와 같은 사설 IPv4 네트워크를 확인하고 **켜기**를 누릅니다. 기본은 꺼짐입니다. 방화벽이 묻는다면 신뢰하는 사설 네트워크에서만 허용하세요. 공용 Wi-Fi, 포트 전달, 외부 프록시와 터널을 사용하지 마세요.
+2. **주소 복사**로 받은 HTTPS 주소를 다른 기기의 Streamable HTTP 클라이언트에 등록합니다. **인증서 복사**로 받은 PEM 전체를 신뢰할 수 있는 경로로 전달해 다른 기기에서 `quarry.pem`으로 저장합니다. 해당 클라이언트에서만 이 인증서를 신뢰하세요. 인증서 검증을 끄거나 시스템 전체의 루트로 추가하지 마세요.
+3. **토큰 복사**로 받은 비밀값을 별도의 안전한 경로로 전달합니다. 클라이언트의 비밀 저장소에 넣고 모든 요청에 `Authorization: Bearer <토큰>`을 보냅니다. 화면 공유, 클립보드 동기화와 기록에 유의하고 사용 후 클립보드를 비우세요. 토큰이 노출되면 즉시 끄세요.
+4. 공식 SDK로 확인하려면 다른 기기의 빈 폴더에 **예제 복사** 결과를 `check.mjs`로 저장합니다. Node.js 26에서 `npm install @modelcontextprotocol/client@2.5.0`을 실행합니다. 해당 프로세스의 `NODE_EXTRA_CA_CERTS`에는 PEM의 절대 경로를, `QUARRY_TOKEN`에는 토큰만 지정합니다. `node check.mjs`를 실행하면 도구 5개와 저장된 연결 수가 표시됩니다. 아래는 macOS zsh에서 토큰을 기록에 남기지 않는 예입니다.
+
+```sh
+read -rs 'token?Quarry token: '
+echo
+NODE_EXTRA_CA_CERTS="$PWD/quarry.pem" QUARRY_TOKEN="$token" node check.mjs
+unset token
+```
+
+Windows PowerShell 7에서도 현재 셸에서만 지정할 수 있습니다.
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path ./quarry.pem).Path
+$env:QUARRY_TOKEN = Read-Host 'Quarry token' -MaskInput
+try { node check.mjs } finally { Remove-Item Env:QUARRY_TOKEN, Env:NODE_EXTRA_CA_CERTS }
+```
+
+가이드를 닫아도 계속 실행됩니다. **끄기**, 앱 종료, 업데이트 설치 또는 선택한 주소·서브넷이 사라지면 연결이 종료됩니다. 이미 실행된 변경은 자동으로 되돌아가지 않습니다. 다시 켜면 주소를 확인하고 새 인증서와 토큰으로 교체하세요. 인증서와 헤더를 지정할 수 없는 클라이언트에서는 이 연결을 사용할 수 없습니다.
+
+선택한 인터페이스의 주소 하나에 임시 포트를 열고 TCP 원본 주소를 실제 넷마스크와 비교합니다. 같은 사설 주소 대역이어도 서브넷이 다르면 차단합니다. 공유기에서 원본 주소를 변환하면 실제 기기를 구별할 수 없으므로 전달 규칙을 만들지 마세요. TLS는 클라이언트와 Quarry 사이를 보호합니다. Quarry와 DB 사이의 TLS는 각 연결 설정을 따릅니다. 토큰을 가진 기기는 모든 저장된 연결에서 원문을 받고 쓰기 가능한 DB를 변경할 수 있습니다.
+
+[2026-07-28 Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)와 [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)를 지원합니다. 단일 `POST /mcp`, JSON 응답, 알림 202를 사용합니다. 별도 세션이나 SSE 스트림은 열지 않습니다. 서버 주소와 일치하지 않는 Host 또는 Origin은 403, 인증 오류는 401입니다.
 
 ## Windows에서 연결
 
@@ -110,6 +138,8 @@ Redis에서는 CLI 형식을 사용합니다.
 MySQL의 `SELECT * FROM orders ORDER BY id` 첫 25행을 같은 순서로 직렬화했습니다. `o200k_base` 기준으로 열 이름을 행마다 반복한 JSON은 1,516토큰, 열과 행을 분리한 MCP 결과 본문은 965토큰이었습니다. 이 표본에서는 36.3% 줄었습니다. 실제 과금 토큰은 모델과 클라이언트의 메시지 구성에 따라 달라집니다.
 
 ### 검증 재실행
+
+- Rust의 `https_sdk` 테스트는 임시 프로필과 루프백 HTTPS에서 공식 SDK를 실행합니다. `QUARRY_LAN_DEMO=1`이면 PostgreSQL 데모 주문 수도 조회합니다.
 
 - `npm run demo`로 로컬 Docker 데이터를 준비합니다. `npm run test:rust`는 두 프로토콜과 드라이버, 읽기 전용 변경 반영, DB별 임시 객체를 검사합니다.
 - `npm run test:ui`는 가이드 진입, 설정 세 형식, 한글과 공백이 포함된 Windows 경로, 클립보드 접근이 거부됐을 때의 수동 선택과 포커스 복원을 확인합니다.

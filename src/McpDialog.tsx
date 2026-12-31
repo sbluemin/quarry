@@ -6,6 +6,7 @@ import {
   Copy,
   FileCode2,
   MessageSquare,
+  Network,
   ShieldAlert,
   SquareTerminal,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { platform, shortcut } from "./platform";
 import { ErrorBox, IconBtn, Modal, Spinner } from "./ui";
 import "./assist/highlight.css";
 import "./mcp.css";
+import { LanGuide, type Listening } from "./LanGuide";
 
 export function McpIcon() {
   return (
@@ -52,6 +54,7 @@ const clients = [
     path: "",
     next: "AI 도구를 다시 시작하고 새 대화에서 확인하세요",
   },
+  { id: "lan", label: "다른 기기", icon: Network, path: "", next: "" },
 ] as const;
 type Client = (typeof clients)[number];
 const question =
@@ -114,6 +117,29 @@ export function McpDialog({ close }: { close: () => void }) {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [client, setClient] = useState<Client>(clients[0]);
+  const [active, setActive] = useState<Listening | null>();
+  const [statusError, setStatusError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      invoke<Listening | null>("lan_status")
+        .then((info) => {
+          if (live) {
+            setActive(info);
+            setStatusError("");
+          }
+        })
+        .catch((e) => {
+          if (live) setStatusError(String(e));
+        });
+    read();
+    const timer = window.setInterval(read, 3000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [refresh]);
   const tabs = useRef<HTMLDivElement>(null);
   useEffect(() => {
     tabs.current
@@ -163,6 +189,7 @@ export function McpDialog({ close }: { close: () => void }) {
             >
               <item.icon size={16} />
               {item.label}
+              {item.id === "lan" && active && " · 켜짐"}
             </button>
           ))}
         </div>
@@ -171,7 +198,18 @@ export function McpDialog({ close }: { close: () => void }) {
           id="mcp-instructions"
           aria-labelledby={"mcp-" + client.id}
         >
-          {server ? (
+          {client.id === "lan" ? (
+            <>
+              {statusError && <ErrorBox error={statusError} />}
+              <LanGuide
+                active={active}
+                change={(info) => {
+                  setActive(info);
+                  setRefresh((n) => n + 1);
+                }}
+              />
+            </>
+          ) : server ? (
             <Instructions key={client.id} client={client} server={server} />
           ) : error ? (
             <div className="mcp-error">
@@ -190,8 +228,10 @@ export function McpDialog({ close }: { close: () => void }) {
         <div className="mcp-permissions">
           <ShieldAlert size={16} />
           <span>
-            Quarry를 닫아도 AI가 저장된 모든 연결에 접근할 수 있습니다. 쓰기
-            권한이 있으면 데이터와 DB 구조도 변경할 수 있습니다.
+            {client.id === "lan"
+              ? "토큰을 가진 기기에서 저장된 모든 연결의 원문 데이터를 조회할 수 있습니다."
+              : "Quarry를 닫아도 AI가 저장된 모든 연결에 접근할 수 있습니다."}{" "}
+            쓰기 권한이 있으면 데이터와 DB 구조도 변경할 수 있습니다.
           </span>
         </div>
       </section>

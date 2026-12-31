@@ -69,7 +69,7 @@ UI 테스트는 테스트 프로세스와 Rust 예제를 표준 입출력으로 
 | `src-tauri/src/model.rs`, `src/core.ts` | 연결, 요청, 결과의 직렬화 계약. Rust의 snake_case는 IPC에서 camelCase로 변환됩니다. |
 | `src-tauri/src/lib.rs` | Tauri 명령, 요청별 취소 핸들, 시간 제한, 드라이버 분기, 네이티브 저장 대화상자 |
 | `src-tauri/src/store.rs` | 앱 데이터 디렉터리의 연결 목록과 macOS 키체인 또는 Windows 자격 증명 관리자. 사용자 비밀번호는 프로필 직렬화에서 분리합니다. |
-| `src-tauri/src/mcp/`, `src/McpDialog.tsx` | [MCP](mcp.md) 표준 입출력, 연결 및 구조 탐색, 쿼리 실행과 연동 가이드 |
+| `src-tauri/src/mcp/`, `src/McpDialog.tsx` | [MCP](mcp.md) 표준 입출력과 선택적 HTTPS, 연결 및 구조 탐색, 쿼리 실행과 연동 가이드 |
 | `src-tauri/src/guard.rs` | 요청 한도, 읽기 전용 검사, 명령 확인. 판별이 불가능한 명령은 확인 대상으로 분류합니다. |
 | `src-tauri/src/drivers/sql.rs` | MySQL·MariaDB·PostgreSQL·SQL Server의 공통 동작과 방언별 식별자, 바인딩, 원본 비교 |
 | `src-tauri/src/drivers/sql/postgres.rs` | PostgreSQL 스키마·키 조회, 단일 문장의 열 타입, 원본 정밀도를 유지하는 텍스트 스트림, 트랜잭션 안의 매개변수 바인딩 |

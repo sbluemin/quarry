@@ -156,6 +156,7 @@ async fn apply(
     progress
         .send(Progress::Installing)
         .map_err(|_| Failure::Cancelled)?;
+    app.state::<crate::Lan>().stop();
     let _gate = tauri::async_runtime::spawn_blocking(mcp::disconnect)
         .await
         .map_err(|_| Failure::Install)??;

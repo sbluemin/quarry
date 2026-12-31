@@ -20,7 +20,7 @@ dialog:has(> .mcp) .mcp-icon {
 }
 .mcp .mcp-clients {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .mcp .mcp-clients button {
   height: 31px;
@@ -216,4 +216,32 @@ dialog:has(> .mcp) .mcp-icon {
   html:not([data-motion="reduced"]) .mcp-source pre {
     animation: surface-in 130ms var(--ease-out);
   }
+}
+.lan-guide p,
+.lan-guide small {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.lan-guide p {
+  margin: 10px 0 0;
+}
+.lan-guide code {
+  color: var(--ink);
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+.lan-guide select {
+  min-width: 0;
+  flex: 1;
+}
+.lan-guide .mcp-question button + button {
+  margin-left: 0;
+}
+.lan-guide .mcp-step {
+  margin: 14px 0 8px;
+}
+.lan-guide p + .mcp-question {
+  margin-top: 6px;
 }

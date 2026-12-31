@@ -1,3 +1,4 @@
+pub(super) mod http;
 use super::Server;
 use serde_json::{Value, json};
 use std::io;

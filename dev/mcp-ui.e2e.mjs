@@ -166,6 +166,7 @@ test("MCP · 도구 전환과 경로·질문 복사, 기존 서버를 보존하�
   );
   await expect(dialog.getByRole("status")).toContainText("질문");
   await tab(dialog, "codex").press("ArrowLeft");
+  await dialog.getByRole("tab", { name: "다른 기기" }).press("ArrowLeft");
   await expect(tab(dialog, "json")).toBeFocused();
   await expect(dialog.getByRole("status")).toHaveText("");
   await expect(button(dialog, "파일 경로 복사")).toHaveCount(0);
@@ -310,4 +311,94 @@ test("MCP · 경로 조회 실패 후 재시도, 긴 경로와 특수 문자 수
   expect(JSON.parse(await pre.textContent()).servers.quarry.command).toBe(
     command,
   );
+});
+
+test("MCP · 다른 기기의 네트워크 선택, 신뢰 설정, 다시 열기와 중지", async ({
+  page,
+  bridge,
+}) => {
+  const original = bridge.invoke;
+  const networks = [
+    { name: "Wi-Fi", ip: "192.168.8.131", prefix: 26, index: 4 },
+    { name: "Ethernet", ip: "10.11.12.13", prefix: 24, index: 6 },
+  ];
+  let active = null;
+  bridge.invoke = async (cmd, args) => {
+    if (cmd === "lan_status") return active;
+    if (cmd === "lan_networks") return networks;
+    if (cmd === "lan_start") {
+      expect(args.network).toEqual(networks[0]);
+      active = {
+        network: args.network,
+        url: "https://192.168.8.131:54231/mcp",
+        pem: "fixture certificate",
+      };
+      return active;
+    }
+    if (cmd === "lan_token") return "fixture secret";
+    if (cmd === "lan_stop") {
+      active = null;
+      return null;
+    }
+    return original(cmd, args);
+  };
+  await page.addInitScript(() => {
+    navigator.clipboard.write = async ([item]) => {
+      window.copied = await (await item.getType("text/plain")).text();
+    };
+    navigator.clipboard.writeText = async (value) => {
+      window.copied = value;
+    };
+  });
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name });
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize(
+      theme === "light"
+        ? { width: 1024, height: 680 }
+        : { width: 1480, height: 940 },
+    );
+    if (theme === "dark") await button(page, "다크 테마로 전환").click();
+    await button(page, name).click();
+    await dialog.getByRole("tab", { name: "다른 기기" }).click();
+    await expect(button(dialog, "켜기")).toBeDisabled();
+    await dialog.getByRole("combobox").selectOption("0");
+    await button(dialog, "켜기").click();
+    await expect(dialog).toContainText("연결 대기 중");
+    await page.keyboard.press("Escape");
+    await button(page, name).click();
+    await dialog.getByRole("tab", { name: "다른 기기 · 켜짐" }).click();
+    await expect(dialog).toContainText(active.url);
+    await page.evaluate(() => document.fonts.ready);
+    await page.mouse.move(1, 1);
+    if (process.env.QUARRY_SNAPSHOTS)
+      await dialog.screenshot({
+        path: "src-tauri/target/lan-" + theme + ".png",
+        animations: "disabled",
+      });
+    for (const [item, value] of [
+      ["인증서", active.pem],
+      ["주소", active.url],
+      ["예제", active.url],
+      ["토큰", "fixture secret"],
+    ]) {
+      await button(dialog, item + " 복사").click();
+      await expect(dialog.getByRole("status")).toContainText(item + " 복사됨");
+      expect(await page.evaluate(() => window.copied)).toContain(value);
+      await expect(dialog).not.toContainText("fixture secret");
+    }
+    expect(
+      await dialog
+        .locator(".modalbody")
+        .evaluate((el) =>
+          Math.max(
+            el.scrollHeight - el.clientHeight,
+            el.scrollWidth - el.clientWidth,
+          ),
+        ),
+    ).toBeLessThanOrEqual(1);
+    await button(dialog, "끄기").click();
+    await expect(dialog).toContainText("꺼짐");
+    await page.keyboard.press("Escape");
+  }
 });

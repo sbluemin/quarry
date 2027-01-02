@@ -112,7 +112,15 @@ function highlight(line: string) {
   });
 }
 
-export function McpDialog({ close }: { close: () => void }) {
+export function McpDialog({
+  close,
+  control,
+}: {
+  close: () => void;
+  control: { enabled: boolean; toggle: () => Promise<void> };
+}) {
+  const [changing, setChanging] = useState(false);
+  const [issue, setIssue] = useState("");
   const [server, setServer] = useState<Server>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -225,6 +233,29 @@ export function McpDialog({ close }: { close: () => void }) {
             </div>
           )}
         </div>
+        {client.id !== "lan" && (
+          <div className="window-access">
+            <label>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={control.enabled}
+                disabled={changing}
+                onChange={() => {
+                  setChanging(true);
+                  setIssue("");
+                  control
+                    .toggle()
+                    .catch((e) => setIssue(String(e)))
+                    .finally(() => setChanging(false));
+                }}
+              />{" "}
+              이번 실행 동안 로컬 AI의 창 제어 허용
+            </label>
+            <small>탭 조작 · 쿼리 실행 · 셀 복사　Esc로 중단</small>
+            {issue && <ErrorBox error={issue} />}
+          </div>
+        )}
         <div className="mcp-permissions">
           <ShieldAlert size={16} />
           <span>

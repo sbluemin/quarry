@@ -245,3 +245,28 @@ dialog:has(> .mcp) .mcp-icon {
 .lan-guide p + .mcp-question {
   margin-top: 6px;
 }
+.window-access {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 12px;
+}
+.window-access label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.window-access small {
+  color: var(--muted);
+}
+@media (max-height: 740px) {
+  dialog.wide:has(> .mcp) {
+    --guide-top: 3vh;
+  }
+  .mcp-permissions {
+    margin-top: 12px;
+  }
+}

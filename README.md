@@ -38,6 +38,8 @@ Group connections into [sections](docs/source-sections.png) and pin the same dat
 
 Open **MCP** in the sidebar and follow the setup steps for Codex, VS Code, or another MCP client. Ask your assistant to list databases, inspect schemas, or run queries.
 
+To let a local assistant drive the running window, enable [quarry_use](docs/mcp.md#실행-중인-창-제어) in the MCP guide for this session. Press Esc to interrupt.
+
 For a second device on the same private IPv4 subnet, select **다른 기기** in the MCP guide. [Streamable HTTP over HTTPS](docs/mcp.md#같은-네트워크의-다른-기기) is off by default. Each start creates a new certificate and bearer token.
 
 The client can access **all saved connections** and receives unmasked results. It can change data and schemas on writable connections.

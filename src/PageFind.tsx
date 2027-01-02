@@ -20,6 +20,7 @@ import { jsonMatches, literalSearch } from "./jsonSearch";
 import "./page-find.css";
 
 export function PageFind({
+  initial = "",
   data,
   selection,
   thousands,
@@ -29,6 +30,7 @@ export function PageFind({
   notify,
   close,
 }: {
+  initial?: string;
   data: GridData;
   selection?: Selection;
   thousands: readonly string[];
@@ -42,7 +44,7 @@ export function PageFind({
   notify: (message: string) => void;
   close: () => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial);
   // Keep the options across page loads, but always start on the first hit
   // in a new page, even if it has just as many matches as the last one.
   const [position, setPosition] = useState({ data, index: 0 });

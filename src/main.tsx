@@ -1,3 +1,4 @@
+import { useWindowControl } from "./control";
 import { shortcut, platform, credentialStore } from "./platform";
 import { setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -661,6 +662,17 @@ function App() {
     }
     setRefresh((prev) => ({ key, seq: prev.seq + 1, insertedIn }));
   }
+  const control = useWindowControl({
+    profiles,
+    tabs,
+    tab,
+    dirty,
+    busy,
+    select,
+    closeTab,
+    open,
+    openConsole,
+  });
   return (
     <div
       className="shell"
@@ -1364,7 +1376,7 @@ function App() {
           </footer>
         </Modal>
       )}
-      {mcp && <McpDialog close={() => setMcp(false)} />}
+      {mcp && <McpDialog control={control} close={() => setMcp(false)} />}
       {updates.visible && (
         <UpdateDialog updates={updates} dirty={hasDrafts} busy={hasJobs} />
       )}

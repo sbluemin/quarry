@@ -1,3 +1,4 @@
+import { check, useControlPane } from "./control";
 import { DatabaseObjects } from "./Switcher";
 import { TreeLabel, databaseLabel } from "./SectionControls";
 import { mongoFields } from "./mongoFields";
@@ -64,6 +65,7 @@ import {
   api,
   uid,
   asGrid,
+  display,
   pretty,
   records,
   redis,
@@ -677,6 +679,7 @@ export function Workspace(props: Props) {
   }
   function closeFind() {
     setFind(false);
+    setLookup("");
     setMatch(undefined);
     if (view === "json")
       box.current
@@ -717,6 +720,7 @@ export function Workspace(props: Props) {
     }
     setMatch(undefined);
     setFind(false);
+    setLookup("");
     if (next === "chart") rememberChart(chart);
     setView(next);
   }
@@ -735,6 +739,7 @@ export function Workspace(props: Props) {
     setView(previous?.view ?? "grid");
     setInspect(previous?.inspect ?? false);
     setFind(false);
+    setLookup("");
     setMatch(undefined);
   }
   function restoreFilter() {
@@ -827,6 +832,7 @@ export function Workspace(props: Props) {
     }
     if (row >= data.rows.length) return missingPosition(position, list);
     setFind(false);
+    setLookup("");
     setMatch(undefined);
     setSel({ row, col: sel?.col ?? (list ? 1 : 0), reveal: true });
     setResumeFocus("grid");
@@ -845,12 +851,13 @@ export function Workspace(props: Props) {
       useCursor,
     );
     if (!trail) return;
-    void run({ ...browseRequest(), ...trail.at(-1) }, undefined, {
+    return run({ ...browseRequest(), ...trail.at(-1) }, undefined, {
       kind: "step",
       forward,
       pages: trail,
     }).then((issue) => {
       if (issue) notify(issue);
+      return issue;
     });
   }
   function resizePage(size: number) {
@@ -938,7 +945,10 @@ export function Workspace(props: Props) {
       setInspect(false);
     }
     if (!turn) setMatch(undefined);
-    if (request.action !== "browse" || newFilter) setFind(false);
+    if (request.action !== "browse" || newFilter) {
+      setFind(false);
+      setLookup("");
+    }
     const start = performance.now();
     // Only explicit console executions enter the session log. Confirming a
     // write resubmits it and must not leave two receipts for one command.
@@ -1010,6 +1020,7 @@ export function Workspace(props: Props) {
               return missingPosition(start + turn.row, list);
             }
             setFind(false);
+            setLookup("");
           }
           if (turn.kind === "resize") {
             // An insertion or deletion can move a record. Only reselect
@@ -1449,6 +1460,123 @@ export function Workspace(props: Props) {
     );
   }
   useImperativeHandle(props.copyCommand, () => copyConsole);
+  const controlledText = useRef<string | undefined>(undefined);
+  const [lookup, setLookup] = useState("");
+  useControlPane(active, {
+    id: t.uid,
+    busy: !!job,
+    pending: !!(object && pendingFilter) || !!confirm,
+    issue: confirm
+      ? "User confirmation required"
+      : error || (find && lookup && !searchMatch ? "No match" : ""),
+    root: box.current,
+    cancel: cancelJob,
+    selection: sel
+      ? { column: data.columns[sel.col]?.name, range: !!sel.anchor }
+      : null,
+    summary: {
+      view,
+      rows: count,
+      offset: offset || undefined,
+      busy: job ? true : undefined,
+      cell: sel ? [sel.row + 1, sel.col + 1] : undefined,
+      inspect: inspect || undefined,
+    },
+    apply(settings) {
+      check(
+        editingObject && !pendingFilter && !isRedis,
+        "Need a data tab without a filter draft",
+      );
+      if (settings.filter !== undefined) {
+        setDraft(settings.filter);
+        setFilter(settings.filter);
+      }
+      if (settings.sort !== undefined) {
+        setSort(settings.sort);
+        setDesc(!!settings.desc);
+      }
+      first();
+      if (error) reload();
+    },
+    act([op, a, b]) {
+      if (op === "edit") {
+        check(
+          !object && !text && !t.bookmarkId && !t.copyOf,
+          "Open an empty scratch console",
+        );
+        controlledText.current = String(a);
+        setText(String(a));
+        reportDraft(String(a), limit);
+        editor.current?.focus();
+        return;
+      }
+      if (op === "run") {
+        check(
+          !object &&
+            !!text.trim() &&
+            controlledText.current === text &&
+            !hasSelection,
+          "Run only an unchanged quarry_use edit",
+        );
+        execute(text);
+        return;
+      }
+      if (op === "focus" && a === "editor") {
+        check(
+          box.current?.querySelector(".cm-content")?.getClientRects().length,
+          "No visible editor",
+        );
+        editor.current?.focus();
+        return;
+      }
+      check(
+        ready && !stale && !describe && !(object && pendingFilter),
+        "Need current results",
+      );
+      if (op === "chart") {
+        changeView("chart");
+        return;
+      }
+      if (op === "export") {
+        setExporting(true);
+        return;
+      }
+      if (op === "page") {
+        check(
+          object && (a === "next" ? hasNextPage : a === "prev" && offset > 0),
+          "Page unavailable",
+        );
+        return stepPage(a === "next");
+      }
+      if (op === "focus") {
+        check(a === "grid", "Expected grid or editor");
+        changeView("grid");
+        setResumeFocus("grid");
+        return;
+      }
+      check(view === "grid", "Focus grid first");
+      if (op === "find") {
+        check(canFind && !find, "Close existing search or load rows");
+        setLookup(String(a));
+        setFind(true);
+        return;
+      }
+      if (op === "copy") {
+        check(sel && row && !sel.anchor, "Select a single cell");
+        return navigator.clipboard
+          .writeText(display(row[sel.col]))
+          .then(() => notify("셀 복사됨"));
+      }
+      check(op === "select" || op === "inspect", "Unsupported step");
+      const r = a === undefined ? (sel?.row ?? 0) : Number(a) - 1;
+      const col = a === undefined ? (sel?.col ?? 0) : Number(b ?? 1) - 1;
+      check(r < count && col < data.columns.length, "Cell out of range");
+      setSel({ row: r, col, reveal: true });
+      setMatch(undefined);
+      if (op === "inspect") openInspector();
+      setResumeFocus("grid");
+    },
+  });
   const showPageQuery = object && !describe && !!out?.sourceQuery;
   const viewOptions = [
     ["grid", Table2, "데이터"],
@@ -1822,6 +1950,8 @@ export function Workspace(props: Props) {
               engine={p.engine}
               value={text}
               onChange={(value, changes, doc) => {
+                if (value !== controlledText.current)
+                  controlledText.current = undefined;
                 setText(value);
                 moveFailure(value, changes, doc);
                 moveResult(value, changes, doc);
@@ -2163,6 +2293,7 @@ export function Workspace(props: Props) {
       )}
       {find && (
         <PageFind
+          initial={lookup}
           notify={notify}
           data={data}
           thousands={describe ? noFormats : thousands}

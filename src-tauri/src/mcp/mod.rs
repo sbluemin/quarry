@@ -1,5 +1,6 @@
 //! Shared tools and permissions for stdio and opt-in LAN connections.
 mod catalog;
+pub(crate) mod control;
 pub(crate) mod lan;
 mod result;
 mod tools;
@@ -35,13 +36,17 @@ pub fn run() -> Result<()> {
         .worker_threads(2)
         .enable_all()
         .build()?
-        .block_on(transport::serve(Server::new(dir, demo_only)))
+        .block_on(transport::serve(Server {
+            local: !demo_only,
+            ..Server::new(dir, demo_only)
+        }))
 }
 
 #[derive(Clone)]
 struct Server {
     dir: PathBuf,
     demo_only: bool,
+    local: bool,
     // Shared by catalog fan-out and direct queries on this stdio connection.
     permits: Arc<Semaphore>,
 }
@@ -58,6 +63,7 @@ impl Server {
         Self {
             dir,
             demo_only,
+            local: false,
             permits: Arc::new(Semaphore::new(8)),
         }
     }
@@ -67,7 +73,11 @@ impl Server {
     }
 
     fn tools(&self) -> &'static Value {
-        tools::definitions()
+        if self.local {
+            control::definitions()
+        } else {
+            tools::definitions()
+        }
     }
 
     async fn target<'a>(
@@ -93,6 +103,9 @@ impl Server {
     }
 
     async fn call(&self, name: &str, args: Value) -> Result<Value> {
+        if self.local && name == "quarry_use" {
+            return control::call(&self.dir, args).await;
+        }
         let a = tools::parse(name, args)?;
         // Atomic file replacement in Store::commit lets long-running MCP clients
         // observe edits, removals and permission changes on their next request.

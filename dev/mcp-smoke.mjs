@@ -29,6 +29,27 @@ assert.deepEqual(JSON.parse(probe.stdout), {
   result: {},
 });
 
+// Check the real installation without opening any saved profiles or UI.
+const local = new Client({ name: "quarry-window-smoke", version: "1.0.0" });
+try {
+  await local.connect(new StdioClientTransport({ command, args: ["--mcp"] }));
+  const { tools } = await local.listTools();
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    [
+      "list_databases",
+      "list_objects",
+      "describe",
+      "query",
+      "execute",
+      "quarry_use",
+    ],
+  );
+  console.log("Local stdio · quarry_use available");
+} finally {
+  await local.close();
+}
+
 const directory = await mkdtemp(join(tmpdir(), "Quarry 테스트 "));
 try {
   const profile = { id: "sdk-probe", name: "한글 경로 확인" };

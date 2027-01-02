@@ -435,6 +435,7 @@ pub fn launch() {
             let store = Store::open(app.path().app_data_dir()?)?;
             app.manage(Mutex::new(store));
             app.manage(Jobs::default());
+            app.manage(mcp::control::Control::default());
             // Fit the initial frame inside the Windows work area at the
             // actual monitor DPI, including on laptops with a scaled desktop.
             #[cfg(windows)]
@@ -461,6 +462,8 @@ pub fn launch() {
             lan_start,
             lan_stop,
             mcp_config,
+            mcp::control::window_control,
+            mcp::control::window_reply,
             set_unsaved,
             startup,
             add_demos,

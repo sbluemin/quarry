@@ -1,0 +1,98 @@
+.control-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  pointer-events: none;
+  color: var(--accent);
+  box-shadow:
+    inset 0 0 0 2px currentColor,
+    inset 0 0 24px color-mix(in srgb, currentColor 24%, transparent);
+}
+.control-frame.settled {
+  box-shadow: none;
+}
+.control-frame [role="status"],
+.control-pointer b {
+  position: absolute;
+  white-space: nowrap;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--accent);
+  border-radius: 16px;
+  padding: 5px 12px;
+  box-shadow: 0 2px 9px #0002;
+  font-size: 12px;
+  font-weight: 600;
+}
+.control-frame [role="status"] {
+  top: 9px;
+  right: clamp(240px, 25vw, 365px);
+}
+.control-frame [role="status"]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 7px;
+}
+.control-frame.settled [role="status"]::before {
+  background: var(--muted);
+}
+.control-pointer {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  transform: translate(72vw, 44px);
+  transition: transform var(--time, 0ms) cubic-bezier(0.3, 0.05, 0.2, 1);
+  filter: drop-shadow(0 1px 2px #0003);
+}
+.control-pointer b {
+  top: 18px;
+  left: 14px;
+  padding: 3px 8px;
+  font-size: 11px;
+  background: var(--accent);
+  color: var(--panel);
+}
+.control-pointer.left b {
+  left: auto;
+  right: 20px;
+}
+.control-pointer.hit::after {
+  content: "";
+  position: absolute;
+  top: -13px;
+  left: -13px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background: var(--selection);
+}
+.control-pointer.typing b::after {
+  content: " ▏";
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .control-pointer.hit::after {
+    animation: control-click 0.32s ease-out both;
+  }
+  :root:not([data-motion="reduced"]) .control-pointer.typing b::after {
+    animation: control-type 0.16s steps(2) 2;
+  }
+}
+@keyframes control-click {
+  from {
+    transform: scale(0.35);
+  }
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+@keyframes control-type {
+  to {
+    opacity: 0;
+  }
+}
